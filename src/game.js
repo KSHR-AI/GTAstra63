@@ -9,7 +9,7 @@ const $=s=>document.querySelector(s),V=T.Vector3
 const canvas=document.createElement('canvas')
 const context=canvas.getContext('webgl2',{antialias:true})
 if(!context){
- $('#loading').textContent='Enable WebGL 2 and hardware acceleration to play Bayline.'
+ $('#loading').textContent='Enable WebGL 2 and hardware acceleration to play Grand Theft Astra 6.3.'
  $('#loading').style.font='600 18px Arial'
  throw new Error('WebGL 2 unavailable')
 }

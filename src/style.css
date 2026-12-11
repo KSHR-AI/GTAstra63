@@ -2,7 +2,7 @@
 body>canvas{display:block;cursor:crosshair}
 header,#status,footer,section,#prompt,#cross{position:absolute;pointer-events:none}
 header{left:var(--pad);top:var(--pad);filter:drop-shadow(0 2px 6px #24384e55)}
-strong{font:bold italic clamp(25px,3vw,46px)/1 Arial;letter-spacing:-.065em;-webkit-text-stroke:1.5px}
+strong{font:bold italic clamp(17px,2.35vw,38px)/1 Arial;letter-spacing:-.065em;-webkit-text-stroke:.7px}
 i{display:inline-block;background:var(--accent);width:.15em;height:.71em;transform:skew(-16deg);box-shadow:.22em 0 var(--accent),.44em 0 var(--accent);margin-right:.6em}
 header span{display:block;font-size:10px;letter-spacing:.28em;margin-top:6px}
 #status,footer,#prompt{background:#111823d9;box-shadow:0 3px 14px #12192926;border-radius:7px;display:flex;align-items:center;gap:10px;padding:10px 15px}
