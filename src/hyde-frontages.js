@@ -105,11 +105,30 @@ export function hydeFrontages(scene){
         const low=ring(0,(u,v)=>height(side*u,v)-.10)
         const high=ring(0,top)
         const face=(a,b,c,d,tint,shade)=>side>0?quad(a,b,c,d,tint,shade):quad(b,a,d,c,tint,shade)
-        const cap=courses ? ring(.055,(u,v)=>top(u,v)+.065) : high
-        face(...cap,tint,1.16)
+        const cap=courses ? ring(.035,(u,v)=>top(u,v)+.065) : high
+        const bed=courses ? ring(.21,(u,v)=>top(u,v)+.025) : null
+        if(!bed)face(...cap,tint,1.16)
+        else{
+          // A narrow coping encloses a recessed ground-cover bed. Break its
+          // surface into small irregularly shaded patches without a new map.
+          const [a,b,c,d]=bed
+          const columns=Math.ceil((to-from)/.35), rows=Math.ceil((back-front)/.28)
+          function at(i,j){
+            const t=i/columns, v=j/rows
+            return a.map((value,k)=>T.MathUtils.lerp(T.MathUtils.lerp(value,b[k],t),
+              T.MathUtils.lerp(d[k],c[k],t),v))
+          }
+          for(let i=0;i<columns;i++)for(let j=0;j<rows;j++){
+            const tint=[0x625f42,0x676848,0x6b6848,0x696047,0x716a4d,0x63664a][(i*7+j*13+i*j+index)%6]
+            face(at(i,j),at(i+1,j),at(i+1,j+1),at(i,j+1),tint)
+          }
+        }
         for(let k=0;k<4;k++){
           const n=(k+1)%4
-          if(courses)face(high[k],high[n],cap[n],cap[k],tint,1.20)
+          if(bed){
+            face(high[k],high[n],cap[n],cap[k],tint,1.20)
+            face(cap[k],cap[n],bed[n],bed[k],tint,1.14)
+          }
           const count=courses?Math.max(1,Math.ceil(Math.hypot(high[k][0]-high[n][0],high[k][2]-high[n][2])/.64)):1
           for(let j=0;j<count;j++){
             const lerp=(a,b,t)=>a.map((v,i)=>T.MathUtils.lerp(v,b[i],t))
