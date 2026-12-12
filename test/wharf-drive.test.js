@@ -197,7 +197,7 @@ function trip(stress) {
   }
   for(const shoe of shoes)assert.ok(shoe.grounded>1000)
   assert.deepEqual(presses,[30,2430,4280,5797])
-  assert.deepEqual(completed,[116,2529,4369,5895])
+  assert.deepEqual(completed,[128,2529,4378,5895])
   assert.deepEqual(crossings,[-240,-180,-120,-60,0,60])
   assert.ok(!ride && !transfer)
   assert.ok(Math.hypot(coupe.p.x-.1881,coupe.p.z+278.5696)<.01)

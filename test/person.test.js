@@ -172,6 +172,29 @@ function driveway(side,heading){
   return {actor,vehicle,scene,route,cabin:obj.userData.cabin}
 }
 
+test('close entries turn smoothly into either handle, even when already at the door',()=>{
+  for(const side of [-1,1])for(const offset of [0,.1,.4])for(const turn of [Math.PI/2,Math.PI]){
+    const {actor,vehicle,route}=driveway(side,Math.PI/2)
+    const yaw=-vehicle.a+side*Math.PI/2
+    actor.rotation.set(0,yaw,0)
+    const facing=actor.quaternion.clone()
+    actor.rotation.y+=turn
+    actor.position.copy(route.atDoor)
+    actor.position.z+=side*offset
+    actor.position.y=ground(actor.position.x,actor.position.z)+.02
+    const action=beginTransfer(vehicle,actor,route,true)
+    assert.ok(action.walk>0 && action.walk<.4)
+    while(action.elapsed<action.walk){
+      const previous=actor.quaternion.clone(),start=actor.position.clone()
+      stepTransfer(action,actor,Math.min(1/60,action.walk-action.elapsed),action.elapsed)
+      assert.ok(previous.angleTo(actor.quaternion)<13*Math.PI/180)
+      assert.ok(start.distanceTo(actor.position)<.05)
+    }
+    assert.ok(actor.quaternion.angleTo(facing)<1e-6)
+    assert.ok(actor.position.distanceTo(route.atDoor)<1e-6)
+  }
+})
+
 test('door pulls and sill clearance hold on both sides uphill, downhill and across the hill',()=>{
   const matrix=new Matrix4(),point=new Vector3()
   for(const side of [-1,1])for(const heading of [0,Math.PI/2,Math.PI]){

@@ -116,7 +116,8 @@ function vehicleClips(name, obj, variant, wheels) {
     const hinge = action.contact.panel
     const times = [], values = []
     for (let i=0; i<=81; i++) {
-      stepTransfer(action, actor, i ? dt : 0, i*dt)
+      // Start the hinge clip at the latch, after the player's approach.
+      stepTransfer(action, actor, i ? dt : action.walk, i*dt)
       times.push(i*dt)
       values.push(...hinge.quaternion.toArray())
     }

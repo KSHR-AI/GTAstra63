@@ -101,12 +101,17 @@ export function beginTransfer(car,player,route,enter,from=player.position){
     if(len>1e-4)segments.push({a:points[i-1],b:points[i],start:dist,len})
     dist+=len
   }
-  const walk=dist/(enter?4.6:2.7)
   const approach=player.quaternion.clone()
+  // Within a single step, turn directly toward the door. Following the
+  // heading of a tiny segment first can spin the player twice in a few ticks.
+  const shuffle=enter && segments.length<=1 && dist<1.45
+  const facing=rotation.setFromAxisAngle(yAxis,-car.a+side*Math.PI/2)
+  const turnTime=shuffle ? .19+.06*approach.angleTo(facing) : 0
+  const walk=Math.max(dist/(enter?4.6:2.7),turnTime)
   const cabin=car.obj.userData.cabin
   const panel=cabin.getObjectByName(side<0?'Left door':'Right door')
   const contact={cabin,panel,ground,progress:0}
-  return {car,side,enter,atDoor,walk,approach,segments,contact,elapsed:0,duration:walk+1.35}
+  return {car,side,enter,atDoor,walk,approach,segments,shuffle,dist,contact,elapsed:0,duration:walk+1.35}
 }
 
 export function stepTransfer(action,player,dt,time){
@@ -120,26 +125,30 @@ export function stepTransfer(action,player,dt,time){
   const close=smoothstep(s,.54,side>0?.872:.984)
   const sit=smoothstep(s,.35,.8)
   door(side,lift-close)
-  if(progress<walk && segments.length){
+  if(progress<walk){
     const t=progress/walk
-    // Ease through the last quarter of the approach. Preserve the route
-    // length and duration so the same recorded inputs still reach the car.
+    // Ease through the last quarter of the approach.
     const u=t<.75?t/.875:1-(1-t)**2/.4375
-    const meters=u*(segments.at(-1).start+segments.at(-1).len)
-    const line=segments.find(seg=>meters<=seg.start+seg.len)||segments.at(-1)
-    player.position.lerpVectors(line.a,line.b,clamp((meters-line.start)/line.len,0,1))
+    const facing=rotation.setFromAxisAngle(yAxis,-car.a+side*Math.PI/2)
+    if(action.shuffle){
+      player.position.lerpVectors(segments[0]?.a??atDoor,atDoor,u)
+      player.quaternion.slerpQuaternions(action.approach,facing,smoothstep(t,0,1))
+    }else{
+      const meters=u*action.dist
+      const line=segments.find(seg=>meters<=seg.start+seg.len)||segments.at(-1)
+      player.position.lerpVectors(line.a,line.b,clamp((meters-line.start)/line.len,0,1))
+      const heading=Math.atan2(line.a.x-line.b.x,line.a.z-line.b.z)+(enter?0:Math.PI)
+      player.rotation.set(0,heading,0)
+      if(enter)player.quaternion.slerp(action.approach,1-smoothstep(progress,0,.14))
+      const turn=smoothstep(progress,Math.max(walk-.26,walk*.45),Math.max(walk-.035,walk*.89))
+      // Keep the final exit heading as pure yaw. Even a zero-weight slerp
+      // folds XYZ Euler angles past 90° and reverses the next step on foot.
+      if(turn>0)player.quaternion.slerp(facing,turn)
+    }
     player.position.y=ground(player.position.x,player.position.z)+.02
-    const heading=Math.atan2(line.a.x-line.b.x,line.a.z-line.b.z)+(enter?0:Math.PI)
-    player.rotation.set(0,heading,0)
-    if(enter)player.quaternion.slerp(action.approach,1-smoothstep(progress,0,.14))
-    const turn=smoothstep(progress,Math.max(walk-.26,walk*.45),Math.max(walk-.035,walk*.89))
-    // Leave the final exit heading as pure yaw. Even a zero-weight slerp
-    // rewrites XYZ Euler angles, folding a heading past 90° into half-turns
-    // on X and Z that reverse the next on-foot movement.
-    if(turn>0)player.quaternion.slerp(rotation.setFromAxisAngle(yAxis,-car.a+side*Math.PI/2),turn)
     action.contact.progress=-1
     action.contact.approach=smoothstep(progress,Math.max(.54*walk,walk-.14),walk)
-    player.userData.animate(time,(enter?4.6:2.7)*(1-smoothstep(t,.75,1)),false,false,0,0,0,side,action.contact)
+    player.userData.animate(time,action.dist/walk*(1-smoothstep(t,.75,1)),false,false,0,0,0,side,action.contact)
   }else{
     const contact=action.contact
     contact.progress=s
