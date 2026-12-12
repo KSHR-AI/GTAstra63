@@ -74,16 +74,16 @@ export function sitInCar(player,car,t){
   const {seat,cabin}=car.obj.userData
   cabin.add(player)
   player.position.copy(seat(-1))
-  player.position.y-=.48
+  player.position.y-=.48*player.scale.y
   player.quaternion.identity()
   player.userData.animate(t,0,false,false,0,1)
 }
 
 // A reversible approach, latch, swing, sit and close action. Route a player
 // behind the bumper if they have to cross from the opposite side of the car.
-export function beginTransfer(car,player,route,enter){
+export function beginTransfer(car,player,route,enter,from=player.position){
   const {side,atDoor,outside}=route
-  const start=enter?player.position.clone():outside.clone()
+  const start=enter?from.clone():outside.clone()
   const points=[start]
   if(enter){
     const local=car.obj.worldToLocal(start.clone())
@@ -117,7 +117,7 @@ export function stepTransfer(action,player,dt,time){
   const s=clamp((progress-walk)/1.35,0,1)
   const lift=smoothstep(s,.12,.38)
   // Start pulling the passenger door shut before sliding across the console.
-  const close=side>0?smoothstep(s,.682,.872):smoothstep(s,.77,1)
+  const close=smoothstep(s,.54,side>0?.872:.984)
   const sit=smoothstep(s,.35,.8)
   door(side,lift-close)
   if(progress<walk && segments.length){
@@ -152,11 +152,11 @@ export function stepTransfer(action,player,dt,time){
     contact.cross=cross
     contact.close=close
     const outward=1.384+.335*pull-.461*pivot
-    const rear=.79+.114*pull-.588*pivot
+    const rear=.79+.114*pull-.588*pivot+.11*smoothstep(s,.136,.216)*(1-smoothstep(s,.264,.365))
     localSeat.copy(seat(side))
     localSeat.x=lerp(side*outward,lerp(localSeat.x,seat(-1).x,cross),slide)
     localSeat.z=lerp(rear,localSeat.z,smoothstep(s,.36,.58))
-    localSeat.y=lerp(.02,localSeat.y-.48,sit)-.086*Math.sin(Math.PI*sit)
+    localSeat.y=lerp(.02,localSeat.y-.48*player.scale.y,sit)-.086*Math.sin(Math.PI*sit)
     cabin.localToWorld(localSeat)
     player.position.lerpVectors(atDoor,localSeat,smoothstep(s,0,.09))
     player.rotation.set(0,-car.a+side*Math.PI/2,0)

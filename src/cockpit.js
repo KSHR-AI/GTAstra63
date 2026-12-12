@@ -18,16 +18,17 @@ const segments=[0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f]
 function finish(rgb,roughness=.5,metal=0,lamp=0) {
   return [...new T.Color(rgb).toArray(),roughness,metal,lamp]
 }
-const leather=finish(0x29282b,.78,0,-1),rubber=finish(0x17191d,.72,0,-1)
+const leather=finish(0x393638,.55,0,-1),rubber=finish(0x22252b,.65,0,-1)
+const hide=finish(0x302d2e,.46,0,-1),welt=finish(0x18191c,.45,0,-1)
 const soft=finish(0x302e2d,.6),rim=finish(0x74767b,.27,.65),bright=finish(0xcecaca,.2,.83)
 const trim=finish(0x212228,.32,.14),shadow=finish(0x07090d,.82),face=finish(0x10151b,.55)
-const thread=finish(0x98795b,.66),satin=finish(0x514c49,.46,.58)
+const thread=finish(0xb69371,.61),satin=finish(0x514c49,.46,.58)
 const white=finish(0xf7f1db,.55,0,.49),red=finish(0xfc4432,.52,0,.78)
 const backlit=finish(0xe8e2d5,.36,0,2), pointer=finish(0xff451d,.27,.12,1.16)
 const walnut=finish(0x794228,.34,0,-2),ash=finish(0xd5ac72,.42,0,-3)
 const saddle=finish(0x664433,.7,0,-1),stitch=finish(0xd9ad77,.7)
 const ivory=finish(0xffe6b4,.65,0,.19),ink=finish(0x241f20,.71),oxide=finish(0xa52312,.66)
-const chrome=finish(0xede4d2,.29,.73),brass=finish(0xcca16b,.36,.57)
+const chrome=finish(0xede4d2,.23,.73),brass=finish(0xcca16b,.31,.57)
 const steps=(n,fn)=>Array.from({length:n+1},(_,i)=>fn(i/n))
 
 // Sample the nearest light in each row from street-lamps.js. XY is the
@@ -85,6 +86,13 @@ class Batch {
   dial(x,y,profile,count=48) {
     let last
     for(const [radius,z,mat] of profile){
+      if(radius===0){
+        // Finish a closed dial with one centre vertex and a triangle fan.
+        const start=this.positions.length/3
+        this.patch(mat,[[...last,[x,y,z]]])
+        for(let i=0;i<count;i++)this.indices.push(start+i,start+i+1,start+count+1)
+        return
+      }
       const row=steps(count,t=>[x+radius*Math.cos(t*2*pi),y+radius*Math.sin(t*2*pi),z])
       if(last)this.patch(mat,[last,row])
       last=row
@@ -133,10 +141,17 @@ function interiorMaterial(lights) {
       uniform vec3 accent,roadLight;
       uniform vec2 wheelUp;
       uniform vec4 needleAxes;
+      uniform mat4 cabWorld;
     `+
       shader.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
         float circuit = vSurface.z;
+        // Emboss the hide in part space. Project the slope of each pebble
+        // into screen space and filter it out where the surface recedes.
+        vec3 dx = dFdx(vLocal), dy = dFdy(vLocal);
+        float footprint = max(length(dx),length(dy));
+        float grain = 0.;
+        vec2 relief = vec2(0.);
         #ifdef ASTRA_ESTATE
         float detail = 1.-smoothstep(.001,.004,fwidth(vLocal.y));
         if (circuit < -3.5) {
@@ -151,9 +166,16 @@ function interiorMaterial(lights) {
         } else
         #endif
         if (circuit < -.5) {
-          vec3 seed = fract(floor(vLocal*723.) * vec3(.1031,.103,.0973));
+          vec3 cell = mat3(.19,.8,.6, -.8,.36,-.48, -.6,-.48,.64)*vLocal*346.;
+          vec3 seed = fract(floor(cell)*vec3(.1031,.103,.0973));
           seed += dot(seed, seed.yzx+33.33);
-          diffuseColor.rgb *= .85+.3*fract((seed.x+seed.y)*seed.z);
+          vec3 fleck = fract((seed.xxy+seed.yzz)*seed.zyx)-.5;
+          vec3 delta = fract(cell)-.5+.64*fleck;
+          float visibility = 1.-smoothstep(.001,.0046,footprint);
+          float ridge = 1.-smoothstep(.055,.39,dot(delta,delta));
+          grain = (.37*(ridge-.32)+.36*fleck.x)*visibility;
+          diffuseColor.rgb *= 1.+grain;
+          relief = vec2(dot(delta,dx),dot(delta,dy))*(.14*visibility*ridge/max(.0001,footprint));
         } else if (circuit > 1.5) {
           int id = int(circuit+.5);
           bool on = id==2 || id==driveMode;
@@ -164,15 +186,31 @@ function interiorMaterial(lights) {
         } else {
           totalEmissiveRadiance += diffuseColor.rgb*circuit*mix(1.,.39,cabNight);
         }
-      `).replace('#include <roughnessmap_fragment>','float roughnessFactor = vSurface.x;')
+      `).replace('#include <roughnessmap_fragment>','float roughnessFactor = vSurface.x + .17*grain;')
       .replace('#include <metalnessmap_fragment>','float metalnessFactor = vSurface.y;')
+      .replace('#include <normal_fragment_maps>',`
+        #include <normal_fragment_maps>
+        normal=normalize(normal+vec3(relief,0.));
+      `)
       .replace('#include <opaque_fragment>',`
-        if(cabNight>0.){
-          float edge=1.-max(0.,dot(normal,normalize(vViewPosition)));
-          vec3 sodium=vec3(1.,.57,.23)*roadLight.z;
-          vec3 sky=vec3(.006,.011,.021);
-          vec3 reflected=vec3(0.);
-          if(abs(vLocal.z)<.06 && abs(vLocal.x)<.22){
+        // Broad window returns in cabin coordinates. All parts share this
+        // frame, even the moving wheel and needles. No reflection capture.
+        vec3 eye=normalize(vViewPosition);
+        float edge=1.-max(0.,dot(normal,eye));
+        vec3 n=normal*mat3(viewMatrix)*mat3(cabWorld);
+        vec3 ray=reflect(-eye,normal)*mat3(viewMatrix)*mat3(cabWorld);
+        float front=smoothstep(.0,.27,ray.y)*smoothstep(.22,.58,-ray.z)*(1.-smoothstep(.64,.95,ray.y));
+        float side=smoothstep(.44,.85,abs(ray.x))*(1.-smoothstep(.23,.62,abs(ray.y-.17)));
+        float aperture=max(front,side);
+        vec3 sodium=vec3(1.,.57,.23)*roadLight.z*cabNight;
+        vec3 sky=mix(vec3(.064,.079,.104),vec3(.012,.021,.039),cabNight);
+        vec3 reflected=vSurface.y*((.48+1.55*aperture+.78*abs(n.y))*sky+.078*sodium);
+        if(circuit<-.5){
+          float sheen=.055+.26*max(n.y,0.)+.28*edge*edge+.38*aperture;
+          reflected+=(sky*sheen+sodium*(.013+.028*aperture))*(1.+.73*grain);
+        }
+        if(abs(vLocal.z)<.06 && abs(vLocal.x)<.22){
+          if(circuit<.5){
             // Wheel vertices rotate in their own frame. Keep the glints
             // on the upper and inner edges as the wheel passes through them.
             float h=dot(vLocal.xy,wheelUp);
@@ -180,33 +218,43 @@ function interiorMaterial(lights) {
             float rim=length(vLocal.xy);
             float upper=smoothstep(-.08,.14,h);
             float across=1.-smoothstep(.015,.16,abs(x-.36*roadLight.x));
-            reflected=(sky+.077*sodium*across)*upper*(.13+.87*edge);
-            reflected+=accent*.018*(1.-smoothstep(.145,.17,rim))*upper;
-            reflected+=vSurface.y*(sky+.06*sodium);
-          }else{
-            vec3 p=vLocal-vec3(-.4,.781,-.387);
-            vec2 dial=vec2(p.x-(p.x<0.?-.094:.094),dot(p.yz,vec2(.9341,-.35695))+.007);
-            float radius=length(dial);
+            reflected+=(sky*.4+.105*sodium*across)*upper*(.13+.87*edge);
+            reflected+=accent*.023*cabNight*(1.-smoothstep(.145,.17,rim))*upper;
+          }
+        }else if(vLocal.x<-.235 && vLocal.x>-.565){
+          vec3 p=vLocal-vec3(-.4,.781,-.387);
+          vec2 dial=vec2(p.x-(p.x<0.?-.094:.094),dot(p.yz,vec2(.9341,-.35695))+.007);
+          float radius=length(dial);
+          float depth=dot(p.yz,vec2(.35695,.9341));
+          if(radius<.060 && abs(depth)<.019){
             float bezel=1.-smoothstep(.002,.014,abs(radius-.052));
-            float panel=smoothstep(-.08,-.035,p.z);
-            reflected=(sky+.046*sodium)*(edge*.47+vSurface.y);
-            reflected+=accent*panel*bezel*(.011+.043*vSurface.y);
-            if(radius<.052 && panel>.0){
+            reflected+=accent*cabNight*bezel*(.014+.074*vSurface.y);
+            // The domed cover catches a curved strip of windscreen and
+            // a moving lamp. Keep the etched scale legible in the shade.
+            vec2 uv=dial/.051;
+            float bevel=smoothstep(.78,1.,length(uv));
+            float stripe=uv.y-.36+.27*uv.x+.28*dot(uv,uv);
+            float glint=1.-smoothstep(.04,.37,abs(stripe));
+            float lamp=1.-smoothstep(.07,.55,abs(uv.x-1.8*roadLight.x+.17*uv.y));
+            reflected+=sky*(glint*.4+bevel*.22)+sodium*lamp*(.016+.071*glint);
+            if(radius<.052){
               // A low, blurred return from the needle on the glazed dial.
               vec2 axis=p.x<0. ? needleAxes.xy : needleAxes.zw;
               vec2 ghost=dial+vec2(.001,.003);
               float gap=length(ghost-axis*clamp(dot(ghost,axis),.005,.045));
-              reflected+=vec3(.093,.012,.003)*(1.-smoothstep(.0005,.006,gap));
+              float trace=1.-smoothstep(.0005,.006,gap);
+              outgoingLight*=1.-.32*trace*(1.-cabNight);
+              reflected+=vec3(.093,.012,.003)*trace*cabNight;
               #ifdef ASTRA_ESTATE
                 // The original cream enamel is lit by bulbs under the lip.
-                reflected+=diffuseColor.rgb*vec3(.11,.069,.025)*(.62+bezel);
+                reflected+=diffuseColor.rgb*vec3(.11,.069,.025)*(.62+bezel)*cabNight;
               #else
-                reflected+=accent*(.003+.009*bezel);
+                reflected+=accent*(.003+.009*bezel)*cabNight;
               #endif
             }
           }
-          outgoingLight+=cabNight*reflected;
         }
+        outgoingLight+=reflected;
         #include <opaque_fragment>
       `)
   }
@@ -239,10 +287,10 @@ function instrument(b,x,tach,estate=false){
   b.dial(x,0,estate?[
     [.080,-.008],[.080,.006,rubber],[.079,.011,satin],[.077,.014,chrome],
     [.074,.015,brass],[.072,.014,chrome],[.070,.007,rim],[.069,.005,shadow],
-    [.066,.004,brass],[.0001,.004,ivory]
+    [.066,.004,brass],[0,.004,ivory]
   ]:[
-    [.079,-.008],[.079,.008,rubber],[.077,.014,trim],[.074,.015,bright],
-    [.072,.013,rim],[.071,.006,shadow],[.067,.004,satin],[.0001,.004,face]
+    [.079,-.008],[.079,.008,rubber],[.077,.012,trim],[.076,.014,rim],[.074,.015,bright],
+    [.072,.014,chrome],[.071,.007,satin],[.069,.005,shadow],[.067,.004,rim],[0,.004,face]
   ],72)
   const count=tach?(estate?25:40):60
   const width=estate ? .003 : .002, size=estate ? .0105 : .0094
@@ -278,6 +326,44 @@ function speedWindow(b) {
   for(let i=0;i<3;i++)label(b,finish(0xffffff,.48,0,3+i),'RND'[i],(i-1)*.018,-.006,.012,.01)
 }
 
+// Fold the skin over the stock dash and sew a second strip into the
+// return. Each thread follows the local curvature of the padded edge.
+function binnacle(b,estate){
+  const half=estate ? .273 : .282
+  const hood=steps(32,t=>{
+    const a=(t-.5)*pi
+    const x=half*Math.sin(a)
+    const y=.808+.098*Math.pow(Math.max(0,Math.cos(a)),estate ? .19 : .26)
+    return [x,y]
+  })
+  hood[0]=[-half,.807]
+  hood[32]=[half,.807]
+  hood.unshift([-half,.674])
+  hood.push([half,.674])
+  function section([x,y],depth,fold){
+    const edge=Math.max(0,Math.min(1,(Math.abs(x)-.23)/.052))
+    return [-.4+x-fold*Math.sign(x)*edge,y-fold*(1.-edge*.8),depth-.013*edge]
+  }
+  // The aft lip returns into the shadow around the gauge plate.
+  b.patch(estate?saddle:leather,hood.map(p=>[
+    section(p,-.68,.062),section(p,-.609,.006),section(p,-.523,0),
+    section(p,-.455,.001),section(p,-.425,.004),section(p,-.402,.012),
+    section(p,-.394,.019),section(p,-.392,.023)
+  ]))
+  b.patch(welt,hood.map(p=>[section(p,-.392,.023),section(p,-.391,.028),section(p,-.398,.034)]))
+  b.patch(rubber,hood.map(p=>[section(p,-.398,.034),section(p,-.455,.038)]))
+  for(let i=2;i<hood.length-3;i++){
+    const a=hood[i],d=hood[i+1]
+    const n=Math.ceil(Math.hypot(d[0]-a[0],d[1]-a[1])/.009)
+    const along=t=>[a[0]+(d[0]-a[0])*t,a[1]+(d[1]-a[1])*t]
+    for(let k=0;k<n;k++){
+      b.patch(estate?stitch:thread,[along((k+.1)/n),along((k+.77)/n)].map(p=>[
+        section(p,-.399,.0127),section(p,-.397,.0143)
+      ]))
+    }
+  }
+}
+
 function dashboard(b,estate=false) {
   // Padded dashboard lip and contrasting saddle stitch parallel to the seam.
   const lip=[[-.783,.823],[-.694,.844],[-.552,.846],[-.505,.841],[-.47,.828],[-.456,.802],[-.455,.661],[-.504,.642]]
@@ -299,9 +385,16 @@ function dashboard(b,estate=false) {
     }
     b.box(shadow,s*.758,.697,-.721,.106,.337,.102)
   }
+  const seam=x=>-.483-.037*(x/.768)**4
+  b.patch(welt,steps(32,t=>{
+    const x=(t-.5)*1.516,z=seam(x)
+    return [[x,.838,z-.006],[x,.837,z-.004],[x,.835,z]]
+  }))
   for(let i=0;i<155;i++) {
     const x=(i-77)*.0097
-    b.box(estate?stitch:thread,x,.837,-.483-.037*(x/.768)**4,.006,.001,.0013)
+    b.patch(estate?stitch:thread,[x-.003,x+.003].map(u=>[
+      [u,.8346,seam(u)+.002],[u,.8339,seam(u)+.0035]
+    ]))
   }
   b.box(rim,0,.78,-.45,1.527,.009,.009)
   b.box(satin,0,.693,-.45,1.49,.018,.012)
@@ -310,26 +403,29 @@ function dashboard(b,estate=false) {
     b.box(shadow,side*.335,.846,-.685,.436,.006,.044)
     for(let i=0;i<18;i++)b.box(soft,side*.335+(i-8.5)*.023,.85,-.685,.004,.005,.038)
   }
+  binnacle(b,estate)
   if(estate)return estateDashboard(b)
   for(const x of [-.704,-.074,.074,.67]) {
     const width=x<-.65?.091:.125
     b.box(rim,x,.737,-.449,width,.082,.02)
     b.box(shadow,x,.737,-.437,width-.005,.077,.012)
-    for(let j=0;j<6;j++)b.box(trim,x,.706+.012*j,-.43,width-.011,.005,.009)
-    b.box(bright,x,.744,-.424,.029,.004,.005)
+    for(let j=0;j<6;j++){
+      const y=.706+.012*j
+      b.patch(trim,[x-width/2+.005,x+width/2-.005].map(u=>[
+        [u,y-.001,-.437],[u,y-.002,-.426],[u,y+.001,-.425],[u,y+.004,-.433]
+      ]))
+    }
+    b.box(soft,x,.744,-.424,.031,.011,.006)
+    b.box(bright,x,.745,-.42,.026,.0025,.002)
   }
   b.box(grille,0,.64,-.447,.302,.099,.029)
   for(const x of [-.112,.112]){
-    b.dial(x,.641,[[.032,-.44],[.032,-.413,satin],[.03,-.41,bright],[.028,-.409,trim],[.0001,-.409,soft]],32)
+    b.dial(x,.641,[[.033,-.44],[.033,-.425,satin],[.031,-.424,chrome],
+      [.03,-.412,rubber],[.029,-.41,bright],[.027,-.409,trim],[0,-.409,soft]],32)
     b.box(white,x,.661,-.408,.002,.01,.002)
   }
   b.box(shadow,0,.64,-.432,.151,.06,.005)
   for(let i=0;i<17;i++)b.box(i<8?backlit:rim,(i-8)*.0078,.64,-.428,.003,i%4===0?.022:.011,.002)
-  // Wrap around the existing binnacle without extending into the windshield.
-  const arch=[[-.255,.675],[-.255,.809],[-.243,.853],[-.219,.878],[-.19,.888],
-    [-.115,.895],[0,.896],[.115,.895],[.19,.888],[.219,.878],[.243,.853],[.255,.809],[.255,.675]]
-  b.patch(rubber,arch.map(([x,y])=>[[-.4+x,y-.041,-.675],[-.4+x,y,-.55],
-    [-.4+x,y,-.436],[-.4+x*.99,y-.004,-.414],[-.4+x*.94,y-.019,-.408]]))
   b.frame=cluster
   b.box(face,0,-.006,-.013,.486,.203,.025)
   b.frame=gaugeFrame
@@ -374,11 +470,6 @@ function estateDashboard(b) {
   b.box(satin,.378,.757,-.427,.082,.021,.01)
   b.box(chrome,.378,.763,-.422,.084,.008,.006)
   label(b,ivory,'ASTRA',.378,.71,-.428,.015)
-  // Squared rubber crash pad and bevelled metal return around the two clocks.
-  const hood=[[-.26,.669],[-.26,.873],[-.256,.889],[-.242,.9],[.242,.9],
-    [.256,.889],[.26,.873],[.26,.669]]
-  b.patch(rubber,hood.map(([x,y])=>[[-.4+x,y-.058,-.686],[-.4+x,y,-.555],
-    [-.4+x,y,-.429],[-.4+x*.98,y-.007,-.412],[-.4+x*.96,y-.016,-.413]]))
   b.frame=cluster
   b.box(rubber,0,-.001,-.028,.509,.218,.05)
   b.box(chrome,0,-.001,-.007,.5,.21,.012)
@@ -395,7 +486,7 @@ function estateDashboard(b) {
     vent(s*.20,0,.005,.061)
     for(const y of [-.08,.078]){
       const x=s*.223
-      b.dial(x,y,[[.005,.002],[.004,.004,chrome],[.0001,.004,satin]],12)
+      b.dial(x,y,[[.005,.002],[.004,.004,chrome],[0,.004,satin]],12)
       b.line(shadow,x-.002,y-.002,x+.002,y+.002,.0044,.0012)
     }
   }
@@ -430,7 +521,7 @@ function estateDashboard(b) {
   }
   for(const x of [-.103,.103]){
     b.dial(x,-.033,[[.022,.017],[.022,.024,satin],[.02,.026,chrome],
-      [.018,.028,shadow],[.018,.044,rubber],[.016,.047,chrome],[.013,.047,rim],[.0001,.048,trim]],32)
+      [.018,.028,shadow],[.018,.044,rubber],[.016,.047,chrome],[.013,.047,rim],[0,.048,trim]],32)
     b.line(ivory,x,-.027,x,-.021,.049,.002)
   }
   b.frame=null
@@ -439,7 +530,7 @@ function estateDashboard(b) {
 const grille=finish(0x17181c,.31,.24)
 function needle(b) {
   b.patch(pointer,[[[-.0032,-.015,.008],[.0032,-.015,.008]],[[-.0012,.061,.008],[.0012,.061,.008]]])
-  b.dial(0,0,[[.012,.008],[.012,.013,trim],[.009,.015,rim],[.0001,.015,shadow]],24)
+  b.dial(0,0,[[.012,.008],[.012,.013,trim],[.009,.015,rim],[0,.015,shadow]],24)
 }
 
 function wheelCover(b,estate=false) {
@@ -447,29 +538,49 @@ function wheelCover(b,estate=false) {
   // stock wheel, including a narrow leather alignment stripe at twelve.
   function section(t) {
     const a=t*2*pi
-    return steps(14,u=>{
-      const r=.167+.0232*Math.cos(u*2*pi)
-      return [r*Math.sin(a),r*Math.cos(a),.024*Math.sin(u*2*pi)]
+    // Spend more of the profile on the visible half of the rim.
+    return steps(13,u=>{
+      const phi=u*13<8 ? pi*u*13/8 : pi*(1+(u*13-8)/5)
+      const r=.167+.0232*Math.cos(phi)
+      return [r*Math.sin(a),r*Math.cos(a),.024*Math.sin(phi)]
     })
   }
-  const count=112
-  b.patch(estate?saddle:leather,steps(count,section))
+  const count=96
+  b.patch(estate?saddle:hide,steps(count,section))
   if(!estate)b.patch(thread,[-.011,.011].map(t=>section(t).map(([x,y,z])=>[x*1.005,y*1.005,z*1.035])))
+  // The join is inset from the centre of the grip, with each pair of
+  // stitches crossing the leather binding towards the hub.
+  const point=(theta,r)=>[Math.sin(theta)*r,Math.cos(theta)*r]
+  b.patch(welt,steps(count,t=>[[...point(t*2*pi,.154),.0205],[...point(t*2*pi,.161),.0238]]))
   for(let i=0;i<count;i++) {
     const a=i*2*pi/count
-    const point=(theta,r)=>[Math.sin(theta)*r,Math.cos(theta)*r]
-    b.line(estate?stitch:thread,...point(a,.156),...point(a+.037,.158),.0228,.0012)
+    const yarn=estate?stitch:thread
+    b.line(yarn,...point(a,.155),...point(a+.033,.159),.0234,.00115)
+    b.line(yarn,...point(a+.033,.159),...point(a+.048,.155),.0234,.00115)
   }
   if(estate){
     b.box(chrome,0,0,.009,.299,.032,.008)
     b.box(walnut,0,0,.013,.295,.025,.005)
+    for(const s of [-1,1])b.dial(s*.122,0,[[.007,.0155],[.006,.017,chrome],[0,.018,brass]],16)
     b.dial(0,0,[[.062,.008],[.059,.025,rubber],[.056,.03,chrome],[.052,.032,ash],
-      [.049,.032,brass],[.047,.033,walnut],[.0001,.033,walnut]],48)
+      [.049,.032,brass],[.047,.033,walnut],[0,.033,walnut]],48)
     label(b,ivory,'ASTRA',0,0,.034,.014)
     return
   }
-  b.dial(0,0,[[.062,.004],[.058,.026,rubber],[.05,.03,rim],[.048,.032,leather],[.0001,.032,leather]],48)
-  label(b,finish(0xd6dadf,.21,.54,.19),'ASTRA',0,0,.0326,.014)
+  // Bevelled spokes with rolled metal around the recessed cutouts.
+  for(const s of [-1,1]){
+    const x=[.051,.093,.149]
+    const half=[.022,.016,.014]
+    const profile=(height,depth)=>x.map((u,i)=>[s*u,height*half[i],depth])
+    b.patch(rim,[profile(-1,.004),profile(-.81,.013),profile(.81,.013)])
+    b.patch(bright,[profile(.81,.013),profile(1,.009),profile(1,.003)])
+    for(const [u,r] of [[.083,.0105],[.117,.0083]]){
+      b.dial(s*u,0,[[r,.013],[r-.0015,.015,bright],[r-.003,.0138,trim],[0,.0135,shadow]],16)
+    }
+  }
+  b.dial(0,0,[[.062,.004],[.059,.023,rubber],[.055,.028,rim],[.053,.029,bright],
+    [.051,.03,trim],[.048,.032,hide],[.039,.033,hide],[0,.033,hide]],48)
+  label(b,finish(0xd6dadf,.21,.54,.21),'ASTRA',0,0,.034,.014)
 }
 
 function driverMirror() {
@@ -509,7 +620,8 @@ export function createCockpit() {
   const digits=new Int32Array(3)
   const roadLight=object.userData.roadLight=new T.Vector3()
   const lights={digits:{value:digits},accent:{value:new T.Color()},driveMode:{value:4},grade:{value:0},
-    cabNight:night,roadLight:{value:roadLight},wheelUp:{value:new T.Vector2()},needleAxes:{value:new T.Vector4()}}
+    cabNight:night,cabWorld:{value:object.matrixWorld},roadLight:{value:roadLight},
+    wheelUp:{value:new T.Vector2()},needleAxes:{value:new T.Vector4()}}
   const material=interiorMaterial(lights)
   const shell=new Batch(),hands=new Batch(),rim=new Batch()
   dashboard(shell)
@@ -569,12 +681,10 @@ export function createCockpit() {
     const rpm=engineRPM(variant,speed,gear,time)
     dials.rotation.z=dialAngle(Math.min(1,rpm/(variant===2?5000:8000)))-pi/2
     speedometer.rotation.z=dialAngle(Math.min(1,mph/120))-pi/2
-    if(night.value>0){
-      passingLight(object,roadLight)
-      lights.wheelUp.value.set(Math.sin(cover.rotation.z),Math.cos(cover.rotation.z))
-      lights.needleAxes.value.set(-Math.sin(dials.rotation.z),Math.cos(dials.rotation.z),
-        -Math.sin(speedometer.rotation.z),Math.cos(speedometer.rotation.z))
-    }
+    if(night.value>0)passingLight(object,roadLight)
+    lights.wheelUp.value.set(Math.sin(cover.rotation.z),Math.cos(cover.rotation.z))
+    lights.needleAxes.value.set(-Math.sin(dials.rotation.z),Math.cos(dials.rotation.z),
+      -Math.sin(speedometer.rotation.z),Math.cos(speedometer.rotation.z))
   }
   update(0,0,0,0)
   return {object,update}

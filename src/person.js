@@ -37,7 +37,7 @@ function model(id,near=false,portrait=false) {
   const dark = 0x222127, leather = 0x393338, white = 0xffedce
   const shade = (c, f) => new T.Color(c).multiplyScalar(f)
   const root = hero ? new T.Group() : new Pedestrian()
-  const parts = new Map()
+  const parts = new Map(),hands=new Map()
   function bone(parent, name, x=0,y=0,z=0) {
     const node = new T.Group()
     node.name = name
@@ -233,7 +233,9 @@ function model(id,near=false,portrait=false) {
       ])
       knitBand(fore,shade(coat,.68),tailor,true)
       finish=surfaces.skin
+      const start=parts.get(fore).length
       bareHand(fore,s,skin,tailor)
+      hands.set(fore,[start,parts.get(fore).length])
       finish=surfaces.cotton
       piping(arm,shade(coat,.48),.003,[[s*.045,-.026,.079],[s*.047,-.136,.072],[s*.044,-.239,.066],[s*.04,-.304,.065]])
       piping(fore,shade(coat,.47),.003,[[s*.04,-.012,.067],[s*.037,-.127,.058],[s*.025,-.214,.067]])
@@ -256,6 +258,12 @@ function model(id,near=false,portrait=false) {
   }
   for(const [node,geometries] of parts){
     const g=mergeGeometries(geometries)
+    if(hands.has(node)){
+      // The hand shares the sleeve draw. Keep its range so we can bend
+      // the digits without uploading the watch or the rest of the jacket.
+      g.userData.hand=hands.get(node).map(end=>geometries.slice(0,end).reduce(
+        ([v,i],part)=>[v+part.attributes.position.count,i+part.index.count],[0,0]))
+    }
     if(detailed && node===head)facialMotion(g,geometries)
     if(near && node.name.startsWith('fore'))fingerFlex(g,Number(node.name.slice(4)))
     const mesh = new T.Mesh(g,material)
@@ -278,7 +286,7 @@ export function person(variant=0) {
   const {hips,chest,head,emitter,muzzle}=nodes
   const face=head.children.find(m=>m.isMesh)
   const limbs=[-1,1].map(s=>({
-    s,thigh:nodes['thigh'+s],shin:nodes['shin'+s],foot:nodes['foot'+s],
+    s,hero:!id,thigh:nodes['thigh'+s],shin:nodes['shin'+s],foot:nodes['foot'+s],
     arm:nodes['arm'+s],fore:nodes['fore'+s]
   }))
   const {lerp,clamp,smoothstep}=T.MathUtils
@@ -289,6 +297,7 @@ export function person(variant=0) {
     relaxed=jumping||aiming ? 0 : 1-smoothstep(speed,1.5,4.8)
     expression(face,id,time,relaxed)
     const contact=transfer?.progress>=0?transfer:null
+    if(tracker)for(const leg of limbs)if(leg.grip)leg.grip.mesh.geometry=leg.grip.rest
     const approach=contact?0:transfer?.approach??0
     const restart=last===undefined || (tracker && (time<last || time-last>.3))
     const dt=restart?0:clamp(time-last,0,.1)
@@ -392,6 +401,7 @@ export function person(variant=0) {
       }
     }
     height-=.146*latch
+    if(contact)height-=.056*smoothstep(contact.progress,.146,.215)*(1-smoothstep(contact.progress,.285,.36))
     // Unweight the seat during a passenger-side crossover, keeping the
     // head tucked below the roof as the hips pass over the center console.
     const crossing=contact && side>0?Math.sin(Math.PI*contact.cross):0
@@ -428,15 +438,17 @@ export function person(variant=0) {
         const fold=sit+(outer?-.105:.105)*tuck
         const clear=T.MathUtils.smoothstep(fold,.02,.38)
         const settle=T.MathUtils.smoothstep(fold,.66,1)
-        const raise=lerp(ankle,.445,clear)-.067*settle
+        const raise=lerp(ankle,.445,clear)-.070*settle
         drop=hips.position.y-raise
-        step=lerp(forward,.773,fold)+.088*Math.sin(Math.PI*fold)
-        solePitch=lerp(pitch,.32,settle)
-        spread=.22*tuck+.107*sit
+        // Rest the heels on the carpet with the toes angled up against
+        // the pedals. Leave space for the rounded front of the shoes.
+        step=lerp(forward,.653,fold)+.088*Math.sin(Math.PI*fold)
+        solePitch=lerp(pitch,.55,settle)
+        spread=.22*tuck+.136*sit
         if(crossing){
           // Each shoe lifts only as it passes the transmission tunnel.
-          const across=.4-.8*contact.cross+s*.176
-          const clearConsole=1-smoothstep(Math.abs(across),.124,.221)
+          const across=.4-.8*contact.cross+s*.182
+          const clearConsole=1-smoothstep(Math.abs(across),.144,.233)
           drop-=.192*clearConsole
           solePitch-=.147*clearConsole
         }
