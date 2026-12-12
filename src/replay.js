@@ -5,7 +5,8 @@ import {frameStats} from './performance.js'
 const params=new URLSearchParams(globalThis.location?.search)
 const route=params.get('replay')
 export const replay=['downtown','hill','waterfront'].includes(route)?route:null
-export const drive=route==='drive' && !params.has('tour')
+export const corner=route==='corner' && !params.has('tour')
+export const drive=corner || route==='drive' && !params.has('tour')
 export const recording=drive || (!replay && !params.has('tour') && params.has('record'))
 export const stress=(replay || recording) && params.get('stress')==='2'
 

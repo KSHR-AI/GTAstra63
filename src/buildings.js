@@ -4,6 +4,8 @@ import {houseMaterial} from './victorianPaint.js'
 import {houses,victorian,contactShadows} from './victorians.js'
 import {streetElevations} from './victorianReflections.js'
 import {wharfShop,wharfMaterial,marketShed} from './wharf-shops.js'
+import {cornerAddress,cornerMatrix,cornerShop} from './shopfronts.js'
+import {shopMaterial} from './shop-paint.js'
 
 const colors = [
   ['#77b7b4', '#fff1ce', '#254e63'], ['#df8468', '#ffefd4', '#733e42'],
@@ -434,7 +436,7 @@ export function buildings(scene, plots, height) {
     30: {[-40]:5,[-20]:3,20:4,40:0},
     20: {[-40]:2,[-30]:0,[-20]:1,20:5,30:4,40:0}
   }
-  let paint,wharfPaint
+  let paint,wharfPaint,cornerPaint
   const reflections = new THREE.Uniform(null)
   for (const plot of plots) {
     const downtown = !!plot.downtown, shop = !!plot.shop
@@ -463,6 +465,13 @@ export function buildings(scene, plots, height) {
       sets.get(key).items.push(new THREE.Matrix4().makeRotationY(facing).setPosition(x,y,z))
       continue
     }
+    const address=cornerAddress(x,z)
+    if(address>=0){
+      const key=50+address
+      if(!sets.has(key))sets.set(key,{index:address,shop:true,corner:true,items:[]})
+      sets.get(key).items.push(cornerMatrix(plot,height))
+      continue
+    }
     const key = index + 10 * Number(shop) + 20 * Number(downtown)
     if (!sets.has(key)) sets.set(key, {index, downtown, shop, items:[]})
     // Anchor each level building at the bottom step, not the middle of
@@ -489,20 +498,24 @@ export function buildings(scene, plots, height) {
     scene.add(group)
     return group
   }
-  for (const {index, downtown, shop, items, wharf} of sets.values()) {
+  for (const {index, downtown, shop, items, wharf, corner} of sets.values()) {
     const {mesh, detail, material, roof} = wharf
       ? marketShed(index,wharfPaint ??= wharfMaterial())
+      : corner
+      ? cornerShop(index,cornerPaint ??= shopMaterial(scene.userData.streetEnv))
       : shop || downtown
       ? model(index, shop, downtown, random)
       : victorian(index, paint ??= houseMaterial(houses,scene.userData.streetEnv,reflections))
     const group = add(mesh,material,items.length)
     group.userData.streetReflection = true
+    if(wharf)group.userData.bayReflection=true
     const near = add(detail,material,items.length)
     mesh.computeBoundingBox()
     detail.computeBoundingBox()
     // Each model has four opaque vertical walls below the eaves. Exclude
     // projections such as awnings, bay windows, trim and gables.
     const [w,back,front,base,top]=wharf ? [4.69,-4.74,3.15,-.9,4.9]
+      : corner ? [3.55,-4.95,3.55,-2.9,roof-.1]
       : shop || downtown ? [4.91,-5.3,4.45,-4.9,roof-.1]
       : [4.99,-5.03,3.46,-4.9,1+3*houses[index].rise]
     const wall=new THREE.Box3(new THREE.Vector3(-w,base,back),new THREE.Vector3(w,top,front))

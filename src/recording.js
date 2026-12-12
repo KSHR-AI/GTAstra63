@@ -1,7 +1,8 @@
 import { Vector3, Quaternion } from 'three'
 import { track, axle } from './car-model.js'
 import { ground } from './world.js'
-import { createDrive, drive, recording, stress } from './replay.js'
+import { createCornerDrive } from './corner-drive.js'
+import { createDrive, drive, recording, stress, corner } from './replay.js'
 import { frameStats, sustainedStats, resourceStats } from './performance.js'
 import { createPanel } from './recording-ui.js'
 import { referenceSettings } from './graphics.js'
@@ -30,10 +31,10 @@ function wheelGaps(vehicle, wheels) {
 
 // Track only controls understood by the game. Held state is run-length encoded
 // separately from short taps and pointer motion between simulation updates.
-export function createTrace({ player, camera, cars, seconds, scripted }) {
+export function createTrace({ player, camera, cars, seconds, scripted, circuit=false }) {
   const inputs = [], poses = [], events = []
   const collisions = { count: 0, samples: [] }
-  const play = scripted && createDrive()
+  const play = scripted && (circuit ? createCornerDrive() : createDrive())
   const feet = ['foot-1', 'foot1'].map(name => player.getObjectByName(name)).filter(Boolean)
   const trace = {
     steps: 0, stepHz: 60, inputs, events, poses, collisions, droppedEvents: 0,
@@ -52,6 +53,7 @@ export function createTrace({ player, camera, cars, seconds, scripted }) {
     input(code, down) {
       if (code === 'blur' || (!scripted && controls.has(code))) event({ code, down })
     },
+    zoom(amount) { if (!scripted && amount) event({ zoom:amount }) },
     look(dx, dy) {
       if (!scripted && (dx || dy)) event({ dx, dy })
     },
@@ -71,15 +73,16 @@ export function createTrace({ player, camera, cars, seconds, scripted }) {
       collisions.count++
       if (collisions.samples.length < 512) collisions.samples.push({ step: trace.steps, type })
     },
-    afterStep({ride, transfer, speed, yaw, pitch, steering, tram}) {
+    afterStep({ride, transfer, speed, yaw, pitch, steering, tram, scope}) {
       const step = ++trace.steps
       const mode = tram?.riding ? 'cable' : transfer ? (transfer.enter ? 'enter' : 'exit') : ride ? 'drive' : 'walk'
       const sampledCollision = collisions.samples.at(-1)?.step === step - 1
-      if (step % (seconds > 60 ? 30 : 6) && mode === lastMode && !sampledCollision) return
+      if (step % (seconds > 90 ? 30 : 6) && mode === lastMode && !sampledCollision) return
       lastMode = mode
       const vehicle = ride || transfer?.car
       const wheels = vehicle?.obj.userData.wheelHeights
       poses.push({
+        ...(scope?.active ? {lookout:{bearing:scope.bearing,zoom:round(scope.zoom)}} : {}),
         ...(tram && !scripted ? {cable:{position:vector(tram.p),speed:round(tram.velocity),station:tram.stopped?tram.current:null,next:tram.next}} : {}),
         step, mode, position: vector(ride?.p || player.position), speed: round(speed),
         player: vector(player.getWorldPosition(point)),
@@ -116,13 +119,14 @@ function environment(gl) {
   }
 }
 
-export function createRecorder({ renderer, camera, scene, cars, player, build, capabilities, settings: controlsUsed }) {
+export function createRecorder({ renderer, camera, scene, cars, player, build, capabilities, settings: controlsUsed, profile }) {
   if (!recording) return null
   const params = new URLSearchParams(location.search)
   const smoke = params.has('smoke'), accelerated = drive && params.has('step')
-  const seconds = smoke ? 8 : !drive && params.has('long') ? 1800 : 60
-  const session = createTrace({ player, camera, cars, seconds, scripted: drive })
-  const route = drive ? 'drive' : 'live'
+  const seconds = smoke ? 8 : corner ? 90 : !drive && params.has('long') ? 1800 : 60
+  const session = createTrace({ player, camera, cars, seconds, scripted: drive, circuit: corner })
+  session.seconds = seconds
+  const route = corner ? 'corner' : drive ? 'drive' : 'live'
   const panel = createPanel(route, seconds)
   const gl = renderer.getContext()
   const settings = [], intervals = [], frameSteps = []
@@ -180,16 +184,26 @@ export function createRecorder({ renderer, camera, scene, cars, player, build, c
     const { poses } = session.trace
     const reference = referenceSettings(quality)
     const warnings = []
+    if (profile) warnings.push('Render profiling enabled')
     if (drive && params.get('camera') === 'driver') warnings.push('Driver camera')
     if (hidden) warnings.push('Tab hidden')
     if (lostContext) warnings.push('WebGL context lost')
     if (settings.length > 1) warnings.push('Profile, resolution or window size changed')
     if (width !== reference.width || height !== reference.height) warnings.push('Non-reference resolution')
     if (session.trace.droppedEvents) warnings.push('Input event limit reached')
-    if (drive && !poses.some(p => p.mode === 'drive' && p.vehicle.id === 0 && p.speed > 5)) {
+    if (drive && !(corner && smoke) && !poses.some(p => p.mode === 'drive' && p.vehicle.id === 0 && p.speed > 5)) {
       warnings.push('Coupe failed to start')
     }
-    if (drive && !smoke) {
+    if (corner && !smoke) {
+      const turn = poses.find(p => p.mode === 'drive' && p.position[2] < -54)
+      const returned = turn && poses.some(p => p.step > turn.step && p.mode === 'drive' && p.position[2] > 65)
+      const exit = poses.find(p => p.mode === 'exit' && p.vehicle.id === 0)
+      if (!returned) warnings.push('Return uphill missed')
+      if (!exit || Math.hypot(exit.position[0]+6.4,exit.position[2]-80.5)>2 || poses.at(-1).mode!=='walk') {
+        warnings.push('Parking or exit missed')
+      }
+      if (session.trace.collisions.count) warnings.push('Collision during circuit')
+    } else if (drive && !smoke) {
       if (!poses.some(p => p.mode === 'drive' && p.position[2] < -270 && Math.abs(p.speed) < 1)) {
         warnings.push('Wharf stop missed')
       }
@@ -197,6 +211,7 @@ export function createRecorder({ renderer, camera, scene, cars, player, build, c
     }
     const report = {
       schema: 1, build, started, route, seconds, smoke, accelerated, warnings,
+      ...(profile ? {renderProfile:profile.finish()} : {}),
       actors: stress ? 2 : 1, trafficSeed, quality, width, height, settings, reference,
       device, capabilities, controlsUsed, memory, draws, offline: window.astraOffline, resources: resourceStats(),
       firstRenderMs, firstInputMs: firstInputMs ?? null,

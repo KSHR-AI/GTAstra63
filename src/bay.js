@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { waterLevel } from './water-reflection.js'
 import { harbor } from './harbor.js'
 import { headlands } from './headlands.js'
 
@@ -38,6 +39,8 @@ function ocean(scene, waves) {
       clock: scene.userData.skyClock ?? {value:0}, waves: {value:waves},
       clouds: {value:scene.userData.cloudField ?? waves},
       sun: {value:scene.userData.sunDirection ?? new T.Vector3(0,1,0)},
+      waterProjection: {value:new T.Matrix4()}, waterImage: {value:null},
+      waterReflection: scene.userData.waterReflection??={value:0},
       bridgeCenter: {value:bridgeCenter},
       bridgeScale: {value:bridgeScale},
       day: {value:scene.userData.noon?1:0}
@@ -51,7 +54,9 @@ function ocean(scene, waves) {
       }`,
     fragmentShader: `
       varying vec3 world;
-      uniform float clock,day;
+      uniform float clock,day,waterReflection;
+      uniform mat4 waterProjection;
+      uniform sampler2D waterImage;
       uniform vec3 sun,bridgeCenter,bridgeScale;
       uniform sampler2D waves,clouds;
       // Grazing rays cover many metres of water along their length. Bound
@@ -87,6 +92,23 @@ function ocean(scene, waves) {
         haze += .24*warmth*pow(towardSun,10.)*aboveHills;
         vec3 color = mix(blue,haze,.046+.91*sky);
 
+        // Shoreline reflections share the geometric camera with the actual
+        // hulls. The projection remains valid on frames between captures.
+        float strength=0.;
+        if(waterReflection>0.) {
+          vec4 clip=waterProjection*vec4(world,1.);
+          vec2 right=normalize(vec2(waterProjection[0][0],waterProjection[2][0]));
+          vec2 plane=vec2(dot(right,tilt),dot(vec2(right.y,-right.x),tilt));
+          vec2 lookup=.5+.5*clip.xy/max(clip.w,.01);
+          lookup+=vec2(.123,.31)*plane*mix(.33,1.,smoothstep(1.,28.,distanceToEye));
+          vec2 margin=min(lookup,1.-lookup);
+          strength=waterReflection*smoothstep(0.,.052,min(margin.x,margin.y))*step(.01,clip.w);
+          vec4 image=texture2D(waterImage,lookup);
+          // Uncovered pixels have zero alpha. Let the analytic sky and
+          // high-frequency glints survive in the gaps between masts.
+          vec3 reflected=image.rgb*vec3(.80,.893,.945)+vec3(.008,.017,.024);
+          color=mix(color,reflected,image.a*strength*mix(.29,.94,sqrt(sky)));
+        }
         // Intersect a rippled reflection ray with a silhouette of the span.
         float t = (bridgeCenter.z - world.z) / min(-.01,r.z);
         vec2 uv = (world.xy-bridgeCenter.xy+r.xy*t)/bridgeScale.xy;
@@ -96,7 +118,7 @@ function ocean(scene, waves) {
           float x = abs(uv.x);
           float sag = x<160. ? 56.+112.*pow(x/160.,2.) : 48.+120.*pow(max(0.,(370.-x)/210.),2.);
           float cable = (1.-smoothstep(1.,3.,abs(uv.y-sag)))*step(x,370.);
-          color = mix(color,vec3(.163,.057,.041),max(max(tower,road),cable)*(.11+.7*sky));
+          color = mix(color,vec3(.163,.057,.041),max(max(tower,road),cable)*(.11+.7*sky)*(1.-strength));
         }
         // Fine crests flash as they pass through the broad sun path, even
         // beyond the range at which individual short waves can be resolved.
@@ -123,7 +145,8 @@ function ocean(scene, waves) {
       }`
   })
   const water = new T.Mesh(new T.PlaneGeometry(3600,3600),material)
-  water.position.y = -1
+  water.name = 'Bay water'
+  water.position.y = waterLevel
   water.rotation.x = -Math.PI / 2
   water.renderOrder = 1
   return water
@@ -319,5 +342,9 @@ export function bay(scene) {
   bridge.name = 'Suspension bridge'
   bridge.position.copy(bridgeCenter)
   bridge.scale.copy(bridgeScale)
-  batch(boxes.slice(bridgeParts),new T.MeshLambertMaterial())
+  const coast=boxes.slice(bridgeParts)
+  const waterfront=batch(coast,new T.MeshLambertMaterial())
+  waterfront.name='Bayside buildings'
+  // Roof edges, chimney pots and sashes are subpixel in the water.
+  waterfront.userData.baySilhouette=coast.filter(([m])=>m.elements[5]>=4&&m.elements[0]>=3)
 }

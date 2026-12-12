@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { mix, sound, engine } from '../src/audio.js'
 import { exposure, bayExposure, streetExposure } from '../src/acoustics.js'
 import { createCableLine, stepCableLine } from '../src/cable-line.js'
+import { seaLionCycle, seaLionCalls, seaLionSplashes } from '../src/sea-lion-cues.js'
+import { gullPosition } from '../src/gulls.js'
 
 // Observe the graph and scheduled values without a browser or audio device.
 function param(){
@@ -44,7 +46,8 @@ class Audio {
     return voice
   }
   createBufferSource(){
-    const source=node({playbackRate:param(),start:()=>{
+    const source=node({playbackRate:param(),stop(){this.stopped=true},start:when=>{
+      source.when=when
       if(!source.loop)this.samples.push(source.buffer)
     }})
     this.sources.push(source)
@@ -153,7 +156,7 @@ test('building edges soften sound, while garden walls and pier barriers stay ope
   assert.equal(exposure({x:0,z:-350},-27,-352),1)
 })
 
-test('street, garden and pier playback follow the simulation clock and actual vessel data',async t=>{
+test('street, garden and boat playback follow the simulation clock and actual vessel data',async t=>{
   const mock=device(t)
   const mixer=await import('../src/audio.js?local')
   mixer.sound('unlock')
@@ -185,9 +188,10 @@ test('street, garden and pier playback follow the simulation clock and actual ve
   const garden=new Set(audio.samples)
   assert.equal(garden.size,2)
   const count=audio.samples.length
-  p.x=0
-  p.z=-350
-  const cutter={x:-27,z:-352,size:1,type:'cutter',speed:0,phase:0}
+  // Use a berth farther down the promenade to isolate the boat from wildlife.
+  p.x=-200
+  p.z=-297
+  const cutter={x:-227,z:-299,size:1,type:'cutter',speed:0,phase:0}
   state.boats=[cutter]
   for(let i=30;i<=47;i++)tick(i/10)
   assert.equal(audio.samples.length,count+1)
@@ -205,11 +209,11 @@ test('street, garden and pier playback follow the simulation clock and actual ve
   assert.notEqual(audio.samples.at(-2),clink.buffer)
   assert.equal(audio.samples.at(-1),clink.buffer)
   assert.ok(audio.sources.at(-1).output.output.pan.value>.8)
-  cutter.x=-240
+  cutter.x=-100
   for(let i=94;i<=141;i++)tick(i/10)
   assert.equal(audio.samples.length,count+3)
 
-  cutter.x=-27
+  cutter.x=-227
   cutter.type='launch'
   cutter.speed=4.6
   tick(14.3)
@@ -331,4 +335,102 @@ test('muting drops the second strike and returning to a moving tram stays quiet'
   state.tram=tram
   tick(.7)
   assert.equal(strikes().length,1)
+})
+
+async function pierScene(t,id){
+  const mock=device(t)
+  const mixer=await import('../src/audio.js?pier='+id)
+  mixer.sound('unlock')
+  const {audio}=mock
+  const p={x:0,y:.15,z:-359}
+  const state={p,yaw:0,ride:null,speed:0,cars:[],focus:true}
+  const tick=time=>{
+    audio.currentTime=time
+    mixer.mix({...state,time})
+  }
+  return {p,state,tick,audio,sound:mixer.sound,visibility:mock.visibility}
+}
+
+test('dock cues repeat in sync with the wildlife at both update rates',async t=>{
+  for(const fps of [30,60]){
+    const {p,tick,audio}=await pierScene(t,fps)
+    for(let i=0;i<=fps*seaLionCycle*2;i++)tick(i/fps)
+    const sources=audio.sources.filter(s=>!s.loop)
+    assert.equal(new Set(audio.samples).size,3)
+    for(const buffer of new Set(audio.samples)){
+      const data=buffer.getChannelData(0)
+      const peak=Math.max(...data.map(Math.abs))
+      assert.ok(peak>.05&&peak<.3)
+    }
+    for(const [duration,cues] of [[.38,seaLionCalls],[.74,seaLionSplashes]]){
+      const events=sources.filter(s=>s.buffer.duration===duration)
+      assert.equal(events.length,2*cues.length)
+      events.forEach((source,i)=>{
+        const [phase,x,z]=cues[i%cues.length]
+        const travel=Math.hypot(x-p.x,z-p.z,p.y)/343
+        const time=phase+Math.floor(i/cues.length)*seaLionCycle+travel
+        assert.ok(Math.abs(source.when-time)<=1/fps)
+      })
+    }
+  }
+})
+
+test('calls follow listener yaw, distance and shelter, then stop on mute and inland',async t=>{
+  const {p,tick,state,audio,visibility}=await pierScene(t,'mute')
+  tick(1.2)
+  tick(1.31)
+  const bark=audio.sources.at(-1)
+  const filter=bark.output, level=filter.output.gain, side=filter.output.output.pan
+  const close=level.value
+  assert.ok(side.value>.8)
+  state.yaw=Math.PI
+  tick(1.38)
+  assert.ok(side.value<-.8)
+  p.z=-285
+  tick(1.41)
+  assert.ok(level.value<close*.4)
+  Object.assign(p,{x:30,z:-250})
+  tick(1.44)
+  assert.ok(filter.frequency.value<700&&level.value<.01)
+  state.volume=0
+  tick(1.46)
+  assert.equal(bark.stopped,true)
+  Object.assign(p,{x:0,z:-359})
+  tick(1.95)
+  state.volume=1
+  tick(2)
+  assert.equal(audio.samples.length,1)
+  tick(2.3)
+  tick(2.53)
+  assert.equal(audio.samples.length,2)
+  document.hidden=true
+  visibility()
+  assert.equal(audio.sources.at(-1).stopped,true)
+  document.hidden=false
+  visibility()
+  p.z=-175
+  for(let i=26;i<=300;i++)tick(i/10)
+  assert.equal(audio.samples.length,2)
+})
+
+test('a gull follows its rendered flight path and timber support rows change footfalls',async t=>{
+  const {tick,p,sound,audio}=await pierScene(t,'gull')
+  tick(3.4)
+  tick(3.48)
+  const bird=audio.sources.at(-1)
+  const side=bird.output.output.output.pan
+  for(const time of [3.53,3.82]){
+    tick(time)
+    const {x,y,z}=gullPosition(0,time)
+    const expected=.9*(x-p.x)/Math.hypot(x-p.x,y-p.y,z-p.z)
+    assert.ok(Math.abs(side.value-expected)<.001)
+  }
+  const steps=new Set()
+  for(const [i,z] of [-299,-300,-302.5].entries()){
+    p.z=z
+    tick(5+i*.2)
+    sound('step')
+    steps.add(audio.samples.at(-1))
+  }
+  assert.equal(steps.size,3)
 })

@@ -54,3 +54,55 @@ test('vessels turn continuously offshore and keep their wakes attached to the hu
   scene.onBeforeRender()
   assert.deepEqual(wakes.instanceMatrix.array,first)
 })
+
+test('Gull 63 keeps the original mooring and uses only the light rig for water reflections',()=>{
+  const scene=new T.Scene()
+  scene.userData.skyClock={value:0}
+  bay(scene)
+  scene.updateMatrixWorld()
+  const boat=scene.userData.boats[0]
+  const ship=scene.getObjectByName('Gull 63')
+  const wakes=scene.getObjectByName('Hull reflections and wakes').material.uniforms
+  const water=scene.getObjectByName('Bay water').material.uniforms
+  assert.equal(wakes.waterReflection,water.waterReflection)
+  assert.equal(wakes.clock,water.clock)
+  assert.deepEqual([boat.index,boat.x,boat.z,boat.type],[0,-27,-352,'cutter'])
+  const [near,far]=ship.levels.map(level=>level.object)
+  assert.ok(near.geometry.index.count/3<22000)
+  assert.ok(far.geometry.index.count/3<2000)
+  for(const mesh of [near,far]){
+    const {geometry}=mesh
+    const {position,finish}=geometry.attributes
+    assert.equal(finish.count,position.count)
+    for(const a of Object.values(geometry.attributes))assert.ok(a.array.every(Number.isFinite))
+    geometry.computeBoundingBox()
+    assert.ok(geometry.boundingBox.min.y<0 && geometry.boundingBox.max.y>9)
+  }
+  // The camera is now inside the hysteresis band. Reflected draws must
+  // leave the normal camera's previous level unchanged on the next pass.
+  const camera=new T.PerspectiveCamera()
+  function render(name,distance,detail){
+    camera.name=name
+    camera.position.copy(ship.position)
+    camera.position.x+=distance
+    camera.updateMatrixWorld()
+    ship.update(camera)
+    assert.equal(near.visible,detail===near)
+    assert.equal(far.visible,detail===far)
+  }
+  render('',22,near)
+  render('Water reflection',22,far)
+  render('',91,near)
+  render('',130,far)
+  render('',91,far)
+  render('',22,near)
+  const first=ship.matrixWorld.clone()
+  scene.userData.skyClock.value=3.21
+  scene.onBeforeRender()
+  assert.notDeepEqual(ship.matrixWorld,first)
+  assert.equal(ship.position.x,boat.x)
+  assert.equal(ship.position.z,boat.z)
+  scene.userData.skyClock.value=0
+  scene.onBeforeRender()
+  assert.deepEqual(ship.matrixWorld,first)
+})

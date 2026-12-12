@@ -35,10 +35,11 @@ export function portablePage(read) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const page = portablePage(name => readFileSync('dist/' + name, 'utf8'))
   const target = 'dist/Grand Theft Astra 6.3.html'
+  // Validate both artifacts before replacing either file in the release folder.
+  const version = page.match(/name="astra-build" content="([a-f0-9]{16})"/)[1]
+  const check = await macCheckPage(version)
   writeFileSync(target, page)
   console.log(target, Buffer.byteLength(page), 'bytes')
-  const version=page.match(/name="astra-build" content="([a-f0-9]{16})"/)[1]
-  const check=await macCheckPage(version)
   writeFileSync('dist/Astra Performance.html',check)
   console.log('dist/Astra Performance.html',Buffer.byteLength(check),'bytes')
 }
@@ -46,11 +47,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 // Keep benchmark tooling outside the game. The checker and CLI share the
 // same route and timing validation and both work without a network connection.
 export async function macCheckPage(version) {
-  if (!/^[0-9a-f]{16}$/.test(version)) throw Error('Missing release ID')
+  if (typeof version !== 'string' || !/^[0-9a-f]{16}$/.test(version)) throw Error('Missing release ID')
   const {build} = await import('vite')
   const bundles = await build({
     configFile:false, logLevel:'error', publicDir:false,
-    build:{write:false,lib:{entry:'tools/mac-check.mjs',formats:['es']}}
+    build:{write:false,lib:{name:'AstraPerformance',entry:'tools/mac-check.mjs',formats:['iife']}}
   })
   const output=[bundles].flat().flatMap(bundle=>bundle.output)
   const script=output[0]?.code

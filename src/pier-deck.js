@@ -26,11 +26,17 @@ export function plankMap(surface) {
         const stain=8*Math.sin(.022*x+v*.42+phase)+13*Math.cos(.0041*x+phase)
         const grain=9*Math.sin(v*1.8)+7*Math.sin(v*4.21)+6*Math.sin(v*.47)
         const edge=y<2||y>29||x<5||x>1019?-43:0
-        const shade=119+42*age+grain+ring+stain+edge-cut+34*(rand()-.5)
+        // Salt dries first along end grain. Oxide seeps out of the old
+        // fasteners where the damp wood hasn't yet turned silvery grey.
+        const end=Math.min(x,1023-x)
+        const oxide=Math.max(0,1-Math.abs(end-14)/47)*Math.max(0,1-Math.abs(Math.abs(y-16)-8)/4)
+        const salt=Math.max(0,1-end/139)*(.5+.5*Math.sin(.049*x+phase+v*.18))
+        const grainWear=7*Math.sin(v*5.3+Math.sin(x*.16))+.85*grain
+        const shade=115+47*age+grainWear+ring+stain+edge-cut+38*(rand()-.5)
         const i=4*((32*k+y)*1024+x)
-        pixels[i]=shade+10+hue
-        pixels[i+1]=shade-3
-        pixels[i+2]=shade-11-hue*.66
+        pixels[i]=shade+13+hue-14*oxide+14*salt
+        pixels[i+1]=shade-3-33*oxide+23*salt
+        pixels[i+2]=shade-11-hue*.66-46*oxide+34*salt
         pixels[i+3]=255
       }
     }
@@ -45,6 +51,20 @@ export function plankMap(surface) {
       for(let n=0;n<94;n++) {
         c.fillStyle=n%2 ? '#f5ecd235' : '#27171437'
         c.fillRect(rand()*1024,y+rand()*32,rand()*84,rand()*1.7)
+      }
+      // Fine splits run with the fibres, from one end of the board.
+      if(rand()<.71) {
+        const start=rand()<.5?0:1024, side=start?-1:1
+        let v=y+3+rand()*26
+        c.beginPath()
+        c.moveTo(start,v)
+        for(let j=0;j<17;j++){
+          v=Math.max(y+1,Math.min(y+31,v+rand()*1.4-.7))
+          c.lineTo(start+side*(j*9+rand()*6),v)
+        }
+        c.strokeStyle='#452a1c9c'
+        c.lineWidth=.8+rand()*.8
+        c.stroke()
       }
       for(const x of [14,1010]) for(const v of [8,24]) {
         spot(x,y+v,13,5,'#3b201535')
@@ -66,13 +86,15 @@ export function deckGeometry() {
     const side=Math.sign(x)
     const edge=Math.abs(x)
     const wear=.98+.092*Math.sin(z*1.7+x*.93)+.064*Math.cos(z*.83-x*.54)
-    if(edge<4.8) return wear
+    if(edge<4.8) return wear-.087*Math.exp(-((edge-2.1)**2)*.68)
     const bay=Math.round((-300-z)/4.95)
     const dz=z+300+bay*4.95
     const furniture=bay%3===2?Math.max(0,Math.abs(dz)-.75):dz
     const post=.55*Math.exp(-((edge-7)**2*2+furniture**2*3))
     const shop=side>0?.42*Math.exp(-((edge-6.89)**2+Math.max(0,Math.abs(z+317.34)-1.4)**2*3)):0
-    return Math.max(.22,wear-.13*(edge-5)-post-shop)
+    const mooring=bay===1||bay===6||bay===8||bay===12
+      ? .48*Math.exp(-((edge-6.86)**2*3+(dz+2.263)**2*1.8)) : 0
+    return Math.max(.22,wear-.13*(edge-5)-post-shop-mooring)
   }
   let y=0
   while(y<70) {
@@ -85,8 +107,9 @@ export function deckGeometry() {
       const right=Math.min(left+width,8)
       const row=Math.floor(rand()*32)
       const facing=rand()<.5
-      const bleached=.87+rand()*.18
-      const cuts=[left+.001,...[-7,-6,-5,5,6,7].filter(x=>x>left&&x<right),right-.001]
+      const bleached=.82+rand()*.28
+      const repair=y>24.74 && y<25.53 && left<1 && right>-1
+      const cuts=[left+.001,left+.014,...[-7,-6,-5,5,6,7].filter(x=>x>left&&x<right),right-.014,right-.001]
       // Vertices shared along the length, duplicated across bevels for flat
       // normals. Slightly varied ends and board widths break repeating rows.
       for(const [a,b,depthA,depthB,valueA,valueB] of [
@@ -96,9 +119,15 @@ export function deckGeometry() {
           const x=cuts[i],f=(x-left)/(right-left),value=bleached*shade(x,-300-y)
           const u=.003+.994*(facing?f:1-f)
           const n=positions.length/3
-          positions.push(x,.15+depthA,-300-y-a,x,.15+depthB,-300-y-b)
+          const end=i===0||i===cuts.length-1
+          const depth=end?-.005:0
+          positions.push(x,.15+Math.min(depthA,depth),-300-y-a,x,.15+Math.min(depthB,depth),-300-y-b)
           uv.push(u,1-(row*32+1+a*30/span)/1024,u,1-(row*32+1+b*30/span)/1024)
-          for(const v of [valueA,valueB]) tints.push(value*v,value*v,value*v)
+          for(const v of [valueA,valueB]){
+            const light=value*v*(end ? .52 : 1)
+            if(repair)tints.push(light*1.14,light*.94,light*.78)
+            else tints.push(light,light,light)
+          }
           if(i)indices.push(n-2,n,n+1,n-2,n+1,n-1)
         }
       }

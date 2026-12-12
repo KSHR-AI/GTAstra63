@@ -2,6 +2,9 @@ import * as T from 'three'
 import {buildings} from './buildings.js'
 import {cableMarkers} from './cable-stops.js'
 import {props} from './props.js'
+import {gulls} from './gulls.js'
+import {seaLions} from './sea-lions.js'
+import {shoreline} from './water-reflection.js'
 import {bay} from './bay.js'
 import {pier} from './pier.js'
 import {height,pathCenter,windingCenter,driveHalfWidth,isDrive,pavementRise,driveRise,terraces} from './street-surface.js'
@@ -75,6 +78,9 @@ export function world(scene){
   bay(scene)
   const materials=streetMaterials()
   pier(scene,materials.sidewalk)
+  gulls(scene)
+  seaLions(scene)
+  scene.userData.reflectBay=shoreline(scene)
   const streets=streetGeometry(parks)
   cullStreets(scene,streets.values())
   for(const [kind,geometry] of streets){

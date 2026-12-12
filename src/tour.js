@@ -75,6 +75,7 @@ export function createTour({camera,scene,player,cars,crowd,ground,pose,light,ren
   }
   light(camera,camera.position,t)
   reflect(cut>=1&&cut<=3?coupe:null)
+  scene.userData.reflectBay(renderer,camera)
   finish(scene,camera,cut===3&&u>.01&&dt<.09?.18:0)
  }
 }

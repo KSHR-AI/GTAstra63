@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {record} from './obstacles.js'
+import {pierTackle} from './pier-tackle.js'
 
 const steel=0x323938, black=0x191e21, bronze=0xbb9257, zinc=0xb4b9ad
 const ochre=0xeab24b, teal=0x246566, timber=0xa57347, cream=0xefe5c3, vermilion=0xce4d31
@@ -94,6 +95,17 @@ export function pierFittings(group,{surface,batch,box,round,cable,patina}) {
     spoke(mid.x,mid.y,mid.z,r,dir.length(),r,col,new T.Quaternion().setFromUnitVectors(up,dir.normalize()))
   }
 
+  // One continuous four-turn hawser. The outer end continues up to the
+  // bitt. Adjacent turns rest on the decking without interpenetrating.
+  const spiral=[]
+  for(let i=0;i<=92;i++){
+    const a=Math.atan2(-.215,.244)+i*8*Math.PI/92, r=.343-i*.195/92
+    spiral.push(new V(r*Math.sin(a),.0009*Math.sin(2*a),r*Math.cos(a)))
+  }
+  const ropeGeometry=new T.TubeGeometry(new T.CatmullRomCurve3(spiral),92,.022,6,false)
+  ropeGeometry.name='Spliced mooring coils'
+  const coil=batch(ropeGeometry,new T.MeshStandardMaterial({map:patina,roughness:.96}),65)
+
   function bollard(x,z) {
     record(x,z,.33,.277)
     box(x,.201,z,.68,.107,1.095,steel)
@@ -103,16 +115,19 @@ export function pierFittings(group,{surface,batch,box,round,cable,patina}) {
       round(x,.277,edge,.196,.066,.196,steel)
       round(x,.655,edge,.192,.099,.192,ochre)
       round(x,.71,edge,.154,.026,.154,steel)
-      for(const a of [-1,1]) pin(x+a*.265,.273,z+s*.457,.038,.044,.038,zinc)
+      pin(x,.586,edge,.156,.029,.156,0x865132)
+      pin(x,.728,edge,.104,.014,.104,0x877959)
+      for(const a of [-1,1]){
+        pin(x+a*.265,.273,z+s*.457,.038,.044,.038,zinc)
+        pin(x+a*.116,.729,edge,.014,.019,.014,bronze)
+      }
     }
     cable([x,.51,z-.541],[x,.51,z+.541],.057,steel)
     for(let i=0;i<3;i++)ring(x,.328+i*.051,z,.187,.457,.304,0xd0ab75,flat)
     // Coiled hawser and its loose end.
-    for(let i=0;i<4;i++) {
-      const r=.34-.048*i
-      ring(x,.179,z-.977,r,r*.95,.31,0xcdb283,flat)
-    }
-    wire([x,.391,z-.43],[x-.215,.186,z-.733],.024,0xcdb283)
+    coil(x,.173,z-.977,1,1,1,0xcdb283)
+    wire([x,.391,z-.43],[x-.14,.223,z-.591],.024,0xcdb283)
+    wire([x-.14,.223,z-.591],[x+spiral[0].x,.173,z-.977+spiral[0].z],.022,0xcdb283)
   }
 
   function utility(x,z) {
@@ -170,6 +185,12 @@ export function pierFittings(group,{surface,batch,box,round,cable,patina}) {
   // passage are completely open. Counter and shade face into the pier.
   const z=-317.34,x=6.88
   record(x,z,.797,.99)
+  // Low oak duckboards under the bait counter, with open drainage gaps.
+  for(let j=-9;j<=9;j++){
+    const dz=z+j*.157
+    trim(5.731,.155,dz,.833,.024,.136,j%3?0x805334:0x946340)
+    for(const px of [5.386,6.074])pin(px,.168,dz,.012,.005,.012,bronze)
+  }
   box(x,.251,z,1.38,.202,3.197,steel)
   box(7.407,1.563,z,.107,2.514,3.123,teal)
   box(x,.67,z,1.093,.813,3.149,teal)
@@ -245,6 +266,7 @@ export function pierFittings(group,{surface,batch,box,round,cable,patina}) {
   }
   bike(-7.098,-322.12,0x972d21)
   bike(7.109,-345.99,0x497d89)
+  pierTackle({batch,surface,trim,patina})
   finish()
-  for(const item of [trim,pin,ring,spoke,float])item.commit()
+  for(const item of [trim,pin,ring,spoke,float,coil])item.commit()
 }

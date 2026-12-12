@@ -1,3 +1,4 @@
+import {stands} from './lookout.js'
 import * as T from 'three'
 import {record} from './obstacles.js'
 import {deckGeometry,plankMap,saltPatina} from './pier-deck.js'
@@ -52,11 +53,19 @@ export function pier(scene,concrete) {
 
   const patina=saltPatina(surface)
   const ironwork=new T.MeshStandardMaterial({roughness:.71,map:patina,metalness:.15})
-  const detailUpdates=[]
+  const detailUpdates=[],silhouette=[]
   function batch(geometry,material=ironwork,distance=0) {
     const items=[]
     const place=(x,y,z,w,h,d,color,rotation=new T.Quaternion())=>{
-      items.push([new T.Matrix4().compose(new V(x,y,z),rotation,new V(w,h,d)),color])
+      const matrix=new T.Matrix4().compose(new V(x,y,z),rotation,new V(w,h,d))
+      items.push([matrix,color])
+      // Reuse the real transforms for a single low-detail reflected draw.
+      // Cylinders use a unit radius, boxes a unit width.
+      if(geometry.type==='BoxGeometry'){
+        if(w>=7||d>=4.9)silhouette.push([matrix,color])
+      }else if(geometry.type==='CylinderGeometry'&&h>=3&&w>=.08){
+        silhouette.push([matrix.clone().scale(new V(2,1,2)),color])
+      }
     }
     place.commit=()=>{
       const mesh=new T.InstancedMesh(geometry,material,items.length)
@@ -186,10 +195,9 @@ export function pier(scene,concrete) {
   box(0,5.65,-300,8.16,1.62,.33,iron)
   group.add(sign)
   for(const y of [5.1,6.2])box(0,y,-300,14,.14,.15,iron)
+  for(const {x,z} of stands)binoculars(x,z,Math.sign(x))
   for(const side of [-1,1]){
     const x=side*7
-    binoculars(x,-356.75,side)
-    binoculars(x,-327.1,side)
     record(x,-300,.23)
     round(x,3.5,-300,.19,6.7,.19,iron)
     taper(x,7,-300,.29,.46,.29,rust)
@@ -245,6 +253,7 @@ export function pier(scene,concrete) {
   signalFlags(scene,group,surface,cable)
   pierFittings(group,{surface,batch,box,round,cable,patina})
   for(const add of [box,round,line,taper,lampGlass,lifeRing])add.commit()
+  group.userData.baySilhouette=silhouette
 
   // Keep the gateway and pier silhouette in the downhill view. Only resolve
   // individual plank bevels and fittings near the water.

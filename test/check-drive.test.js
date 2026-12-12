@@ -1,8 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { Script } from 'node:vm'
 import { fileURLToPath } from 'node:url'
 import { createDrive } from '../src/replay.js'
+import { createCornerDrive, cornerSpawn } from '../src/corner-drive.js'
 import { frameStats } from '../src/performance.js'
 import { checkDrive } from '../tools/check-drive.mjs'
 
@@ -93,4 +95,117 @@ test('compare each key and reject unknown control fields in exported JSON',()=>{
     change(report.inputs[0])
     assert.equal(checkDrive(report).status,'FAIL')
   }
+})
+
+test('instrumented passes are diagnostic, including absent timers and incomplete measurements', () => {
+  const report = fixture()
+  const frames = report.frames + 1
+  const cpuMs = { samples:frames, total:4*frames, mean:4, peak:5 }
+  const scene = { renders:frames, frames, calls:frames*2, triangles:frames*8, cpuMs, gpuMs:null }
+  const peak = { bufferBytes:24, textureBytes:16, targetTextureBytes:4, renderbufferBytes:0, totalBytes:44 }
+  report.renderProfile = {
+    frames, cpuMs, passes:{scene}, gpu:{supported:false, pending:0, discarded:0},
+    memory:{peak, unknownAllocations:0, blockedHooks:[]}
+  }
+  const result = checkDrive(report)
+  assert.equal(result.status, 'DIAGNOSTIC')
+  assert.equal(result.profile.passes[0].gpuMs, null)
+  assert.equal(result.profile.peakBytes, 44)
+  assert.deepEqual(result.missing, [])
+
+  report.renderProfile.gpu = {supported:true, pending:2, discarded:1, issued:6}
+  scene.gpuMs = {samples:3, total:4.5, mean:1.5, peak:2}
+  assert.equal(checkDrive(report).profile.samples, 3)
+  scene.gpuMs.mean = 7
+  assert.equal(checkDrive(report).profile, null)
+  report.renderProfile = null
+  assert.equal(checkDrive(report).status, 'DIAGNOSTIC')
+  delete report.renderProfile
+  report.warnings = ['Render profiling enabled']
+  assert.equal(checkDrive(report).status, 'DIAGNOSTIC')
+})
+
+test('long sessions compare elapsed five-minute windows independently of the saved summaries', () => {
+  const report = fixture()
+  const steps = 1800 * 60
+  const intervalsMs = [...Array(75000).fill(20), ...Array(12000).fill(25)]
+  const poses = [report.poses[0]]
+  for (let step = 30; step <= steps; step += 30) poses.push({...poses[0],step})
+  Object.assign(report, {
+    route:'live', seconds:1800, steps, poses, inputs:[{ step:0, keys:[] }],
+    elapsedMs:1800000, sustained:{medianIntervalChangePct:-100}, intervalsMs,
+    ...frameStats(intervalsMs), frameSteps:intervalsMs.map((_,i) => Math.ceil(steps * (i+1) / intervalsMs.length))
+  })
+  const result = checkDrive(report)
+  assert.equal(result.status, 'DIAGNOSTIC')
+  assert.deepEqual(result.missing, [])
+  assert.equal(result.sustained.warmed.medianMs, 20)
+  assert.equal(result.sustained.final.medianMs, 25)
+  assert.equal(result.sustained.medianIntervalChangePct, 25)
+  assert.ok(result.timing.some(t => t.includes('10%')))
+  report.frameSteps.pop()
+  assert.ok(checkDrive(report).missing.includes('incomplete callback data'))
+})
+
+test('unrecognized and malformed report data cannot throw or masquerade as reference captures', () => {
+  const malformed = {toString:false, valueOf:1}
+  const report = fixture()
+  for (const field of ['route','quality','warnings','build','settings','poses','intervalsMs','device','inputs','notes']) {
+    assert.notEqual(checkDrive({...report, [field]:malformed}).status, 'PASS', field)
+  }
+  for (const quality of [null, ['max'], '__proto__', 0, malformed]) {
+    assert.equal(checkDrive({...report,quality}).status, 'INCOMPLETE')
+  }
+  assert.equal(checkDrive({...report, warnings:[malformed]}).status, 'INCOMPLETE')
+  assert.equal(checkDrive({...report, renderProfile:{frames:2}, frames:malformed}).status, 'DIAGNOSTIC')
+  assert.equal(checkDrive({...report, warnings:['<img src=x onerror=alert(1)>']}).status, 'DIAGNOSTIC')
+})
+
+test('the portable companion keeps both reference launches and six opt-in local diagnostics', async () => {
+  const {macCheckPage} = await import('../tools/portable.mjs')
+  const page = await macCheckPage('0123456789abcdef')
+  const script = page.match(/<script>([\s\S]*?)<\/script>/)[1]
+  assert.doesNotThrow(() => new Script(script))
+  const links = [...page.matchAll(/href="\.\/Grand Theft Astra 6\.3\.html\?([^"]+)"/g)].map(m => m[1].replaceAll('&amp;', '&'))
+  assert.equal(links.length, 8)
+  for (const quality of ['max','air']) {
+    const drive = 'replay=drive&reference&quality='+quality
+    assert.ok(links.includes(drive))
+    assert.ok(links.includes(drive+'&profile'))
+    assert.ok(links.includes('replay=corner&reference&quality='+quality))
+    assert.ok(links.includes('record&long&quality='+quality))
+  }
+  assert.doesNotMatch(page, /<script[^>]+src=|\.innerHTML\s*=|\.insertAdjacentHTML\s*\(/)
+})
+
+test('corner diagnostics verify the exact controls, transitions and return uphill', () => {
+  const report = fixture()
+  const inputs = [], poses = [], keys = new Set(), corner = createCornerDrive()
+  for (let step = 0; step < 5400; step++) {
+    corner(step, keys, () => {})
+    const held = [...keys].sort()
+    if (inputs.at(-1)?.keys.join() !== held.join()) inputs.push({step, keys:held})
+    if (step && (step+1)%6) continue
+    const mode = step < 1890 ? 'walk' : step < 1990 ? 'enter' : step < 5094 ? 'drive' : step < 5208 ? 'exit' : 'walk'
+    const position = step < 1890 ? [cornerSpawn.x, 50, cornerSpawn.z] : step < 3100 ?
+      [0, 30, -55] : step < 5208 ? [-6, 50, 80] : [-11, 50, 86]
+    poses.push({step:step+1, mode, position, speed:position[0] === -6 ? 0 : 9, visible:true,
+      camera:{position,yaw:0}, vehicle:mode === 'walk' ? null : {id:0, gaps:[0,0,0,0]}})
+  }
+  const intervalsMs = Array(5400).fill(1000/60)
+  Object.assign(report, { route:'corner', seconds:90, steps:5400, poses, inputs, intervalsMs,
+    ...frameStats(intervalsMs), elapsedMs:90000, frameSteps:intervalsMs.map((_,i)=>i+1) })
+  const result = checkDrive(report)
+  assert.equal(result.status, 'DIAGNOSTIC')
+  assert.deepEqual(result.activities, ['walk','enter','drive','exit','walk'])
+  assert.deepEqual(result.missing, [])
+  assert.deepEqual(result.failures, [])
+  report.inputs.pop()
+  report.poses = poses.filter(p => p.mode !== 'exit')
+  for (const pose of report.poses) if (pose.mode === 'drive') pose.speed = 9
+  const damaged = checkDrive(report)
+  assert.ok(damaged.failures.includes('missing movement or door transition'))
+  assert.ok(damaged.failures.includes('missing downhill turn or uphill stop'))
+  assert.ok(damaged.failures.includes('skipped or changed drive controls'))
+  assert.ok(damaged.missing.includes('missing regular pose samples'))
 })

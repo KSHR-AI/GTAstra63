@@ -1,8 +1,10 @@
 import './atlas.css'
 import {cableStops} from './cable-line.js'
-import {directions,driveLine,instruction,landmarks,walkLine,waypoint} from './navigation.js'
+import {directions,driveLine,instruction,landmarks,sights,walkLine,waypoint} from './navigation.js'
+import {standAt} from './lookout.js'
 
 const platforms=cableStops.map(s=>({...s,x:-1.28}))
+const layers=['places','cable','sights']
 const $=id=>document.getElementById(id)
 const distance=m=>Math.round(m)+' m'
 const number=i=>String(i+1).padStart(2,'0')
@@ -79,7 +81,7 @@ function drawRoute(segments){
 export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
   const dialog=$('atlas'),svg=$('cityChart'),button=$('openAtlas'),list=$('destinations')
   const info=$('routeInfo'),guidance=$('guidance')
-  let transit,places,base,selected,index,active,guide,last,route,arrivedUntil=0
+  let tab,transit,places,base,selected,index,active,guide,last,route,arrivedUntil=0
   const current=()=>dialog.open
   function select(place,i){
     index=i
@@ -125,7 +127,7 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
       }
       placed.push({x,z})
       overlay+=`<g class="site ${j===i?'selected':''}" data-place="${j}" transform="translate(${x} ${z})">
-        <title>${name}</title><circle r="${j===i?18:15}"/><text y="5">${number(j)}</text>
+        <title>${name.replaceAll('&','&amp;')}</title><circle r="${j===i?18:15}"/><text y="5">${number(j)}</text>
       </g>`
     })
     if(transit){
@@ -152,17 +154,17 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
       base=background(parks)
       svg.innerHTML=base+'<g id="mapFeatures"></g>'
     }
-    layer(state().aboard||platforms.includes(active))
+    layer(state().aboard||platforms.includes(active)?'cable':sights.includes(active)?'sights':'places')
     dialog.showModal()
   }
-  function layer(cable){
-    transit=cable
-    $('placesLayer').setAttribute('aria-pressed',String(!transit))
-    $('cableLayer').setAttribute('aria-pressed',String(transit))
-    list.setAttribute('aria-label',transit?'Hyde line stops':'Places')
-    places=transit?platforms:landmarks.slice()
+  function layer(name){
+    tab=name
+    transit=tab==='cable'
+    for(const id of layers)$(id+'Layer').setAttribute('aria-pressed',String(tab===id))
+    list.setAttribute('aria-label',transit?'Hyde line stops':$(tab+'Layer').textContent)
+    places=transit?platforms:tab==='sights'?sights:landmarks.slice()
     const {parked,destination}=state()
-    if(parked&&!transit)places.push({name:'Last car',x:parked.x,z:parked.z})
+    if(parked&&tab==='places')places.push({name:'Last car',x:parked.x,z:parked.z})
     list.replaceChildren()
     for(const [i,place] of places.entries()){
       const item=document.createElement('button')
@@ -173,7 +175,7 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
       list.append(item)
     }
     const choice=transit?platforms.find(p=>p.name===destination||!destination&&p===active):
-      platforms.includes(active)?null:active
+      places.includes(active)||tab==='places'&&!platforms.includes(active)&&!sights.includes(active)?active:null
     select(choice,places.findIndex(place=>place.x===choice?.x&&place.z===choice?.z))
   }
   function hide(){
@@ -196,7 +198,7 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
   }
   function pad(p){
     if(p.pause||p.map||p.cancel)hide()
-    else if(p.left||p.right)layer(!transit)
+    else if(p.left||p.right)layer(layers[(layers.indexOf(tab)+(p.left?-1:1)+layers.length)%layers.length])
     else if(p.jump&&selected)follow(selected)
     else if(p.up||p.down){
       const i=(index<0?(p.up?places.length-1:0):index+(p.up?-1:1)+places.length)%places.length
@@ -214,7 +216,8 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
       last={x:p.x,z:p.z,car:!!ride}
       route=guide(last)
     }
-    const arrived=Math.hypot(active.x-p.x,active.z-p.z)<(ride?6.5:4.3)&&!(ride&&route.segments.some(s=>s.walk))
+    const arrived=active.stand ? !ride&&standAt(p)===active.stand :
+      Math.hypot(active.x-p.x,active.z-p.z)<(ride?6.5:4.3)&&!(ride&&route.segments.some(s=>s.walk))
     const {symbol,text,meters}=instruction(route,ride?.a??yaw)
     function showText(selector,value){
       const el=guidance.querySelector(selector)
@@ -233,8 +236,7 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
   button.disabled=!enabled
   button.onmousedown=e=>e.preventDefault()
   button.onclick=show
-  $('placesLayer').onclick=()=>layer(false)
-  $('cableLayer').onclick=()=>layer(true)
+  for(const id of layers)$(id+'Layer').onclick=()=>layer(id)
   $('closeAtlas').onclick=hide
   $('setRoute').onclick=()=>follow(selected)
   $('clearRoute').onclick=()=>follow(null)

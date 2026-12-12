@@ -8,12 +8,15 @@ Open the same production build in a foreground tab on both machines. Add one of 
 | `?replay=drive&quality=air&reference` | The same route with a fixed 1280 × 720 drawing buffer |
 | `?replay=drive&quality=max` | 60 seconds from Russian Hill to the pier |
 | `?replay=drive&quality=air` | The same controls with the lighter renderer |
+| `?replay=corner&quality=max&reference` | 90 seconds around the starting block, with a return to Russian Hill |
+| `?replay=corner&quality=air&reference` | The same walk, entry, turn, parking and exit on Air |
+| `?replay=drive&quality=max&reference&profile` | [Render pass counts, optional GPU timing and estimated storage](render-cost.md) |
 | `?record&quality=air` | 60 seconds of your own play. Substitute `max` as needed. |
 | `?record&long&quality=max` | 30 minutes of live play for a sustained test |
 | `?replay=drive&smoke` | Eight seconds through entry, reverse, steering and braking |
 | `?replay=drive&step` | Accelerated simulation for checking the route |
 
-Append `&stress=2` for a separate run with twice the ambient actors. The `&smoke` option also works with live recording. Keep smoke and accelerated runs out of performance comparisons. The older `hill`, `downtown` and `waterfront` replays move a camera and retain their original console reports. The cinematic tour stages its own scene.
+Append `&stress=2` for a separate run with twice the ambient actors. The `&smoke` option also works with live recording. Keep profiled, smoke and accelerated runs out of performance comparisons. The older `hill`, `downtown` and `waterfront` replays move a camera and retain their original console reports. The cinematic tour stages its own scene.
 
 ## Run a comparison
 

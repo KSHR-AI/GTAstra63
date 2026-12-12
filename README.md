@@ -12,7 +12,11 @@ For a copy you can open from disk, run `npm run portable`. Copy `dist/Grand Thef
 
 Move or drive with WASD or the arrows. Shift sprints. Space jumps on foot and brakes while driving. E takes the nearest car or gets out. Once seated, press C to switch between the chase camera and the driver’s seat. Drag the right mouse button to look around, or use Z and X to turn. Left click or F fires, R reloads. H hides or restores the HUD.
 
-Press **M** or click the minimap to pause and plan a route. Choose one of seven destinations, select **Last car** after leaving a vehicle or click a street for a custom stop. Select **Set waypoint**. The minimap updates the line and distance as you move. A dashed line marks sections on foot. At the seawall, park and walk to the pier. **Clear** removes the waypoint. A waypoint lasts until arrival, restart or a new selection.
+Press **M** or click the minimap to pause and plan a route. Choose a destination under **Places**, **Hyde line** or **Sights**, select **Last car** after leaving a vehicle or click a street for a custom stop. Select **Set waypoint**. The minimap updates the line and distance as you move. A dashed line marks sections on foot. At the seawall, park and walk to the pier. **Clear** removes the waypoint. A waypoint lasts until arrival, restart or a new selection.
+
+On **Sights**, follow the walking directions to Paloma Cinema, Rye & Laurel bakery or Tern Books along Hyde. These are street exteriors. Start nearby with `?view=cinema`, `?view=bakery` or `?view=books`. For a view of the sea lion dock or the fishing boat Gull 63, walk to the east or west rail of Hyde Street Pier. The shortcuts `?view=colony` and `?view=cutter` start beside the two outer viewers.
+
+Press **E** by any of the four binocular stands. Drag or use the movement keys to pan. Use the wheel for 1–8× magnification or **C** to cycle magnification. Click **Photo** or press **Space** to save the current frame as a PNG without the interface. Press **E** or **Esc** to step back. On a standard controller use **Y** to enter or leave, the right stick to pan, **X** to change magnification and **A** to take a photo. The pier and its wildlife keep moving while you look around.
 
 Look for a red **H** at a Hyde Street stop. Press **T** beside the tracks to board. If the car is away, this queues your ride until it arrives. Press **T** again or walk away to cancel. The [cable car entrance](http://127.0.0.1:4173/?view=cable) starts beside a waiting car at Russian Hill.
 
@@ -22,7 +26,7 @@ Start at Russian Hill, take the gold coupe and drive over the crest. Turn left a
 
 Press **Esc** or the pause button to save, load, restart, switch graphics, reduce camera motion, adjust sound and look sensitivity or remap movement, interaction, map and car camera keys. Saving uses one slot per browser origin. Loading restores your location, view, selected car and the district’s vehicle positions. Your vehicle resumes stopped and pedestrians restart their routines. Restarting on foot preserves the last manual save. Clearing site data deletes it.
 
-On a standard gamepad use the left stick to move and steer, the right stick to look, right and left triggers to accelerate and reverse, A to jump or brake, B to sprint, Y to enter or exit, X to switch cameras, RB for the cable car and Menu to pause. Select opens the map. Left and right on the directional pad switch between places and stops. Move up or down on the directional pad to select a destination and press A to navigate or B to go back. Some browsers need a keyboard or mouse gesture to enable sound.
+On a standard gamepad use the left stick to move and steer, the right stick to look, right and left triggers to accelerate and reverse, A to jump or brake, B to sprint, Y to enter or exit, X to switch cameras, RB for the cable car and Menu to pause. Select opens the map. Left and right on the directional pad switch map layers. Move up or down on the directional pad to select a destination and press A to navigate or B to go back. Some browsers need a keyboard or mouse gesture to enable sound.
 
 ## Graphics modes
 
@@ -35,6 +39,8 @@ Both modes run locally in WebGL 2. They use the same download. The settings targ
 
 Max smooths high-contrast edges along overhead wires, rooflines and foliage. On Max the car mirrors building shells, foliage and sky in a small cubemap. Only one face updates per moving frame after the first full capture. Reflections blend between completed views and omit moving people and cars. Air uses the baked street environment. Both modes share the same close-up character, slopes, clothing, wheel animation and door transitions.
 
+Near the shore Max projects the local boats, docks, animals and skyline onto the moving water. It refreshes the reflection at most 24 times per simulated second. Air keeps the same actors and uses the lighter sky and hull shading throughout.
+
 The driver view follows the suspension. The left mirror shows the road and traffic behind the car in a second, horizontally flipped camera. Its refresh rate is limited to 20 Hz in Max and 10 Hz in Air. The instrument panel follows steering, speed and direction. RPM is estimated from speed. Add `?camera=driver` to use this view from the first time you get in.
 
 ## Repeatable play checks
@@ -44,6 +50,8 @@ For the local version open **Astra Performance.html**. Choose **Run Max** or **R
 Open `/?replay=drive&quality=max&reference` or `/?replay=drive&quality=air&reference` to hold the internal resolution at 1920 × 1080 or 1280 × 720 in a Retina browser tab. Each run stays local and offers a JSON download at the pier. The game fits these reference pictures inside the window. Normal play fills the window.
 
 Use `/?replay=drive&quality=max` or `/?replay=drive&quality=air` to run the same 60 seconds of walking, driving and stopping. **Download JSON** at the end and run `npm run check-drive -- path/to/report.json`. See [device measurements and acceptance targets](docs/benchmark.md) for the double-density, sustained, live-input and diagnostic runs. Desktop Chrome is the initial comparison target. Physical Mac performance and Safari compatibility need separate checks.
+
+The checker also launches a [90-second loop](http://127.0.0.1:4173/?replay=corner&quality=max&reference) around the starting block, a 30-minute session with live controls and [rendering diagnostics](docs/render-cost.md). Use the loop to inspect the walk around the coupe, door transfer, hill turn, parking and return to the sidewalk. Compare matching routes and builds separately.
 
 ## Graphics comparisons
 

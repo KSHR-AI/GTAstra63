@@ -14,7 +14,7 @@ export function createPanel(route, seconds) {
   timer.id = 'astra-progress'
   timer.style.cssText = 'position:fixed;top:var(--pad);left:50%;transform:translateX(-50%);background:#111823dc;border-radius:7px;padding:8px 12px;pointer-events:none;font-variant-numeric:tabular-nums'
   document.body.append(timer)
-  const title = route === 'live' ? 'Live recording' : 'Hill drive'
+  const title = route === 'live' ? 'Live recording' : route === 'corner' ? 'Corner loop' : 'Hill drive'
   return {
     progress(elapsed) { timer.textContent = `${title} · ${elapsed} / ${seconds} s` },
     finish(report) {
@@ -52,6 +52,12 @@ export function createPanel(route, seconds) {
         `Median ${medianFps.toFixed(1)} callbacks/s · p95 ${p95ms.toFixed(1)} ms · p99 ${p99ms.toFixed(1)} ms`
       const summary = dialog.querySelector('p')
       summary.append(`${quality.toUpperCase()} · ${width} × ${height}`, document.createElement('br'), timing)
+      if (report.renderProfile) {
+        const {gpu,memory} = report.renderProfile
+        const storage = (memory.peak.totalBytes/1048576).toFixed(1)
+        const timer = gpu.supported ? 'GPU timer available' : 'GPU timer unavailable'
+        summary.append(document.createElement('br'), 'Tracked peak storage · '+storage+' MiB · '+timer)
+      }
       if (sustained) summary.append(document.createElement('br'),
         `Warmed and final medians · ${sustained.warmed.medianMs.toFixed(1)} ms → ${sustained.final.medianMs.toFixed(1)} ms`)
       dialog.querySelector('output').textContent = warnings.join(' · ')

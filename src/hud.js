@@ -99,7 +99,7 @@ const put=(selector,value)=>{
   if(target.textContent!==String(value))target.textContent=value
 }
 
-export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCenter,label,pad,route,journey){
+export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCenter,label,pad,route,journey,stand){
   const {tram,waiting,leaving,stop,crossing,warning}=journey
   const aboard=tram.riding
   const service=pad?'RB':label('KeyT')
@@ -126,6 +126,7 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
     const action='<kbd>'+service+'</kbd> '+(available?'Board cable car':'Wait for cable car')
     prompt=available?action:prompt+(prompt?'<i class="divider"></i>':'')+action
   }
+  if(stand)prompt='<kbd>'+action+'</kbd> Use binoculars'
   if(warning)prompt=warning
   const line=$('#line')
   line.hidden=!aboard&&!waiting

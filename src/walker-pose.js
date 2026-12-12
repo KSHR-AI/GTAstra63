@@ -10,7 +10,7 @@ function plant(rig,weight,x,z,sin,cos,scale) {
   const roll = Math.atan((ground(x+.11*cos,z-.11*sin)-ground(x-.11*cos,z+.11*sin))/.22)
   let gap = Infinity
   for (const foot of rig.feet) {
-    foot.rotation.z = roll*weight
+    foot.rotation.z += roll*weight
     foot.localToWorld(sole.set(0,-.086,-.05))
     gap = Math.min(gap,sole.y-ground(sole.x,sole.z))
   }
@@ -28,6 +28,7 @@ export function poseWalker(n,dt,time,dx,dz,heading,glance,range) {
   n.facing = (n.facing ?? yaw)+clamp(Math.atan2(Math.sin(error),Math.cos(error)),-rate*dt,rate*dt)
   obj.visible = range<84*84
   if (!obj.visible) return
+  obj.userData.setRange?.(range)
   obj.rotation.y = n.facing
   obj.rotation.x = Math.min(1.53,n.stun*4)
   const s = Math.sin(n.facing), c = Math.cos(n.facing)

@@ -82,7 +82,7 @@
 }
 
 #atlasLayers{display:flex;background:#0b1925a8;border-radius:6px;padding:3px;margin-bottom:10px}
-#atlasLayers button{flex:1;border-radius:4px;font-size:13px;padding:7px 3px;color:#bfceda}
+#atlasLayers button{flex:1;text-align:center;border-radius:4px;font-size:13px;padding:7px 3px;color:#bfceda}
 #atlasLayers button[aria-pressed=true]{background:#3c5261;color:white}
 #atlasLayers button:hover{color:var(--accent)}
 #cityChart .vehicle text{fill:#fff2d1;font:900 19px Georgia,serif;letter-spacing:0;stroke:none}

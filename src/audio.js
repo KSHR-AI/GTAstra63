@@ -2,12 +2,13 @@
 import { block, parks } from './world.js'
 import { exposure, bayExposure, streetExposure, seeded } from './acoustics.js'
 import { createCableAudio } from './cable-audio.js'
+import { createWaterfrontAudio } from './waterfront-audio.js'
 import { driveHalfWidth, isDrive, pathCenter, windingCenter } from './street-surface.js'
 
 let context, output, master, exterior, cabin, motor, throttle, filter, tires, intake
 let city, wind, surf, level=1, load=0, foot=.1, surface='step', pace=0
 let nextTraffic=0, gear=0, bay, bayGain, street=1
-let fieldTime=-1, launch, cableAudio
+let fieldTime=-1, launch, cableAudio, waterfront
 const variation=seeded(631)
 const samples = new Map()
 const lastPlayed = new Map()
@@ -30,6 +31,7 @@ const layers = {
   brick: [[.11,.088,125,86,.43], [.1,.064,1440,460,.93,.01], [.04,.049,1960,530,.91,.063]],
   grass: [[.1,.046,84,57,.56], [.21,.046,1190,285,1,.028], [.064,.025,3200,830,1,.062]],
   plank: [[.18,.091,137,128,.23], [.12,.047,364,311,.33,.009], [.06,.055,1330,580,1,.025]],
+  timber: [[.29,.09,116,84,.3], [.15,.054,288,237,.27,.008], [.08,.046,1400,680,1,.019], [.17,.022,429,317,.58,.075]],
   seam: [[.13,.069,131,59,.43], [.065,.043,1340,620,.87,.014], [.18,.023,597,573,.19,.02]],
   bird: [[.118,.029,2480,3990,.012], [.096,.018,3680,2620,.018,.116], [.16,.027,2890,3890,.014,.27]],
   cricket: [[.053,.012,4170,4110,.063], [.05,.011,4160,4110,.053,.042], [.04,.009,4150,4100,.082,.083]],
@@ -152,6 +154,7 @@ function start(Context) {
       rpm:engineTone(gain(tone,.066)).frequency,tires:noise(tone,1400)})
   }
   cableAudio=createCableAudio(context,cabin,{pan,gain,lowpass,noise,target,play,ring})
+  waterfront=createWaterfrontAudio(context,bay,{pan,gain,lowpass,target})
   // Hidden tabs can stop receiving animation frames before the next mix.
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden){
@@ -159,6 +162,7 @@ function start(Context) {
       targets.set(master.gain,0)
       last.ride=null
       cableAudio()
+      waterfront()
       context.suspend().catch(()=>{})
     }else context.resume().catch(()=>{})
   })
@@ -226,7 +230,11 @@ export function engine(speed,time=context?.currentTime) {
 }
 
 function material(x,z) {
-  if(z<=-300)return 'plank'
+  if(z<=-300){
+    // Timber rings longer between the pier's rows of piles.
+    const span=(-300-z)/4.95
+    return Math.abs(span-Math.round(span))<.15?'plank':'timber'
+  }
   if(z<=-286)return 'concrete'
   const a=block(x), b=block(z)
   const span=Math.max(Math.abs(x-a),Math.abs(z-b))
@@ -412,11 +420,13 @@ function ambience(p,yaw,time,boats) {
     localSounds(p,yaw,time,boats)
   }
   const gust=.75+.16*Math.sin(time*.47)+.09*Math.cos(time*1.3)
+  const edge=unit((-p.z-300)/7)*unit((Math.abs(p.x)-2)/5)
+  const wash=edge*Math.sign(p.x)*Math.cos(yaw)
   for(let i=0;i<2;i++){
     const swell=.63+.27*Math.sin(time*1.15+i*.76)+.1*Math.sin(time*2.57-i)
     target(wind[i].gain,(.026+.048*hill+.04*coast)*gust*(.68+.32*street),.4)
     target(wind[i].hz,230+390*gust+i*50,.4)
-    target(surf[i].gain,.117*coast**1.5*swell,.2)
+    target(surf[i].gain,.117*coast**1.5*swell*(1+.16*edge+.28*(2*i-1)*wash),.2)
     target(surf[i].hz,650+1100*swell,.3)
   }
 }
@@ -427,6 +437,7 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram}) {
   if(!level||context.state!=='running'){
     target(master.gain,0,.012)
     cableAudio()
+    waterfront()
     last.ride=null
     fieldTime=time
     return
@@ -443,6 +454,7 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram}) {
   traffic(p,yaw,ride,cars,now)
   cableAudio(tram,p,yaw,time)
   ambience(p,yaw,time,boats)
+  waterfront(p,yaw,time)
   last.x=p.x
   last.y=p.y
   last.z=p.z

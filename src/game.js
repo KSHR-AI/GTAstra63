@@ -1,8 +1,10 @@
+import {fieldScope,standAt,viewerPanel} from './lookout.js'
 import {lens} from './lens.js'
 import {streetReflections} from './reflections.js'
 import {createTour} from './tour.js'
 import {atmosphere} from './sky'
-import {replay,stress,replayView} from './replay'
+import {cornerSpawn} from './corner-drive.js'
+import {replay,stress,corner,replayView} from './replay'
 import * as T from 'three'
 import {world,height,ground,wall,freePosition,clamp,parks,windingCenter} from './world'
 import {person} from './person'
@@ -23,6 +25,7 @@ import {pose,beginTransfer,stepTransfer,passage,sitInCar} from './driving.js'
 import {hud} from './hud'
 import {cityMap} from './atlas.js'
 import {setupGraphics} from './graphics.js'
+import {createGpuProfile} from './gpu-profile.js'
 
 const $=s=>document.querySelector(s),V=T.Vector3
 const pack=$('#pack')
@@ -47,6 +50,7 @@ renderer.shadowMap.enabled=true
 renderer.shadowMap.type=T.PCFShadowMap
 const scene=new T.Scene(), camera=new T.PerspectiveCamera(60,1,.06,2000)
 const params=new URLSearchParams(location.search)
+const profile=recording&&params.has('profile')?createGpuProfile(renderer,scene,camera):null
 const graphicsButton=setupGraphics(scene,camera,renderer,params,replay||drive)
 if(replay||drive)document.body.classList.add('clean')
 
@@ -58,14 +62,19 @@ scene.add(player)
 const touring=params.has('tour')
 const scripted=!!replay||drive||touring
 const spawn=drive?null:params.get('view')
-const views={pier:[0,-350],market:[0,-293],turns:[-30,3],garden:[30,-11],curb:[-4.69,36.9],cable:[-1.28,74.8],
+const views={
+ pier:[0,-350,1.06],cutter:[-5.65,-355.5,-1.72,.14],colony:[5.9,-356.2,1.29,.3],
+ cinema:[11.85,54.6,2.84,-.035],bakery:[-2.3,-131.3,-1.34,-.01],books:[11.8,-241.9,2.78,-.03],
+ market:[0,-293,Math.PI],turns:[-30,3],garden:[30,-11],curb:[-4.69,36.9,Math.PI],cable:[-1.28,74.8],
  wharf:[0,-282],bay:[30,-240],hyde:[0,60],downtown:[120,80]}
-const [startX,startZ]=Object.hasOwn(views,spawn)?views[spawn]:[-1.6,74]
+const [startX,startZ,startYaw=0,startPitch=.155]=corner
+ ? [cornerSpawn.x,cornerSpawn.z,cornerSpawn.yaw,cornerSpawn.pitch]
+ : Object.hasOwn(views,spawn)?views[spawn]:[-1.6,74]
 player.position.set(startX,ground(startX,startZ)+.02,startZ)
 player.visible=!replay
 let transfer=null, steering=0, lookDelay=0, parked=null
 
-let ride=null,yaw=spawn==="pier"?1.06:spawn==="market"||spawn==="curb"?Math.PI:0,pitch=.155,speed=0,time=0,jump=0,vertical=0,ammo=12,reload=0,aim=0,fire=0,step=0
+let ride=null,yaw=startYaw,pitch=startPitch,speed=0,time=0,jump=0,vertical=0,ammo=12,reload=0,aim=0,fire=0,step=0
 player.rotation.y=-yaw
 function addCar(x,z,a,variant,color,auto=0){
  const obj=car(color,variant,cars.length)
@@ -99,6 +108,15 @@ const pause=value=>{paused=value;clearInput();last=performance.now()}
 const controller=createController()
 const tracking=followCamera(camera)
 const drivingView=driverCamera(camera,player,tracking)
+const scope=fieldScope(camera)
+const viewer=viewerPanel(canvas,leaveStand)
+function leaveStand(){
+ if(!scope.active)return
+ scope.end()
+ viewer.show(scope)
+ keys.clear()
+ tracking.reset()
+}
 const journey=cableRide(tram,coach,player,cars,crowd,camera,tracking)
 journey.reset()
 const state=()=>({cars,player,ride,yaw,pitch,time,
@@ -108,11 +126,12 @@ const initial=snapshot(state())
 initial.player={x:-1.6,z:74}
 initial.yaw=0
 let inside=params.get('camera')==='driver'
-tracking.reset(!Object.hasOwn(views,spawn))
+tracking.reset(!corner&&!Object.hasOwn(views,spawn))
 
 function restore(data){
  if(!data)return false
  awaitingPassenger=false
+ leaveStand()
  drivingView.detach()
  parked=null
  if(transfer)transfer.car.obj.userData.door(transfer.side,0)
@@ -197,7 +216,7 @@ if(!scripted&&!recording){
   notice.textContent='The update could not finish. Your current game is still available.'
  }
 }
-const session=createRecorder({renderer,camera,scene,cars,player,build:BUILD_ID,settings,
+const session=createRecorder({renderer,camera,scene,cars,player,build:BUILD_ID,settings,profile,
  capabilities:recording?{
   samples:context.getParameter(context.SAMPLES),
   maxTextureSize:context.getParameter(context.MAX_TEXTURE_SIZE),
@@ -206,7 +225,7 @@ const session=createRecorder({renderer,camera,scene,cars,player,build:BUILD_ID,s
  }:undefined
 })
 function updateAudio(focus=document.hasFocus()&&!paused&&!lost&&!document.hidden){
- mix({p:ride?.p??player.position,yaw,ride,cars,tram,boats:scene.userData.boats,speed,time,focus,volume:settings.volume})
+ mix({p:ride?.p??player.position,yaw:scope.active?scope.yaw:yaw,ride,cars,tram,boats:scene.userData.boats,speed,time,focus,volume:settings.volume})
 }
 
 function nearest(best=5.2){
@@ -216,6 +235,15 @@ function nearest(best=5.2){
 }
 function interact(){
  if(transfer||replay||tram.riding)return
+ if(scope.active)return leaveStand()
+ const stand=!ride&&!jump&&standAt(player.position)
+ if(stand){
+  scope.begin(stand)
+  keys.clear()
+  speed=aim=0
+  viewer.show(scope,pad,menu.label)
+  return
+ }
  const vehicle=ride||nearest()
  if(!vehicle)return
  const route=passage(vehicle,ride?ride.p:player.position,cars,clearance,tram)
@@ -274,7 +302,8 @@ function cableAction(){
  if(!ride&&!transfer&&!jump)journey.interact(time)
 }
 function changeCamera(){
- if(ride)inside=!inside
+ if(scope.active)scope.cycle()
+ else if(ride)inside=!inside
  else if(tram.riding&&!journey.crossing){
   journey.switchCamera()
   // Default to the front window, or a three-quarter view of the open platform.
@@ -291,7 +320,12 @@ onkeydown=e=>{
   if(e.key==='Escape'||mapKey){e.preventDefault();atlas.toggle()}
   return
  }
- if(e.key==='Escape'){e.preventDefault();if(!menu.locked)menu.toggle();return}
+ if(e.key==='Escape'){
+  e.preventDefault()
+  if(scope.active&&!paused)leaveStand()
+  else if(!menu.locked)menu.toggle()
+  return
+ }
  if(paused||lost||e.target.closest?.('button')&&keyCode(e)==='Space')return
  if(mapKey){e.preventDefault();atlas.toggle();return}
  if(!command)return
@@ -300,7 +334,12 @@ onkeydown=e=>{
  if(command==='KeyG')return graphicsButton.click()
  if(command==='KeyH')document.body.classList.toggle('clean')
  sound('unlock');keys.add(command)
- if(command==='KeyE')interact()
+ if(command==='KeyE')return interact()
+ if(scope.active){
+  if(command==='Space')viewer.request()
+  if(command==='KeyC')scope.cycle()
+  return
+ }
  if(command==='KeyC')changeCamera()
  if(command==='KeyT')cableAction()
  if(command==='Space')leap()
@@ -327,7 +366,7 @@ onmousedown=e=>{
  const code=e.button===0?'Fire':'Aim'
  session?.input(code,true)
  keys.add(code)
- if(code==='Fire')shoot()
+ if(!scope.active&&code==='Fire')shoot()
 }
 onmouseup=e=>{
  if(scripted||paused)return
@@ -335,9 +374,17 @@ onmouseup=e=>{
  session?.input(code,false)
  keys.delete(code)
 }
+canvas.addEventListener('wheel',e=>{
+ if(!scope.active||lost||paused||window.astraReport)return
+ e.preventDefault()
+ const amount=-clamp(e.deltaY*(e.deltaMode===0?.0018:.048),-.45,.45)
+ scope.turn(amount)
+ session?.zoom(amount)
+},{passive:false})
 onmousemove=e=>{
  if(!scripted&&!paused&&!lost&&(keys.has('Aim')||keys.has('Fire')||document.pointerLockElement)){
   session?.look(e.movementX,e.movementY)
+  if(scope.active)return scope.pan(e.movementX*.003*settings.sensitivity,e.movementY*.003*settings.sensitivity)
   lookDelay=1.2;yaw+=e.movementX*.004*settings.sensitivity
   pitch=clamp(pitch+e.movementY*.003*settings.sensitivity,-.65,.85)
  }
@@ -365,6 +412,24 @@ const held=(...list)=>list.some(k=>keys.has(k))
 function update(dt){
  session?.beforeStep(keys,interact,pad)
  if(pad?.use)interact()
+ if(scope.active){
+  if(pad?.camera)scope.cycle()
+  if(pad?.jump)viewer.request()
+  if(pad?.cancel)leaveStand()
+  else{
+   const horizontal=held('ArrowRight','KeyD','KeyX')-held('ArrowLeft','KeyA','KeyZ')+(pad?.rx||pad?.x||0)
+   const vertical=held('ArrowDown','KeyS')-held('ArrowUp','KeyW')+(pad?.ry||pad?.y||0)
+   scope.pan(horizontal*dt*settings.sensitivity,vertical*dt*settings.sensitivity)
+   if(pad?.throttle)scope.turn(pad.throttle*dt)
+   scope.follow(dt,settings.reduced)
+   time+=dt
+   player.userData.animate(time,0)
+   traffic.update({dt,time,ride,transfer,p:player.position,camera,replay})
+   journey.tick(dt,time,true)
+   session?.afterStep({ride,transfer,speed,yaw,pitch,steering,tram,scope})
+   return
+  }
+ }
  if(pad?.camera)changeCamera()
  if(pad?.cable)cableAction()
  if(pad?.jump)leap()
@@ -487,12 +552,13 @@ function footShadows(){
     -Math.atan((ground(p.x+.15,p.z)-ground(p.x-.15,p.z))/.3),player.rotation.y,'XYZ')
  }
 }
-function draw(){
+function drawFrame(){
  footShadows()
  renderer.info.reset()
  const car=ride||transfer?.car
  reflect(replay?null:car||nearest(14),car?.p??player.position)
  drivingView.reflect(renderer,scene,ride)
+ scene.userData.reflectBay(renderer,camera)
  if(scene.userData.graphics.name==='max'){
   finish??=lens(renderer)
   finish(scene,camera,0)
@@ -501,8 +567,10 @@ function draw(){
   finish=undefined
   renderer.render(scene,camera)
  }
+ if(scope.active)viewer.capture()
 }
 renderer.info.autoReset=false
+const draw=profile?profile.wrap(drawFrame):drawFrame
 const tick=1/60,accelerated=drive&&params.has('step')
 let showAim=false,last=performance.now(),accumulator=accelerated?0:tick
 function frame(now){
@@ -526,10 +594,11 @@ function frame(now){
   if(!paused){
    const p=ride?.p??player.position
    if(replay)replayView(now,camera,ground,{quality:scene.userData.graphics.name,width:canvas.width,height:canvas.height})
+   else if(scope.active)viewer.update(scope)
    else if(!drive){
     atlas.keyLabel(!!pad)
     const route=atlas.tick(p,yaw,ride,time)
-    hud(p,yaw,ride,speed,ammo,reload,showAim,transfer?null:nearest(),cars,parks,windingCenter,menu.label,!!pad,route,journey.status(time,!ride&&!transfer&&!jump))
+    hud(p,yaw,ride,speed,ammo,reload,showAim,transfer?null:nearest(),cars,parks,windingCenter,menu.label,!!pad,route,journey.status(time,!ride&&!transfer&&!jump),!ride&&!transfer&&!jump&&standAt(p))
    }
    scene.userData.seconds=time
    updateAudio()
@@ -560,11 +629,12 @@ if(touring){
  }else if(recording&&params.has('step')&&params.has('capture')){
  document.body.classList.add('clean')
  canvas.review=()=>session.trace.poses.at(-1)
+ if(profile)canvas.renderProfile=profile.snapshot
  // Frame-accurate review of the real driving trial with no presentation timing.
  // Only advance forward, so input edges and every simulation tick are retained.
  document.getElementById('astra-progress')?.remove()
  canvas.renderFrame=seconds=>{
-  if(!Number.isFinite(seconds)||seconds<0||seconds>=60)throw RangeError('Invalid time')
+  if(!Number.isFinite(seconds)||seconds<0||seconds>=session.seconds)throw RangeError('Invalid time')
   const target=Math.floor(seconds*60)+1
   if(target<session.trace.steps)throw RangeError('Reload to rewind')
   while(session.trace.steps<target&&!session.done)update(tick)

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { fishingCutter } from './trawler.js'
 
 // One instanced batch per rig. All measurements are in metres, with
 // the waterline at y=0 and the bow facing +X. Narrow rods share the hull draw.
@@ -20,13 +21,13 @@ function vessel(type) {
     face(a,b,c,color,shade)
     face(a,c,d,color,shade)
   }
-  function rod(a,b,width,color){
+  function rod(a,b,width,color,cloth=0){
     const d=new T.Vector3(...b).sub(new T.Vector3(...a)).normalize()
     const u=new T.Vector3().crossVectors(d,Math.abs(d.y)>.9?new T.Vector3(0,0,1):new T.Vector3(0,1,0)).normalize()
     const v=new T.Vector3().crossVectors(d,u)
     for(const axis of [u,v]){
       const offset=(p,s)=>new T.Vector3(...p).addScaledVector(axis,s*width*.5).toArray()
-      panel(offset(a,1),offset(b,1),offset(b,-1),offset(a,-1),color)
+      panel(offset(a,1),offset(b,1),offset(b,-1),offset(a,-1),color,cloth)
     }
   }
   function cabin(x,y,length,width,height,color,taper=1){
@@ -68,6 +69,18 @@ function vessel(type) {
     rod([-5.88,1.2,s],[-5.88,1.93,s],.085,steel)
     for(let k=-2;k<=2;k+=2)rod([k,1.05,1.91*s],[k,.55,1.91*s],.19,0xb7bab4)
   }
+  // A helmsman in an oilskin jacket. At fleet distances the jacket, cap and
+  // stance read in silhouette, so a few crossed sections suffice.
+  function sailor(x,z,coat){
+    const hip=[x,1.95,z]
+    for(const side of [-1,1]){
+      rod([x+.08*side,1.127,z+.158*side],hip,.159,0x32383f)
+      rod([x,2.351,z+.177*side],[x+.236,2.018,z+.227*side],.125,coat)
+    }
+    rod(hip,[x,2.431,z],.411,coat)
+    rod([x,2.407,z],[x+.027,2.656,z],.207,0xb37554)
+    rod([x,2.589,z],[x,2.716,z],.249,0x273749)
+  }
   if(launch){
     cabin(.7,2,2.9,2.2,.38,paint)
     cabin(.7,2.38,2.8,2.2,.94,glass,.9)
@@ -75,12 +88,29 @@ function vessel(type) {
     for(const s of [-1,1]){
       for(const x of [-.67,.46,1.15,2.07])rod([x,2.36,s*1.11],[x*.9+.07,3.34,s],.124,ivory)
       rod([-4.3,1.1,s*1.4],[-3.3,2.4,s*1.4],.12,steel)
+      rod([-3.33,2.414,s*1.398],[0,5.711,0],.039,brass)
+      rod([1.075,3.42,s*.93],[.81,4.723,s*.95],.045,steel)
+      rod([-.673,3.558,s*1.031],[-.364,3.558,s*1.031],.155,s<0?0xfd5435:0x4cdd94)
+      const hoop=t=>[1.456+.291*Math.cos(t),2.298+.291*Math.sin(t),s*1.168]
+      for(let i=0;i<10;i++){
+        rod(hoop(i*Math.PI/5),hoop((i+1)*Math.PI/5),.137,i%3?0xff6525:ivory)
+      }
     }
+    for(const k of [-1,1]){
+      rod([2.104,2.373,.369*k],[1.962,3.321,.325*k],.092,ivory)
+      rod([2.43,1.477,.427*k],[2.12,1.94,.367*k],.075,ivory)
+    }
+    sailor(-4.636,.726,0xebaf35)
+    sailor(-3.683,-.845,0xb45638)
     rod([0,3.4,0],[0,5.9,0],.14,steel)
     rod([-.72,4.25,0],[.72,4.25,0],.18,ivory)
+    rod([0,5.788,0],[5.934,1.557,0],.044,steel)
+    face([0,5.864,0],[0,5.283,0],[-1.522,5.393,.232],0xf0ad27,-1)
+    cabin(-4.351,1.106,1.636,.688,.504,timber)
     rod([-1.7,2,0],[-2,3.54,0],.42,0x433d3b)
     rod([-2,3.54,0],[-2.1,3.91,0],.45,paint)
   }else{
+    sailor(-4.784,-.809,cutter?0xffb733:0xc94526)
     const mast=cutter?1.3:.68,top=cutter?14.6:16.4
     rod([mast,1,0],[mast,top,0],.16,cutter?timber:steel)
     rod([mast,2.32,0],[cutter?-3.08:-4.81,2.25,.36],.17,timber)
@@ -91,7 +121,7 @@ function vessel(type) {
       rod([-.65,1.1,s*1.9],[mast,top*.57,s*1.29],.043,steel)
       rod([mast,top*.57,s*1.29],[mast,top,0],.045,steel)
     }
-    face([mast,top,0],[mast,top-.54,0],[mast-1.39,top-.34,.17],0xb52e1b)
+    face([mast,top,0],[mast,top-.54,0],[mast-1.39,top-.34,.17],0xb52e1b,-1)
     // Different camber and twist on each tack. Broad cloth panels and seams
     // transmit part of the back light, with the leech and foot reinforced.
     function sail(base,span,foot,peak,belly){
@@ -103,9 +133,9 @@ function vessel(type) {
         const tone=cutter?(j===5||j===6?0x994123:0xd8b387):j===6?0x697d87:0xf0eadc
         if(d===1)face(point(u,v),point(b,v),point(b,d),tone,shade)
         else panel(point(u,v),point(b,v),point(b,d),point(u,d),tone,shade)
-        if(j%2===0)rod(point(u,v),point(b,v),j===0?.083:.036,0xac9e83)
+        if(j%2===0)rod(point(u,v),point(b,v),j===0 ? .083 : .036,0xac9e83,.001)
       }
-      rod(point(1,0),point(1,1),.062,0x8b7357)
+      rod(point(1,0),point(1,1),.062,0x8b7357,.001)
     }
     sail(mast-.12,cutter?-4.24:-5.69,2.46,top-.65,1.22)
     sail(mast+.23,5.18,1.9,top-1.24,-.78)
@@ -149,10 +179,18 @@ export function harbor(scene,random,waves) {
   boats.push({type:'sloop',start:170,speed:4.6,size:1,phase:.73},
              {type:'launch',start:655,speed:4.6,size:1.16,phase:4.7})
   scene.userData.boats=boats
+  const wakes=waterline(scene,boats,waves)
   const fabric=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
   fabric.onBeforeCompile = shader => {
-    shader.vertexShader='attribute float cloth; varying float canvasLight;\n'+shader.vertexShader.replace(
-      '#include <begin_vertex>', '#include <begin_vertex>\n canvasLight = cloth;')
+    shader.uniforms.harborTime=wakes.material.uniforms.clock
+    shader.vertexShader='attribute float cloth; varying float canvasLight; uniform float harborTime;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>', `
+        #include <begin_vertex>
+        canvasLight=max(0.,cloth);
+        float gust=harborTime*2.4+instanceMatrix[3].x+position.y*.46;
+        if(cloth<0.)transformed.z+=position.z*1.36*sin(gust*3.);
+        if(cloth>0.)transformed.z*=1.+.058*sin(gust);
+      `)
     shader.fragmentShader='varying float canvasLight;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', `
       float distanceFill = .32 * smoothstep(120.,420.,length(vViewPosition));
       outgoingLight += diffuseColor.rgb * vec3(1.,.9,.74) * (canvasLight + distanceFill*step(.01,canvasLight));
@@ -160,20 +198,25 @@ export function harbor(scene,random,waves) {
     `)
   }
   const hulls = ['sloop','cutter','launch'].map(type=>{
-    const group=boats.filter(b=>b.type===type)
+    const group=boats.filter(b=>b.type===type && b!==boats[0])
     const mesh=new T.InstancedMesh(vessel(type),fabric,group.length)
     mesh.name=type==='sloop'?'Bay sailboats':'Bay '+type
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
     scene.add(mesh)
     return {group,mesh}
   })
-  const wakes=waterline(scene,boats,waves)
+  // Keep the original fishing cutter's index, phase and mooring. It uses
+  // a local LOD so the high detail rig isn't submitted from across town.
+  const cutter=fishingCutter(wakes.material.uniforms.clock)
+  scene.add(cutter)
+  hulls.push({group:[boats[0]],mesh:cutter})
   const pose=new T.Object3D()
   let last
   function bob(){
     const t=scene.userData.skyClock?.value ?? scene.userData.seconds ?? 0
     if(last===t)return
     last=t
+    wakes.material.uniforms.clock.value=t
     for(const {group,mesh} of hulls) group.forEach((boat,i)=>{
       if(boat.speed)sailRoute(boat,t)
       const {x,z,size,heading,phase}=boat
@@ -188,15 +231,20 @@ export function harbor(scene,random,waves) {
       pose.rotation.x=.059*Math.sin(swell)
       pose.rotation.z=.028*Math.cos(swell)
       pose.updateMatrix()
-      mesh.setMatrixAt(i,pose.matrix)
+      if(mesh===cutter){
+        cutter.position.copy(pose.position)
+        cutter.quaternion.copy(pose.quaternion)
+        cutter.scale.copy(pose.scale)
+        cutter.updateMatrixWorld(true)
+      }else mesh.setMatrixAt(i,pose.matrix)
     })
-    for(const {mesh} of hulls)mesh.instanceMatrix.needsUpdate=true
+    for(const {mesh} of hulls)if(mesh.isInstancedMesh)mesh.instanceMatrix.needsUpdate=true
     wakes.instanceMatrix.needsUpdate=true
   }
   bob()
   for(const {mesh} of hulls){
     // Allow the two underway boats to cross the full channel.
-    mesh.boundingSphere=new T.Sphere(new T.Vector3(),740)
+    if(mesh.isInstancedMesh)mesh.boundingSphere=new T.Sphere(new T.Vector3(),740)
   }
   // Update before Three uploads instance matrices, including on the first
   // frame following an arbitrary seek in the camera tour.
@@ -215,12 +263,13 @@ function waterline(scene,boats,waves){
   const craft=[]
   boats.forEach((b,i)=>{
     b.index=i
-    craft.push(b.type==='launch'?3.5:b.type==='cutter'?14:16,b.speed/4.6)
+    craft.push(i===0?9.4:b.type==='launch'?3.5:b.type==='cutter'?14:16,b.speed/4.6)
   })
   g.setAttribute('craft',new T.InstancedBufferAttribute(new Float32Array(craft),2))
   const mat=new T.ShaderMaterial({
     transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,
-    uniforms:{wind:{value:waves},clock:scene.userData.skyClock??{value:0}},
+    uniforms:{wind:{value:waves},clock:scene.userData.skyClock??{value:0},
+      waterReflection:scene.userData.waterReflection??={value:0}},
     vertexShader:`
       attribute vec2 craft;
       varying vec2 p, water, details;
@@ -235,7 +284,7 @@ function waterline(scene,boats,waves){
         gl_Position=projectionMatrix*viewMatrix*world;
       }`,
     fragmentShader:`
-      uniform float clock;
+      uniform float clock,waterReflection;
       uniform sampler2D wind;
       varying vec2 p, water, details;
       varying vec3 eye;
@@ -251,16 +300,33 @@ function waterline(scene,boats,waves){
         float sail=1.-smoothstep(.68,1.,dx/width+max(0.,h-2.)/details.x);
         float hull=1.-smoothstep(.74,1.14,dx/width);
         vec3 image=mix(vec3(.024,.042,.06),vec3(.56,.49,.4),smoothstep(.5,2.2,h));
-        float reflection=mix(hull,sail,smoothstep(.8,2.2,h))*step(0.,t)*smoothstep(-.65,.3,h);
+        float reflection=mix(hull,sail,smoothstep(.8,2.2,h))*step(0.,t)*smoothstep(-.65,.3,h)*(1.-waterReflection);
         float shade=1.-smoothstep(.57,1.17,length((p+a*.65)/vec2(7.,3.2)));
-        float lag=6.3-p.x;
-        float crest=abs(p.y)+.84*a.x+.28*b.y;
-        float wake=(1.-smoothstep(.08,.68,abs(crest-.43*lag)))*(1.-smoothstep(4.,29.,lag));
-        wake+=.28*(1.-smoothstep(.8,3.4,crest))*smoothstep(9.,14.,lag);
-        float foam=wake*details.y*smoothstep(-.17,.32,a.y+b.y);
+        // Roll the leading edge of the wash against the actual waterline.
+        // The large fishing cutter sits wider and carries a fuller stern.
+        bool fishing=details.x>9. && details.x<10.;
+        vec2 size=fishing?vec2(7.52,2.02):vec2(6.32,1.51);
+        float x=p.x/size.x;
+        float beam=size.y*(1.-.45*x-.54*x*x);
+        float edge=max(abs(p.y)-beam,max(-p.x-size.x*.95,p.x-size.x));
+        float ripple=edge+.34*a.x+.21*b.y;
+        float splash=(1.-smoothstep(.01,.24,abs(ripple-.11)))*smoothstep(.07,.44,b.x-a.y);
+        float foam=splash*(.38+.58*details.y);
+        if(details.y>.0){
+          float lag=max(0.,6.34-p.x);
+          float crest=abs(p.y)+.68*a.x+.32*b.y;
+          float outer=abs(crest-.37*lag);
+          float inside=abs(crest-.27*lag+.38*sin(1.45*lag-2.3*clock));
+          float wake=(1.-smoothstep(.08,.41+.033*lag,outer))+.49*(1.-smoothstep(.1,.67,inside));
+          wake*=smoothstep(.1,1.,lag)*(1.-smoothstep(6.,31.,lag));
+          // Wash breaks around the transom, then spreads into the prop wash.
+          float trail=(1.-smoothstep(.44,1.18+lag*.051,crest))*smoothstep(11.,13.,lag);
+          float froth=smoothstep(-.23,.32,a.y+b.y+.1*sin(4.*lag-6.*clock));
+          foam+=(wake+trail*(.55+.24*cos(1.69*lag-3.*clock)))*froth;
+        }
         vec3 c=mix(image,vec3(.009,.032,.04),shade);
         c=mix(c,vec3(.67,.80,.8),smoothstep(.02,.27,foam));
-        float alpha=max(.62*shade+.36*reflection,.73*foam);
+        float alpha=max(.62*shade+.36*reflection,min(.89,.82*foam));
         alpha*=1.-smoothstep(15.,26.,length(p));
         gl_FragColor=vec4(c,alpha);
         #include <colorspace_fragment>

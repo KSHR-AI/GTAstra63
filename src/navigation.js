@@ -1,6 +1,7 @@
 // A small street graph shared by the full map and the moving radar. Sample
 // bends from the same centre lines that place the bricks and garden walls.
 import {windingCenter,pathCenter,height} from './street-surface.js'
+import {stands} from './lookout.js'
 
 export const roads=['Van Ness Ave','Polk St','Larkin St','Leavenworth St','Hyde St','Jones St','Taylor St','Mason St','Powell St']
 export const cross=['Bay St','North Point St','Beach St','Francisco St','Chestnut St','Lombard St','Greenwich St','Filbert St','Union St']
@@ -12,6 +13,17 @@ export const landmarks=[
   {name:'Hyde Street Pier',x:0,z:-351},
   {name:'Financial District',x:180,z:0},
   {name:'Nob Hill',x:0,z:180}
+]
+// End on the sidewalk or beside a viewer, never in the shop or the bay.
+function viewpoint(name,stand){
+  return {name,x:stand.x-Math.sign(stand.x)*1.3,z:stand.z,stand,walk:true}
+}
+export const sights=[
+  {name:'Paloma Cinema',x:13.1,z:73.1,walk:true},
+  {name:'Rye & Laurel',x:-13.1,z:-133.1,walk:true},
+  {name:'Tern Books',x:13.1,z:-226.9,walk:true},
+  viewpoint('Sea lion dock',stands[0]),
+  viewpoint('Gull 63',stands[1])
 ]
 const junctions=new Map()
 const nodes=[], links=[]
@@ -132,7 +144,15 @@ export function directions(destination,inCar){
     }
     const offset=length(goal,destination)
     if(offset>.5){
-      segments.push({from:goal,to:destination,name:destination.name,walk:goal.edge.walk,meters:offset})
+      const walk=goal.edge.walk||!!destination.walk
+      // On the last stretch, head directly to the door or rail. Routing
+      // back to the centreline here would send the walker in a loop.
+      if(!inCar&&destination.walk&&length(p,destination)<=offset){
+        const meters=length(p,destination)
+        const leg={from:p,to:destination,name:destination.name,walk:true,meters}
+        return {segments:meters?[leg]:[],distance:meters,goal:destination,inCar}
+      }
+      segments.push({from:goal,to:destination,name:destination.name,walk,meters:offset})
       distance+=offset
     }
     return {segments,distance,goal:destination,inCar}

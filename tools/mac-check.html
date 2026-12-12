@@ -5,63 +5,106 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="astra-build" content="__BUILD__">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
-<title>Hill drive · Grand Theft Astra 6.3</title>
+<title>Performance · Grand Theft Astra 6.3</title>
 <style>
 *{box-sizing:border-box}
-:root{color-scheme:dark;--gold:#ffd07c;--blue:#74d9ff;--bg:#0d151b}
-body{margin:0;font:16px/1.55 -apple-system,BlinkMacSystemFont,Arial,sans-serif;color:#f6f7f4;background:linear-gradient(165deg,#1d303e,var(--bg) 580px) fixed}
-main{margin:auto;width:min(960px,92vw);padding:36px 0}
-header,section,.bar{display:flex;align-items:center;justify-content:space-between;gap:18px}
-header{border-bottom:1px solid #ffffff35;padding-bottom:22px}
-header strong{font-size:21px;letter-spacing:-1px;font-weight:900;font-style:italic}
-em,header a{color:var(--gold)}
-a{text-underline-offset:4px}
-header a{font-weight:bold;font-size:14px}
-h1{font:900 italic clamp(38px,5vw,64px)/1 Arial;letter-spacing:-.045em;margin:10px 0}
+:root{color-scheme:dark;--gold:#ffcf7a;--blue:#7edaff;--ink:#0d151b;--line:#829db53d;--dim:#bccdda}
+body{margin:0;font:15px/1.5 -apple-system,BlinkMacSystemFont,Arial,sans-serif;font-variant-numeric:tabular-nums;color:#f6f7f4;background:linear-gradient(160deg,#1e3240,var(--ink) 620px) fixed}
+main{margin:auto;width:min(924px,92vw);padding:26px 0}
+header,.bar,.choice,.test{display:flex;align-items:center;justify-content:space-between;gap:16px}
+header{border-bottom:1px solid var(--line);padding-bottom:16px}
+header strong{font-size:20px;letter-spacing:-1px;font-weight:900;font-style:italic}
+em,header a,#max,.max{color:var(--gold)}
+#air,.air{color:var(--blue)}
+a,label{font-weight:700;text-underline-offset:4px;white-space:nowrap}
+header a{font-size:14px}
+h1{font:900 italic clamp(38px,5vw,58px)/1 Arial;letter-spacing:-.045em;margin:6px 0}
 h2,h3{letter-spacing:-.025em;margin:0}
+h2{font-size:22px}
 h3{font-size:17px;overflow-wrap:anywhere}
-p{color:#c1cfda;margin:8px 0 14px}
-.eyebrow{font:bold 11px Arial;text-transform:uppercase;letter-spacing:.23em;color:var(--blue);margin-top:35px}
-section{align-items:stretch;margin:26px 0}
-section div,article{padding:22px;background:#182630;border:1px solid #7892a440;border-radius:10px;flex:1;min-width:0}
-section div:first-child{border-top:3px solid var(--gold)}
-section div:last-child{border-top:3px solid var(--blue)}
-section p{font-size:14px;font-variant-numeric:tabular-nums}
-h2 span{display:block;font:600 14px Arial;letter-spacing:.05em;color:#daebf4;margin-top:6px}
-section a,label{display:inline-block;background:var(--gold);font-size:15px;text-decoration:none;border-radius:6px;padding:10px 20px;font-weight:700;color:var(--bg);cursor:pointer;position:relative}
-section div:last-child a{background:var(--blue)}
-label{background:#e6edf2}
+p{color:var(--dim);margin:6px 0;overflow-wrap:anywhere}
+.eyebrow,b{font:bold 11px Arial;text-transform:uppercase;letter-spacing:.17em;color:var(--blue)}
+.eyebrow{margin-top:24px}
+.profiles{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0 24px}
+.choice,article{background:#182630;border:1px solid var(--line);border-radius:10px;padding:18px;min-width:0}
+.choice{border-top:3px solid currentColor;flex-wrap:wrap;gap:6px}
+.choice h2{font-size:20px;line-height:1.25}
+.choice span{display:block;font:500 14px Arial;color:white;margin-top:4px}
+.choice p{font-size:14px;flex-basis:100%;margin-bottom:0}
+.choice a,label{display:inline-block;text-decoration:none;border-radius:6px;padding:10px 16px;cursor:pointer;position:relative}
+#max a{background:var(--gold);color:var(--ink)}
+#air a{background:var(--blue);color:var(--ink)}
+.test{padding:11px 0;border-bottom:1px solid var(--line)}
+.test h3{font-size:16px}
+.test h3 span{color:var(--dim);font-size:13px;margin-left:6px;letter-spacing:0;font-weight:500}
+.test p{margin:1px 0 0;font-size:14px}
+nav{display:flex;gap:8px}
+nav a{padding:8px 12px;text-decoration:none;border:1px solid var(--line);border-radius:6px}
+nav a:hover{border-color:currentColor;background:#ffffff08}
+.review{margin:24px 0 8px}
+label{background:#edf4f8;color:var(--ink)}
 input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
-label:hover,section a:hover{filter:brightness(1.12)}
-a:focus-visible,label:focus-within{outline:3px solid #fff;outline-offset:4px}
-article{margin:18px 0}
-b{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--gold);white-space:nowrap}
+label:hover,a:hover{filter:brightness(1.12)}
+a:focus-visible,label:focus-within{outline:3px solid white;outline-offset:4px}
+article{margin:14px 0;overflow-wrap:anywhere}
+b{letter-spacing:.06em;color:var(--gold);white-space:nowrap}
 [data-status=PASS] b{color:#75ecc8}
 [data-status=FAIL] b{color:#ff9683}
-small{color:#abbecc;overflow-wrap:anywhere}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px}
-.stats div{font-size:13px;color:#bed0de;padding-top:12px;border-top:1px solid #58748d66}
-.stats strong{display:block;font-size:24px;color:white;font-variant-numeric:tabular-nums}
-footer{margin-top:25px;color:#aabecb;font-size:13px}
-@media(max-width:660px){section,.bar{display:grid}header strong{font-size:18px}main{padding:18px 0}header{gap:8px}}
+small,footer{color:#abbecc;font-size:13px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:12px}
+.stats div{font-size:13px;color:var(--dim);padding-top:8px;border-top:1px solid var(--line)}
+.stats strong{display:block;font-size:23px;color:white}
+table{margin-top:16px;width:100%;text-align:right;border-collapse:collapse;font-size:14px}
+th,td{padding:6px 3px;border-bottom:1px solid var(--line)}
+th{font-weight:500;color:var(--dim)}
+tr>:first-child,caption{text-align:left}
+caption{font-weight:700}
+footer{margin-top:24px;border-top:1px solid var(--line);padding-top:14px}
+@media(max-width:800px){.profiles{grid-template-columns:1fr;gap:8px}.choice{padding:14px}}
+@media(max-width:580px){
+ main{padding:16px 0}header strong{font-size:17px}header a{font-size:13px}
+ .bar,header,.test{gap:8px;flex-wrap:wrap}
+ .test{display:grid;grid-template-columns:1fr}
+ nav a{flex:1;text-align:center;padding:9px 18px}article{padding:14px}
+ .stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stats strong{font-size:20px}
+ table{font-size:12px}th,td{padding:7px 2px}tr>:nth-child(3){display:none}
+}
 </style>
 </head>
 <body>
 <main>
 <header><strong>Grand Theft Astra <em>6.3</em></strong><a href="./Grand Theft Astra 6.3.html">Play free roam ↗</a></header>
-<div class="eyebrow">Performance check &nbsp; / &nbsp; San Francisco</div>
+<div class="eyebrow">Performance check &nbsp; / &nbsp; 60 seconds</div>
 <h1>Hill drive</h1>
-<p>Run the same 60-second trip from Russian Hill to the pier on each Mac. Keep the new tab in front until the drive ends. A slower device may take longer.</p>
-<section aria-label="Choose a profile">
-<div id="max"><h2>M5 Max <span></span></h2><p></p><a href="./Grand Theft Astra 6.3.html?replay=drive&amp;reference&amp;quality=max" target="_blank" rel="noopener">Run Max ↗</a></div>
-<div id="air"><h2>MacBook Air M5 <span></span></h2><p></p><a href="./Grand Theft Astra 6.3.html?replay=drive&amp;reference&amp;quality=air" target="_blank" rel="noopener">Run Air ↗</a></div>
+<p>Compare the same trip from Russian Hill to the pier on both Macs. Keep the game tab in front until the drive ends.</p>
+<section class="profiles" aria-label="Reference drives">
+<div class="choice" id="max"><h2>M5 Max <span></span></h2><a href="./Grand Theft Astra 6.3.html?replay=drive&amp;reference&amp;quality=max" target="_blank" rel="noopener">Run Max ↗</a><p></p></div>
+<div class="choice" id="air"><h2>MacBook Air M5 <span></span></h2><a href="./Grand Theft Astra 6.3.html?replay=drive&amp;reference&amp;quality=air" target="_blank" rel="noopener">Run Air ↗</a><p></p></div>
 </section>
-<h2>Review a drive</h2>
-<p>Enter the model, RAM, display, power and system details at the end of the drive. Choose <strong>Download JSON</strong>, return here and select one or more saved reports. Files stay on this computer.</p>
-<label>Open reports<input type="file" id="files" multiple accept=".json,application/json" aria-label="Open reports"></label>
+<section aria-label="Diagnostic runs">
+<h2>Diagnostics</h2>
+<div class="test"><div><h3>Corner loop <span>90 sec</span></h3><p>Watch the approach, door movement, downhill turn and uphill return.</p></div>
+<nav aria-label="Corner loop">
+<a class="max" href="./Grand Theft Astra 6.3.html?replay=corner&amp;reference&amp;quality=max" target="_blank" rel="noopener" aria-label="Run corner loop on Max">Max ↗</a>
+<a class="air" href="./Grand Theft Astra 6.3.html?replay=corner&amp;reference&amp;quality=air" target="_blank" rel="noopener" aria-label="Run corner loop on Air">Air ↗</a>
+</nav></div>
+<div class="test"><div><h3>Render passes <span>60 sec</span></h3><p>Measure each pass on the hill drive. Profiling adds overhead.</p></div>
+<nav aria-label="Render passes">
+<a class="max" href="./Grand Theft Astra 6.3.html?replay=drive&amp;reference&amp;quality=max&amp;profile" target="_blank" rel="noopener" aria-label="Profile render passes on Max">Max ↗</a>
+<a class="air" href="./Grand Theft Astra 6.3.html?replay=drive&amp;reference&amp;quality=air&amp;profile" target="_blank" rel="noopener" aria-label="Profile render passes on Air">Air ↗</a>
+</nav></div>
+<div class="test"><div><h3>Sustained play <span>30 min · Live controls</span></h3><p>Drive, walk and change cars. Revisit your starting area for the final five minutes.</p></div>
+<nav aria-label="Sustained play">
+<a class="max" href="./Grand Theft Astra 6.3.html?record&amp;long&amp;quality=max" target="_blank" rel="noopener" aria-label="Record sustained play on Max">Max ↗</a>
+<a class="air" href="./Grand Theft Astra 6.3.html?record&amp;long&amp;quality=air" target="_blank" rel="noopener" aria-label="Record sustained play on Air">Air ↗</a>
+</nav></div>
+</section>
+<div class="bar review"><h2>Review results</h2>
+<label>Open reports<input type="file" id="files" multiple accept=".json,application/json" aria-label="Open reports"></label></div>
+<p>At the end of each run, enter the model, RAM, display, power and system details. Choose <strong>Download JSON</strong>, then open one or more reports here. Files stay on this computer.</p>
 <div id="reports" aria-live="polite"></div>
 <template id="run"><article><div class="bar"><h3></h3><b></b></div><small></small><p></p><div class="stats"></div></article></template>
-<footer>Build __BUILD__ · Figures measure browser callback intervals. Displayed frames, input lag and battery drain need separate checks. The 95th and 99th percentiles show the slowest 5% and 1% thresholds.</footer>
+<footer>Build __BUILD__ · Only the reference hill drive is graded. Browser callback intervals measure animation timing. The p95 and p99 values mark the slowest 5% and 1% thresholds. Check display timing, input lag and battery drain separately.</footer>
 </main>
 <script>__SCRIPT__</script>
 </body>

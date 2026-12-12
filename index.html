@@ -18,6 +18,15 @@
 <div id="line" hidden><strong>H</strong><div><small></small><b></b></div></div>
 <div id="prompt"></div><div id="cross"></div>
 <footer><div id="hints"></div><button id="graphics" type="button" aria-keyshortcuts="G"><kbd aria-hidden="true">G</kbd>Graphics <b></b></button></footer>
+<div id="viewfinder">
+  <div class="view-scale"><span id="rail"></span><b>Hyde Street Pier</b><output id="bearing" aria-live="off"></output></div>
+  <div class="view-tools">
+    <span><kbd id="viewPan"></kbd>Pan</span><span><kbd id="viewZoom"></kbd>Zoom</span>
+    <button id="shutter" aria-label="Save photo"><kbd id="viewPhoto"></kbd>Photo</button>
+    <button id="backFromView" aria-label="Back to the pier"><kbd id="viewLeave"></kbd>Back</button>
+  </div>
+  <output id="printStatus" aria-live="polite"></output>
+</div>
 <dialog id="atlas" aria-labelledby="atlasTitle">
  <div class="atlas-layout">
   <div class="atlas-menu">
@@ -26,6 +35,7 @@
    <div id="atlasLayers" role="group" aria-label="Map layers">
     <button id="placesLayer" aria-pressed="true">Places</button>
     <button id="cableLayer" aria-pressed="false">Hyde line</button>
+    <button id="sightsLayer" aria-pressed="false">Sights</button>
    </div>
    <div id="destinations" role="group" aria-label="Places"></div>
    <div id="routeInfo" aria-live="polite">
