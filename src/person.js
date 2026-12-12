@@ -159,17 +159,7 @@ function model(id,near=false,portrait=false) {
       piping(chest,thread,.005,[[s*.165,.239,-.09],[s*.129,.16,-.123],[s*.099,.106,-.143]])
       oval(chest,leather,s*.065,.504,-.143,.023,.024,.013)
     }
-    // Soft hood with a rolled edge and recessed lining.
-    const hood=garment(chest,[
-      [.435,.091,.066,.177,0,.006,.4],[.453,.176,.105,.182,0,.008,.71],
-      [.481,.306,.136,.153,0,.011],[.505,.33,.166,.134,0,.014,.61],
-      [.524,.358,.191,.128,0,.012,1.12],[.541,.351,.257,.072,0,.009,.62],
-      [.564,.341,.312,.06,0,.011,1.22],[.581,.318,.289,.055,0,.009,.6],
-      [.599,.325,.311,.039,0,.009,1.24],[.621,.286,.274,.041,0,.008],
-      [.625,.24,.216,.03,0,.003,.48]
-    ],'hood')
-    add(chest,shade(coat,.94),hood)
-    jacketDetail(chest,coat,tailor,hood)
+    jacketDetail(chest,coat,tailor)
     satchel(chest,tailor)
   }
   if(detailed){
