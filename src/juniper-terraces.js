@@ -1,4 +1,5 @@
 import {BufferGeometry,Color,Float32BufferAttribute,Uint16BufferAttribute,MathUtils} from 'three'
+import {bankFinish,bankV,reservoirBank} from './reservoir-bank.js'
 import {height} from './street-surface.js'
 import {southEnd,southWidth,southStreets} from './south-ridge.js'
 
@@ -24,6 +25,7 @@ export const terraceUV=`vec3((code.x-1.)/16.,mod(code.y,2048.)/32.,-2.-floor(cod
 // Reuse the sashes at their actual projected mip level. Filter the borders
 // in cell space before repeating, including where a window is subpixel.
 export const terraceFinish=`
+  ${bankFinish}
   if(cellId < -32.5){
     occupant=vec3(2.7,1.65,.65);
   }else if(cellId < -1.5){
@@ -107,7 +109,7 @@ export function terraces(submit){
       const s=i<2?shade:1
       colors.push(tint.r*s,tint.g*s,tint.b*s)
       if(bays)uv.push(1+(i===1||i===2?16*bays:0),id*2048+(i<2?32*floors:0))
-      else uv.push(0,0)
+      else uv.push(0,bankV(id,i<2))
     }
     indices.push(start,start+1,start+2,start,start+2,start+3)
   }
@@ -141,19 +143,20 @@ export function terraces(submit){
     const p=(x,z)=>[x,grade(x,z),z]
     quad(p(l,b),p(r,b),p(r,f),p(l,f),color,shade)
   }
-  const depths=[southEnd,502,514,521,547,577,594,634,688]
+  const widths=[12,24,36,48,60,72,84,96,108,120,southWidth,160,208,274,380]
+  reservoirBank(quad,grade,[...widths.map(x=>-x).reverse(),...widths])
+  const depths=[521,547,577,594,634,688]
   for(let i=1;i<depths.length;i++){
     const f=depths[i-1],b=depths[i]
-    for(const s of [-1,1]){
+    if(i>1)for(const s of [-1,1]){
       let u=12
-      for(const x of [24,36,48,60,72,84,96,108,120,southWidth,160,208,274,380]){
-        const color=i===2?0x454449:i===1?0x595744:i===3?0x958975:0x454339
-        strip(s<0?-x:u,s<0?-u:x,f,b,color,i===3?.33:.87)
+      for(const x of widths.slice(1)){
+        strip(s<0?-x:u,s<0?-u:x,f,b,0x454339,.87)
         u=x
       }
     }
-    if(i<4||i>6){
-      strip(-12,12,f,b,i===2?0x454449:0x514e4a)
+    if(i>3){
+      strip(-12,12,f,b,0x514e4a)
       continue
     }
     // Level the pavement across the hill, with a shaded parking lane,
