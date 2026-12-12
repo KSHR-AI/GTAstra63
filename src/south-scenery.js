@@ -34,7 +34,7 @@ export function southScenery(scene,materials){
       `)
   }
   const plotView=staticView(scene)
-  const details=[]
+  const chunks=[],geometryParts=[]
   let parts=[]
   function shape(geometry,color,x,y,z){
     const tint=new T.Color(color)
@@ -42,20 +42,37 @@ export function southScenery(scene,materials){
     for(let i=0;i<data.length;i+=3)tint.toArray(data,i)
     geometry.setAttribute('color',new T.BufferAttribute(data,3))
     if(!geometry.index)geometry.setIndex(Array.from({length:geometry.attributes.position.count},(_,i)=>i))
+    geometry.deleteAttribute('uv')
     parts.push(geometry.translate(x,y,z))
   }
-  const box=(color,x,y,z,w,h,d)=>shape(new T.BoxGeometry(w,h,d),color,x,y,z)
+  // Every box uses the same normals and winding. Omit the rear face
+  // of trim and panes embedded in a wall, keeping the visible edges.
+  const unitBox=new T.BoxGeometry()
+  const boxPositions=unitBox.attributes.position.array
+  const fullIndex=unitBox.index.array
+  const cutIndices=Array.from({length:6},(_,face)=>{
+    const index=fullIndex.slice()
+    index.copyWithin(face*6,(face+1)*6)
+    return new T.BufferAttribute(index.subarray(0,index.length-6),1)
+  })
+  function box(color,x,y,z,w,h,d,rear){
+    const position=new Float32Array(boxPositions.length)
+    for(let i=0;i<position.length;i+=3){
+      position[i]=boxPositions[i]*w
+      position[i+1]=boxPositions[i+1]*h
+      position[i+2]=boxPositions[i+2]*d
+    }
+    const geometry=new T.BufferGeometry()
+    geometry.setAttribute('position',new T.BufferAttribute(position,3))
+    geometry.setAttribute('normal',unitBox.attributes.normal)
+    geometry.setIndex(cutIndices[rear]??unitBox.index)
+    shape(geometry,color,x,y,z)
+  }
   const cylinder=(color,x,y,z,top,bottom,h,n=8)=>shape(new T.CylinderGeometry(top,bottom,h,n),color,x,y,z)
-  function batch(name,near=false){
-    const mesh=new T.Mesh(mergeGeometries(parts),material)
-    mesh.name=name
-    mesh.receiveShadow=true
-    mesh.geometry.computeBoundingBox()
-    for(const part of parts)part.dispose()
+  function queueChunk(near=false){
+    chunks.push({near,parts:parts.length})
+    geometryParts.push(...parts)
     parts=[]
-    scene.add(mesh)
-    if(near)details.push(mesh)
-    return mesh
   }
   function landscape(left,right,front,back,base){
     const nx=Math.ceil((right-left)/12),nz=Math.ceil((back-front)/9)
@@ -69,6 +86,7 @@ export function southScenery(scene,materials){
       colors.push(tint.r,tint.g,tint.b)
     }
     terrain.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+    terrain.deleteAttribute('uv')
     terrain.computeVertexNormals()
     parts.push(terrain)
   }
@@ -87,7 +105,7 @@ export function southScenery(scene,materials){
       return hillside(x,z)-side*(1-shoulder)*44-side*(1-shoulder)*2
     })
   }
-  batch('South ridge terrain')
+  queueChunk()
 
   function facade(x,z,y,w,d,floors,i){
     const h=floors*3.1
@@ -108,14 +126,15 @@ export function southScenery(scene,materials){
           for(const offset of [-1,0,1]){
             const u=x+offset*w*.28,v=z+offset*d*.28
             const pane=floor===0&&offset===0?0x425851:glass
-            box(stone,u,level,z+side*(d/2+.035),1.76,1.92,.11)
-            box(pane,u,level,z+side*(d/2+.11),1.43,1.65,.09)
-            box(stone,u,level,z+side*(d/2+.16),.065,1.65,.05)
+            const rearZ=side>0?5:4,rearX=side>0?1:0
+            box(stone,u,level,z+side*(d/2+.035),1.76,1.92,.11,rearZ)
+            box(pane,u,level,z+side*(d/2+.11),1.43,1.65,.09,rearZ)
+            box(stone,u,level,z+side*(d/2+.16),.065,1.65,.05,rearZ)
             box(stone,u,level-.86,z+side*(d/2+.15),1.92,.14,.29)
             if((floor+i+offset)%4===0)box(0x819093,u,level+.41,
-              z+side*(d/2+.161),1.34,.59,.025)
-            box(stone,x+side*(w/2+.035),level,v,.11,1.92,1.76)
-            box(pane,x+side*(w/2+.11),level,v,.09,1.65,1.43)
+              z+side*(d/2+.161),1.34,.59,.025,rearZ)
+            box(stone,x+side*(w/2+.035),level,v,.11,1.92,1.76,rearX)
+            box(pane,x+side*(w/2+.11),level,v,.09,1.65,1.43,rearX)
           }
         }
         if(i%3===0){
@@ -144,10 +163,10 @@ export function southScenery(scene,materials){
         const u=x+sx*8.15,v=z+sz*8.15,n=lot*17+row*27+sx*3+sz*5+16
         trim.push(facade(u,v,height(u,v)+.15,14.4,14.4,2+n%4,n))
       }
-      batch('Juniper block')
+      queueChunk()
       trim.forEach(build=>build())
       for(const side of [-1,1])tree(x+side*18.4,z+(lot%2?12:-12)*side,1.04)
-      batch('Juniper facades and trees',true)
+      queueChunk(true)
     }
   }
 
@@ -172,7 +191,13 @@ export function southScenery(scene,materials){
   cylinder(copper,x,y+22.5,z+3,4.2,4.55,4.3)
   cylinder(0x679085,x,y+25.9,z+3,.48,4.45,2.55)
   cylinder(stone,x,y+27.36,z+3,.08,.11,1.4)
-  batch('Juniper Waterworks').castShadow=true
+  // Keep the landmark in its own batch because it casts shadows.
+  const landmark=new T.Mesh(mergeGeometries(parts),material)
+  landmark.name='Juniper Waterworks'
+  landmark.castShadow=landmark.receiveShadow=true
+  scene.add(landmark)
+  for(const part of parts)part.dispose()
+  parts=[]
   const plaque=document.createElement('canvas')
   plaque.width=1024
   plaque.height=128
@@ -194,7 +219,7 @@ export function southScenery(scene,materials){
   sign.name='Juniper Waterworks plaque'
   scene.add(sign)
   for(const u of [12,48])for(const v of [435,470])tree(u,v,1.13)
-  batch('Waterworks courtyard trees',true)
+  queueChunk(true)
 
   // Low masonry at the loop edge sits against planted slopes. The
   // terminal avenue can turn into any of five northbound streets.
@@ -205,7 +230,7 @@ export function southScenery(scene,materials){
   }
   for(let z=297;z<492;z+=6)for(const side of [-1,1])coping(side*southWidth,z,.64,6.05)
   for(let x=-129;x<132;x+=6)coping(x,southEnd,6.05,.64)
-  batch('Reservoir boundary walls')
+  queueChunk()
 
   // Simple roof silhouettes carry the urban grade beyond the drive loop.
   // The massing is chunked and frustum-culled with no facade pass out here.
@@ -219,14 +244,60 @@ export function southScenery(scene,materials){
       box(0x64635b,x,y+h-2,z,18+(i%3),.7,19)
       if((i+row)%3===0)box(0x8a8579,x+1,y+h,z-2,8,5,7)
     }
-    batch('Reservoir hillside roofline')
+    queueChunk()
   }
+  const geometry=mergeGeometries(geometryParts)
+  const index=geometry.index
+  const original=index.array.slice()
+  const vertex=new T.Vector3()
+  let part=0,offset=0
+  for(const chunk of chunks){
+    chunk.bounds=new T.Box3()
+    const start=offset
+    for(let end=part+chunk.parts;part<end;part++){
+      const source=geometryParts[part]
+      const points=source.attributes.position
+      for(let i=0;i<points.count;i++)chunk.bounds.expandByPoint(vertex.fromBufferAttribute(points,i))
+      offset+=source.index.count
+      source.dispose()
+    }
+    chunk.indices=original.subarray(start,offset)
+  }
+  index.setUsage(T.DynamicDrawUsage)
+  const mesh=new T.Mesh(geometry,material)
+  mesh.name='Juniper scenery'
+  mesh.receiveShadow=true
+  mesh.frustumCulled=false
+  scene.add(mesh)
+
+  // Use the same detail distance for every pass. Only upload indices
+  // when a chunk crosses a visibility boundary, never rebuild vertices.
   const previous=scene.onBeforeRender
   scene.onBeforeRender=function(renderer,world,camera,...rest){
     previous.call(this,renderer,world,camera,...rest)
-    for(const mesh of details){
-      const bounds=mesh.geometry.boundingBox
-      mesh.visible=bounds.distanceToPoint(camera.position)<116 && plotView.intersectsBox(bounds)
+    if(!camera.layers.test(mesh.layers))return
+    let changed=false
+    for(const chunk of chunks){
+      const visible=(!chunk.near||chunk.bounds.distanceToPoint(camera.position)<116)
+        && plotView.intersectsBox(chunk.bounds)
+      if(visible!==chunk.visible){
+        chunk.visible=visible
+        changed=true
+      }
+    }
+    if(!changed)return
+    let count=0
+    for(const chunk of chunks){
+      if(!chunk.visible)continue
+      index.array.set(chunk.indices,count)
+      count+=chunk.indices.length
+    }
+    mesh.visible=count>0
+    geometry.setDrawRange(0,count)
+    if(count){
+      index.clearUpdateRanges()
+      index.addUpdateRange(0,count)
+      index.needsUpdate=true
     }
   }
 }
