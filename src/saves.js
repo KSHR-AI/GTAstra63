@@ -5,10 +5,11 @@ import {cableStops} from './cable-line.js'
 import {hitsObstacle} from './obstacles.js'
 import {rates} from './city-time.js'
 import {coastDuration} from './coastal-weather.js'
+import {southPosition} from './south-ridge.js'
 const key='astra.free-roam'
 const version=1
-const validPosition=(v,limit)=>v && Number.isFinite(v.x)&&Math.abs(v.x)<=300 &&
-  Number.isFinite(v.z)&&v.z>=limit && v.z<=300
+const validPosition=(v,limit)=>v && Number.isFinite(v.x) &&
+  Number.isFinite(v.z)&&v.z>=limit && southPosition(v.x,v.z)
 const position=({x,z})=>({x,z})
 
 export function snapshot({cars,player,ride,yaw,pitch,time,cable,recent,inside,sky}){
@@ -61,6 +62,12 @@ function* availableBays(spot){
   const alongX=Math.abs(Math.sin(spot.a))>.5
   const axis=alongX?'x':'z',side=alongX?'z':'x'
   const centre=Math.round(spot[side]/60)*60
+  if(spot.z>300){
+    // Preserve the moving car's lane and direction when filling a new slot.
+    const positions=spot.auto?[439,453,461,400,392]:[323,343,349,377,386]
+    for(const z of positions)yield {...spot,z}
+    return
+  }
   const bays=[]
   for(let block=-300;block<300;block+=60){
     for(const offset of [19,26,34,41])bays.push(block+offset)
@@ -93,8 +100,8 @@ function upgrade(data,count,initial){
   if(validSave(data,count))return data
   const size=data?.cars?.length
   // Double traffic inserts one more 54-car district before the added bays.
-  const extra=[132,133,137].includes(count)?54:0
-  const rosters=[55,59,60,78,79,83]
+  const extra=[132,133,137,139].includes(count)?54:0
+  const rosters=[55,59,60,78,79,83,85]
   if(!rosters.includes(count-extra)||!rosters.includes(size-extra)||size>=count||
     !validSave(data,size)||initial?.cars?.length!==count)return null
   for(let i=size;i<count;i++){

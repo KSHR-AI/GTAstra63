@@ -229,7 +229,7 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
       n.walkSpeed = n.clearAfter = n.stepUntil = n.stepAside = undefined
       n.evade = n.look = 0
       n.obj.userData.ground = ground
-      if (n.p.z>278) n.p.z -= 556
+      if (!n.route && n.p.z>278) n.p.z -= 556
       if (!n.route && grid.near(n.p.x,n.p.z,4).some(c=>clearance(n.p,c)<1.32)) {
         const axis = n.alongX ? 'x' : 'z'
         n.p[axis] = street(n.p[axis])-n.dir*8.7
@@ -428,12 +428,12 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
       next.z = z-Math.cos(c.a)*dt*velocity
     }
     const turn = c.a-yaw
-    const wrap = Math.abs(next.x)>285 || Math.abs(next.z)>285
+    const wrap = !c.ridge && (Math.abs(next.x)>285 || Math.abs(next.z)>285)
     if (wrap) {
       next.x -= Math.round(Math.sin(c.a))*570
       next.z += Math.round(Math.cos(c.a))*570
     }
-    if (blocked(next,c) || person && approachingPerson(next,c,person)) velocity = 0
+    if (c.ridge && wall(next.x,next.z,2.2,c.a) || blocked(next,c) || person && approachingPerson(next,c,person)) velocity = 0
     if (velocity>0) {
       c.p.x = next.x
       c.p.z = next.z

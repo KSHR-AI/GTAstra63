@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {southWidth,southStreets,southCrossings} from './south-ridge.js'
 import {
   crossCuts, gradeCuts, height, pavementRise, isDrive, driveHalfWidth, driveRise, apron,
   windingCenter, pathCenter, terraces
@@ -6,7 +7,7 @@ import {
 
 // Keep adjacent cells indexed together for continuous normals. The optional
 // diagonal follows the creases at the edge of a ramp.
-export function streetGeometry(parks) {
+export function streetGeometry(parks,south=false) {
   const batches = new Map()
   function grid(kind, xs, zs, point, flip) {
     if(!batches.has(kind)) batches.set(kind,{pos:[],uv:[],indices:[],detailUV:[],tones:[]})
@@ -25,10 +26,13 @@ export function streetGeometry(parks) {
       }
     }
   }
+  const rows=(a,b)=>south
+    ? [a,...Array.from({length:Math.max(0,Math.ceil(b/3)-Math.floor(a/3)-1)},(_,i)=>3*(Math.floor(a/3)+i+1)),b]
+    : gradeCuts(a,b)
   function rect(kind,x,z,w,d,h,local=false) {
     const left=x-w/2, front=z-d/2
     const painted=kind==='white'||kind==='yellow'
-    grid(kind,crossCuts(left,x+w/2),gradeCuts(front,z+d/2),(u,v)=>{
+    grid(kind,crossCuts(left,x+w/2),rows(front,z+d/2),(u,v)=>{
       if(painted){
         // Keep grain in world space. A second UV set follows each stripe,
         // so chipping follows its edges on either street orientation.
@@ -47,7 +51,7 @@ export function streetGeometry(parks) {
 
   // Road strips end at the actual curb lines. Skip the hidden asphalt
   // under each block and stop at the edge of the waterfront apron.
-  for(let x=-300;x<=300;x+=60) {
+  if(!south)for(let x=-300;x<=300;x+=60) {
     const left=Math.max(-300,x-8),right=Math.min(300,x+8)
     rect('asphalt',(left+right)/2,7,right-left,586,0)
     if(x===300) break
@@ -73,7 +77,7 @@ export function streetGeometry(parks) {
       return [...points].sort((x,y)=>x-y)
     }
     const xs = seams(crossCuts(a-22,a+22),a,true)
-    const zs = seams(gradeCuts(front,b+22),b)
+    const zs = seams(rows(front,b+22),b)
     grid('sidewalk',xs,zs,(x,z)=>[x,z,pavementRise(x,z,a,b)],(l,f,r,t)=>{
       const dx=(r+l)/2-a, dz=(f+t)/2-b
       if(drive && Math.abs(dx)<apron) return dx*dz>0
@@ -176,7 +180,7 @@ export function streetGeometry(parks) {
   }
   // The terrace footprint and crest come from the collision wall. Keep
   // the stone courses level with the base and give the coping a drip edge.
-  for(const {left,right,front,back} of terraces) {
+  if(!south)for(const {left,right,front,back} of terraces) {
     const cols=Array.from({length:21},(_,i)=>T.MathUtils.lerp(left,right,i/20))
     const crest=x=>.4+.17*Math.sin((x-left)/(right-left)*Math.PI)
     for(const z of [front+.012,back-.012]){
@@ -223,43 +227,69 @@ export function streetGeometry(parks) {
       }
     }
   }
-  for(let i=-270;i<=270;i+=60) for(let j=-270;j<=270;j+=60) {
-    sidewalk(i,j)
-    if(parks.has(i+','+j)) garden(i,j)
-    markings(i,j)
-    const sequence=(i+270)/60*13+(j+270)/60*7
-    // Stagger trench cuts and service lids independently of the repeating
-    // road texture, keeping them clear of the Hyde cable slots.
-    if(i<270) {
-      const side=sequence%2?1:-1
-      rect('cover',i+30+side*(i===-30?1.4:3),j+sequence%19-9,1,1,.011,true)
-      if(sequence%3!==1) rect('patch',i+30-side*4.78,j+sequence%13-6,1.22,3+sequence%9,.004,true)
+  if(south){
+    for(const x of southStreets){
+      rect('asphalt',x,394,16,188,0)
+      for(const [z] of southCrossings.slice(0,-1)){
+        for(const side of [-1,1]){
+          rect('yellow',x+side*.085,z+30,.12,36,.007)
+          for(let k=-2;k<=2;k++)rect('white',x+side*3+k*.93,z+11,.43,2.5,.007)
+        }
+      }
     }
-    if(j<270 && sequence%4===0) rect('patch',i+sequence%13-6,j+33,1.1,4.5,.004,true)
-  }
-  // Service cut through the older surface at the crest.
-  // A smaller utility lid fits between the two steel channels.
-  const lid=Array.from({length:49},(_,i)=>i*Math.PI/24)
-  grid('cover',lid,[[.005,.01],[.204,.01],[.22,.008],[.237,.014],[.25,.014],[.282,.007],[.297,.006]],
-    (angle,[r,h])=>{
-      const x=r*Math.cos(angle), z=r*Math.sin(angle)
-      return [-2.62+x,73.55+z,h,.5+x/.59,.5+z/.59]
-    })
-  rect('patch',-4.86,71.4,1.18,5.7,.004,true)
-  // A narrower recessed cable channel lies between two polished rail heads.
-  // Keep the bottom of the recess above the crossing paint.
-  const trackRows=gradeCuts(-282,280)
-  for(const side of [-1,1]) for(const x of [2.25,3,3.75]) {
-    if(x===3) {
-      grid('rail',[-1,-.39,-.32,.32,.39,1],trackRows,(u,z)=>
-        [side*x+u*.062,z,Math.abs(u)<.39 ? .009 : Math.abs(u)===1 ? .011 : .014,u*.5+.5,z/12])
-    } else {
-      const inside=side*Math.sign(3-x)
-      // A rounded rail crown breaks up the reflection. The running line
-      // and the cable channel retain the original track gauge.
-      const crown=[[-.08,.009,.0],[-.039,.013,.14],[0,.014,.26],[.017,.012,.31],
-        [.024,.009,.37],[.056,.009,.64],[.08,.012,.98]]
-      grid('rail',crown,trackRows,([d,h,u],z)=>[side*x+inside*d,z,h,u,z/12])
+    for(const [z] of southCrossings){
+      const front=Math.max(300,z-8)
+      for(const x of [-130,-90,-30,30,90,130]){
+        const width=Math.abs(x)===130?southWidth-128:44
+        rect('asphalt',x,(front+z+8)/2,width,z+8-front,0)
+        if(width===44)rect('yellow',x,z+.24,32,.14,.007)
+      }
+    }
+    for(const x of [-90,-30,30,90])for(const z of [330,390,450])sidewalk(x,z)
+    grid('sidewalk',crossCuts(-southWidth,southWidth),[488,490,492],(x,z)=>[x,z,Math.min(.15,(z-488)*.075)])
+    for(const x of [-130,130])for(const z of [330,390,450]){
+      const xCuts=crossCuts(x-2,x+2),zCuts=[z-22,z-20,...rows(z-20,z+20).slice(1,-1),z+20,z+22]
+      grid('sidewalk',xCuts,zCuts,(u,v)=>[u,v,.15*Math.min(1,(22-Math.abs(v-z))/2)])
+    }
+  }else{
+    for(let i=-270;i<=270;i+=60) for(let j=-270;j<=270;j+=60) {
+      sidewalk(i,j)
+      if(parks.has(i+','+j)) garden(i,j)
+      markings(i,j)
+      const sequence=(i+270)/60*13+(j+270)/60*7
+      // Stagger trench cuts and service lids independently of the repeating
+      // road texture, keeping them clear of the Hyde cable slots.
+      if(i<270) {
+        const side=sequence%2?1:-1
+        rect('cover',i+30+side*(i===-30?1.4:3),j+sequence%19-9,1,1,.011,true)
+        if(sequence%3!==1) rect('patch',i+30-side*4.78,j+sequence%13-6,1.22,3+sequence%9,.004,true)
+      }
+      if(j<270 && sequence%4===0) rect('patch',i+sequence%13-6,j+33,1.1,4.5,.004,true)
+    }
+    // Service cut through the older surface at the crest.
+    // A smaller utility lid fits between the two steel channels.
+    const lid=Array.from({length:49},(_,i)=>i*Math.PI/24)
+    grid('cover',lid,[[.005,.01],[.204,.01],[.22,.008],[.237,.014],[.25,.014],[.282,.007],[.297,.006]],
+      (angle,[r,h])=>{
+        const x=r*Math.cos(angle), z=r*Math.sin(angle)
+        return [-2.62+x,73.55+z,h,.5+x/.59,.5+z/.59]
+      })
+    rect('patch',-4.86,71.4,1.18,5.7,.004,true)
+    // A narrower recessed cable channel lies between two polished rail heads.
+    // Keep the bottom of the recess above the crossing paint.
+    const trackRows=gradeCuts(-282,280)
+    for(const side of [-1,1]) for(const x of [2.25,3,3.75]) {
+      if(x===3) {
+        grid('rail',[-1,-.39,-.32,.32,.39,1],trackRows,(u,z)=>
+          [side*x+u*.062,z,Math.abs(u)<.39 ? .009 : Math.abs(u)===1 ? .011 : .014,u*.5+.5,z/12])
+      } else {
+        const inside=side*Math.sign(3-x)
+        // A rounded rail crown breaks up the reflection. The running line
+        // and the cable channel retain the original track gauge.
+        const crown=[[-.08,.009,.0],[-.039,.013,.14],[0,.014,.26],[.017,.012,.31],
+          [.024,.009,.37],[.056,.009,.64],[.08,.012,.98]]
+        grid('rail',crown,trackRows,([d,h,u],z)=>[side*x+inside*d,z,h,u,z/12])
+      }
     }
   }
   const result = new Map()

@@ -41,8 +41,10 @@ function background(parks){
   <rect x="-900" y="-900" width="1800" height="1800" fill="url(#tide)"/>
   <path d="M-900 -246 L-412 -267 L-412 -295 L-321 -295 L-300 -300H300L362 -269H410V-242H900V880H-900Z" fill="#20333f"/>
   <rect x="-900" y="-900" width="1800" height="1800" fill="url(#sheet)"/>
-  <path d="M-300 -300H-7V-370H7V-300H300V300H-300Z" fill="#5b7382" stroke="#091a24" stroke-width="3"/>
+  <path d="M-300 -300H-7V-370H7V-300H300V300H132V492H-132V300H-300Z" fill="#5b7382" stroke="#091a24" stroke-width="3"/>
   ${lots.join('')}
+  ${[330,390,450].flatMap(z=>[-90,-30,30,90].map(x=>`<rect x="${x-22}" y="${z-22}" width="44" height="44" rx="2" fill="${x===30&&z===450?'#476656':'#314451'}"/>`)).join('')}
+  <path d="M-120 300V480 M-60 300V480 M0 300V480 M60 300V480 M120 300V480 M-120 300H120 M-120 360H120 M-120 420H120 M-120 480H120" fill="none" stroke="#a4b4ba" stroke-width="1.1"/>
   <path d="${dots.join(' ')}" fill="none" stroke="#a4b4ba" stroke-width="1.1"/>
   <path d="M0 300V-290 M-300 60H300 M-300 -240H300" stroke="#c5c8bd" stroke-width="3.1"/>
   <polyline points="${line(driveLine)}" stroke="#cbb189" stroke-width="6" fill="none"/>
@@ -53,6 +55,7 @@ function background(parks){
   <text class="region" x="192" y="-27">Financial District</text>
   <text class="region" x="-61" y="102">Russian Hill</text>
   <text class="region" x="44" y="214">Nob Hill</text>
+  <text class="region" x="-110" y="472">Juniper Ridge</text>
   <text x="123" y="-338">SAN FRANCISCO BAY</text>
   <text x="24" y="-161" transform="rotate(-90 24 -161)">HYDE ST</text>
   <text x="169" y="65">LOMBARD ST</text>

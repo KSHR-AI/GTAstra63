@@ -1,0 +1,232 @@
+import * as T from 'three'
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
+import {height} from './street-surface.js'
+import {streetGeometry} from './street-mesh.js'
+import {cullStreets,staticView} from './visibility.js'
+import {record} from './obstacles.js'
+import {pumpHouse,southEnd,southWidth} from './south-ridge.js'
+
+const stone=0xd5c1a0, brick=0x9b634e, copper=0x477e73, glass=0x304651
+const colors=[0xb58469,0xceaa87,0x9da49a,0xc7baa3,0xae8884,0x9997a2]
+
+export function southScenery(scene,materials){
+  const streets=streetGeometry(new Set(),true)
+  cullStreets(scene,streets.values())
+  for(const [kind,geometry] of streets){
+    const mesh=new T.Mesh(geometry,materials[kind])
+    mesh.receiveShadow=true
+    mesh.name='Juniper '+kind
+    scene.add(mesh)
+  }
+  const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.86})
+  material.onBeforeCompile=shader=>{
+    shader.vertexShader='varying vec3 juniperPosition;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>','#include <begin_vertex>\njuniperPosition = position;')
+    shader.fragmentShader='varying vec3 juniperPosition;\n'+shader.fragmentShader.replace(
+      '#include <color_fragment>',`#include <color_fragment>
+        vec3 p = juniperPosition;
+        float grain = fract(sin(dot(floor(p*94.),vec3(12.71,41.17,62.21)))*43758.5);
+        float stain = sin(p.x*1.13+p.z*.67)*sin(p.y*.79+p.z*.23);
+        float course = abs(fract(p.y/.31)-.5);
+        float joint = (1.-smoothstep(.013,.052+fwidth(p.y/.31),course));
+        float masonry = 1.-abs(normalize(vNormal).y);
+        diffuseColor.rgb *= 1. + (grain-.5)*.18 + .073*stain - .13*joint*masonry;
+      `)
+  }
+  const plotView=staticView(scene)
+  const details=[]
+  let parts=[]
+  function shape(geometry,color,x,y,z){
+    const tint=new T.Color(color)
+    const data=new Float32Array(geometry.attributes.position.count*3)
+    for(let i=0;i<data.length;i+=3)tint.toArray(data,i)
+    geometry.setAttribute('color',new T.BufferAttribute(data,3))
+    if(!geometry.index)geometry.setIndex(Array.from({length:geometry.attributes.position.count},(_,i)=>i))
+    parts.push(geometry.translate(x,y,z))
+  }
+  const box=(color,x,y,z,w,h,d)=>shape(new T.BoxGeometry(w,h,d),color,x,y,z)
+  const cylinder=(color,x,y,z,top,bottom,h,n=8)=>shape(new T.CylinderGeometry(top,bottom,h,n),color,x,y,z)
+  function batch(name,near=false){
+    const mesh=new T.Mesh(mergeGeometries(parts),material)
+    mesh.name=name
+    mesh.receiveShadow=true
+    mesh.geometry.computeBoundingBox()
+    for(const part of parts)part.dispose()
+    parts=[]
+    scene.add(mesh)
+    if(near)details.push(mesh)
+    return mesh
+  }
+  function landscape(left,right,front,back,base){
+    const nx=Math.ceil((right-left)/12),nz=Math.ceil((back-front)/9)
+    const terrain=new T.PlaneGeometry(right-left,back-front,nx,nz).rotateX(-Math.PI/2)
+    const positions=terrain.attributes.position,colors=[]
+    for(let i=0;i<positions.count;i++){
+      const x=positions.getX(i)+(left+right)/2,z=positions.getZ(i)+(front+back)/2
+      positions.setXYZ(i,x,base(x,z),z)
+      const tint=new T.Color(0x847b55).lerp(new T.Color(0x535d43),
+        .5+.22*Math.cos(x*.037+z*.03)+.22*Math.sin(z*.13+x*.055))
+      colors.push(tint.r,tint.g,tint.b)
+    }
+    terrain.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+    terrain.computeVertexNormals()
+    parts.push(terrain)
+  }
+  function hillside(x,z){
+    const blend=T.MathUtils.smoothstep(z,southEnd,558)
+    const hills=22+14*Math.cos((x-48)*.007)+8*Math.sin(z*.013+x*.009)+4*Math.sin(x*.031)
+    return T.MathUtils.lerp(height(x,z)-.07,hills,blend)
+  }
+  landscape(-southWidth,southWidth,300,492,(x,z)=>height(x,z)-.075)
+  landscape(-southWidth,southWidth,492,870,hillside)
+  for(const sign of [-1,1]){
+    const left=sign<0?-380:southWidth,right=sign<0?-southWidth:380
+    landscape(left,right,294,870,(x,z)=>{
+      const side=T.MathUtils.smoothstep(Math.abs(x),southWidth,southWidth+38)
+      const shoulder=T.MathUtils.smoothstep(z,311,438)
+      return hillside(x,z)-side*(1-shoulder)*44-side*(1-shoulder)*2
+    })
+  }
+  batch('South ridge terrain')
+
+  function facade(x,z,y,w,d,floors,i){
+    const h=floors*3.1
+    const paint=colors[i%colors.length]
+    box(paint,x,y+(h-3)/2,z,w,h+3,d)
+    box(stone,x,y+.92,z,w+.16,.38,d+.16)
+    for(const side of [-1,1]){
+      box(stone,x+side*(w/2-.18),y+h/2,z,.43,h,.1+d)
+      if(i%3===1)box(paint,x+side*(w/2-.07),y+h*.59,z,.82,h*.69,d*.46)
+    }
+    box(stone,x,y+h,z,w+.55,.48,d+.55)
+    box(0x525450,x,y+h+.25,z,w-.28,.24,d-.2)
+    box(paint,x+w*.26,y+h+1.05,z-d*.28,w*.22,1.8,d*.29)
+    return ()=>{
+      for(const side of [-1,1]){
+        for(let floor=0;floor<floors;floor++){
+          const level=y+1.73+floor*3.1
+          for(const offset of [-1,0,1]){
+            const u=x+offset*w*.28,v=z+offset*d*.28
+            const pane=floor===0&&offset===0?0x425851:glass
+            box(stone,u,level,z+side*(d/2+.035),1.76,1.92,.11)
+            box(pane,u,level,z+side*(d/2+.11),1.43,1.65,.09)
+            box(stone,u,level,z+side*(d/2+.16),.065,1.65,.05)
+            box(stone,u,level-.86,z+side*(d/2+.15),1.92,.14,.29)
+            if((floor+i+offset)%4===0)box(0x819093,u,level+.41,
+              z+side*(d/2+.161),1.34,.59,.025)
+            box(stone,x+side*(w/2+.035),level,v,.11,1.92,1.76)
+            box(pane,x+side*(w/2+.11),level,v,.09,1.65,1.43)
+          }
+        }
+        if(i%3===0){
+          box(copper,x,y+2.94,z+side*(d/2+.72),w*.81,.18,1.52)
+          box(0x4d5d53,x,y+2.72,z+side*(d/2+1.39),w*.81,.34,.18)
+        }
+      }
+    }
+  }
+  function tree(x,z,scale){
+    const y=height(x,z)+.15
+    record(x,z,.27,0,y+scale*3.6)
+    cylinder(0x6a5343,x,y+scale*1.8,z,.12,.26,scale*3.6,6)
+    for(let i=0;i<9;i++){
+      const crown=new T.IcosahedronGeometry(scale*(1.34-.058*i),1)
+      crown.scale(1.14,.89+.11*(i%4),.87)
+      shape(crown,[0x465c36,0x577140,0x637747][i%3],
+        x+Math.cos(i*2.4)*scale*1.02,y+scale*(3.1+i*.253),z+Math.sin(i*2.4)*scale*.92)
+    }
+  }
+  for(const [row,z] of [330,390,450].entries()){
+    for(const [lot,x] of [-90,-30,30,90].entries()){
+      if(x===30&&z===450)continue
+      const trim=[]
+      for(const sx of [-1,1])for(const sz of [-1,1]){
+        const u=x+sx*8.15,v=z+sz*8.15,n=lot*17+row*27+sx*3+sz*5+16
+        trim.push(facade(u,v,height(u,v)+.15,14.4,14.4,2+n%4,n))
+      }
+      batch('Juniper block')
+      trim.forEach(build=>build())
+      for(const side of [-1,1])tree(x+side*18.4,z+(lot%2?12:-12)*side,1.04)
+      batch('Juniper facades and trees',true)
+    }
+  }
+
+  // The pump hall faces a forecourt on Juniper Street. Its copper tank
+  // and banded brick tower are visible across the saddle from Hyde.
+  const {left,right,front,back}=pumpHouse
+  const x=(left+right)/2,z=(front+back)/2,y=height(x,z)
+  box(brick,x,y+2,z,right-left,10,back-front)
+  box(stone,x,y+6.8,z,28.2,.66,23.2)
+  box(0x685d50,x,y+7.37,z,27,1,22)
+  box(stone,x,y+2,front-.12,13,5.7,.28)
+  for(const u of [-4,0,4]){
+    box(glass,x+u,y+1.7,front-.29,2.6,4.46,.24)
+    box(copper,x+u,y+3.92,front-.32,2.62,.53,.29)
+  }
+  box(brick,x,y+11,z+3,8.3,19,8.3)
+  for(const dy of [8.3,13.7,18.9,20.3])box(stone,x,y+dy,z+3,8.66,.47,8.66)
+  for(const s of [-1,1]){
+    box(glass,x,y+15.82,z+3+s*4.17,2.07,2.15,.12)
+    box(glass,x+s*4.17,y+15.82,z+3,.12,2.15,2.07)
+  }
+  cylinder(copper,x,y+22.5,z+3,4.2,4.55,4.3)
+  cylinder(0x679085,x,y+25.9,z+3,.48,4.45,2.55)
+  cylinder(stone,x,y+27.36,z+3,.08,.11,1.4)
+  batch('Juniper Waterworks').castShadow=true
+  const plaque=document.createElement('canvas')
+  plaque.width=1024
+  plaque.height=128
+  const ctx=plaque.getContext('2d')
+  ctx.fillStyle='#243a36'
+  ctx.fillRect(0,0,1024,128)
+  ctx.strokeStyle='#ad986d'
+  ctx.lineWidth=5
+  ctx.strokeRect(9,9,1006,110)
+  ctx.font='600 59px Georgia'
+  ctx.fillStyle='#e7d5a9'
+  ctx.textAlign='center'
+  ctx.fillText('JUNIPER WATERWORKS',512,84)
+  const map=new T.CanvasTexture(plaque)
+  map.colorSpace=T.SRGBColorSpace
+  const sign=new T.Mesh(new T.PlaneGeometry(9.5,1.18),new T.MeshStandardMaterial({map,roughness:.84}))
+  sign.position.set(x,y+5.06,front-.31)
+  sign.rotation.y=Math.PI
+  sign.name='Juniper Waterworks plaque'
+  scene.add(sign)
+  for(const u of [12,48])for(const v of [435,470])tree(u,v,1.13)
+  batch('Waterworks courtyard trees',true)
+
+  // Low masonry at the loop edge sits against planted slopes. The
+  // terminal avenue can turn into any of five northbound streets.
+  function coping(x,z,w,d){
+    const y=height(x,z)
+    box(0x8d7b63,x,y+.27,z,w,.83,d)
+    box(stone,x,y+.73,z,w+.08,.14,d+.08)
+  }
+  for(let z=297;z<492;z+=6)for(const side of [-1,1])coping(side*southWidth,z,.64,6.05)
+  for(let x=-129;x<132;x+=6)coping(x,southEnd,6.05,.64)
+  batch('Reservoir boundary walls')
+
+  // Simple roof silhouettes carry the urban grade beyond the drive loop.
+  // The massing is chunked and frustum-culled with no facade pass out here.
+  for(let row=0;row<6;row++)for(let sector=-1;sector<=1;sector++){
+    const z=525+row*49
+    for(let i=0;i<6;i++){
+      const x=sector*147+(i-2.5)*23
+      const h=7+(row*17+i*13+sector*37+40)%(row===0?9:23)
+      const y=hillside(x,z)
+      box(colors[(row+i+sector+1)%colors.length],x,y+h/2-2,z,17+(i%3),h+4,18)
+      box(0x64635b,x,y+h-2,z,18+(i%3),.7,19)
+      if((i+row)%3===0)box(0x8a8579,x+1,y+h,z-2,8,5,7)
+    }
+    batch('Reservoir hillside roofline')
+  }
+  const previous=scene.onBeforeRender
+  scene.onBeforeRender=function(renderer,world,camera,...rest){
+    previous.call(this,renderer,world,camera,...rest)
+    for(const mesh of details){
+      const bounds=mesh.geometry.boundingBox
+      mesh.visible=bounds.distanceToPoint(camera.position)<116 && plotView.intersectsBox(bounds)
+    }
+  }
+}

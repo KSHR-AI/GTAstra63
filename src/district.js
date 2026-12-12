@@ -1,4 +1,5 @@
 import {parkedZ,strolls} from './traffic.js'
+import {ridgeWalkers} from './south-ridge.js'
 
 const colors=[0xf2aa24,0x356893,0xe9e9dd,0x8d3038,0x294642,0x19202e]
 
@@ -38,7 +39,7 @@ const parking=[
 ]
 
 // Keep IDs stable for saved vehicles and deterministic replay comparisons.
-export function seedDistrict({stress=false,touring=false,addCar,pedestrian,trafficSeed=630}){
+export function seedDistrict({stress=false,touring=false,addCar,pedestrian,trafficSeed=630,south=false}){
   addCar(1.1,71.7,0,0,0xf0a222)
   for(let lane=0;lane<(stress?2:1);lane++)for(let i=0;i<9;i++){
    const x=i*60-240, offset=lane*38
@@ -65,4 +66,9 @@ export function seedDistrict({stress=false,touring=false,addCar,pedestrian,traff
   pedestrian(-11,28,-1)
   pedestrian(-11,44,1)
   if(!touring)for(const {x,z,dir,alongX,route} of strolls(trafficSeed))pedestrian(x,z,dir,alongX,route)
+  if(south){
+    addCar(6.6,335,Math.PI,3,0xa45536)
+    addCar(-56.6,445,0,1,0x42676e,7,true)
+    ridgeWalkers(pedestrian,trafficSeed)
+  }
 }

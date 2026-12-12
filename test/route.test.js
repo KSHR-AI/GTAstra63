@@ -45,7 +45,9 @@ test('park paths are accessible, houses and outer edges remain solid',()=>{
   assert.ok(!wall(-30,-30,.4))
   assert.ok(wall(-30,30,.4))
   assert.ok(wall(-300,0,.4))
-  assert.ok(wall(0,300,.4))
+  assert.ok(!wall(0,300,.4))
+  assert.ok(wall(0,492,.4))
+  assert.ok(wall(150,300,.4))
 })
 
 test('grade transitions stay smooth under both axles in both directions',()=>{
