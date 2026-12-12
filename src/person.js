@@ -360,10 +360,12 @@ export function person(variant=0) {
         leg.lift*=1-approach
         leg.pitch*=1-approach
       }
-      const target=leg.step+pivot
-      leg.forward=target-leg.s*hipTravel
       leg.balance*=1-approach
       leg.plantX=leg.s*(.093+.019*leg.balance)
+      let target=leg.step+pivot
+      if(!id)target=tracker.pivot(leg,target,dt,walking && !approach)
+      leg.forward=target-leg.s*hipTravel
+      leg.lateral=leg.plantX-leg.s*.093-hips.position.x
       leg.roll=0
       if(tracker && root.userData.ground && (walking || contact?.progress<.1)){
         tracker.place(leg,target,root.userData.ground)
@@ -380,7 +382,7 @@ export function person(variant=0) {
       }
       // The supporting foot controls the maximum hip height. Keep the
       // recovering leg within reach by bringing the ankle up in flight.
-      const extension=Math.sqrt(Math.max(0,(femur+tibia-.004)**2-leg.forward**2))
+      const extension=Math.sqrt(Math.max(0,(femur+tibia-.004)**2-leg.forward**2-leg.lateral**2))
       const excess=height-extension-leg.ankle
       if(tracker && (leg.lift<.005 || tracker.settling))height=Math.min(height,extension+leg.ankle)
       else if(excess>-.02){
@@ -414,7 +416,7 @@ export function person(variant=0) {
     head.rotation.y+=.27*steer
     head.rotation.z=-chest.rotation.z*.66
     emitter.visible=aiming && sit===0
-    for(const {s,thigh,shin,foot,arm,fore,forward,ankle,solePitch:pitch,roll,balance} of limbs){
+    for(const {s,thigh,shin,foot,arm,fore,forward,lateral,ankle,solePitch:pitch,roll,balance} of limbs){
       // The inside heel goes over the sill first. Keep the outside shoe
       // planted a little longer, then lift it as the body turns into the cab.
       const outer=s===side
@@ -441,7 +443,6 @@ export function person(variant=0) {
       }
       // Sink onto the weight-bearing leg in the resting stance. The
       // ankles stay on the contact plane even as the pelvis moves across.
-      const lateral=balance*s*.019-hips.position.x
       const tilt=lateral?Math.atan2(lateral,drop):0
       if(lateral)drop=Math.hypot(drop,lateral)
       const bend=Math.acos(clamp((drop**2+step**2-femur**2-tibia**2)/(2*femur*tibia),-1,1))

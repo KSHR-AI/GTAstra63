@@ -44,6 +44,8 @@ function trip(stress) {
   const player = person(), tram = createCableLine()
   const x = -1.6, z = 74
   player.position.set(x,ground(x,z)+.02,z)
+  player.userData.ground = ground
+  const shoes = [-1,1].map(side=>({foot:player.getObjectByName('foot'+side),grounded:0}))
   scene.add(player)
   seedDistrict({
     stress, trafficSeed:630,
@@ -159,6 +161,23 @@ function trip(stress) {
           'walker blocked at tick '+tick)
       }
       p.y = ground(p.x,p.z)+.02
+      // The exported replay samples every sixth tick. Check the frames
+      // between those samples too, especially the first step after a door.
+      const slope=ground(p.x-Math.sin(player.rotation.y),p.z-Math.cos(player.rotation.y))-ground(p.x,p.z)
+      player.userData.animate(time,speed,false,false,slope)
+      for(const shoe of shoes){
+        const sole=shoe.foot.localToWorld(new Vector3(0,-.086,-.054))
+        const gap=sole.y-ground(sole.x,sole.z)
+        assert.ok(gap>=-.005,'sole below ground at tick '+tick)
+        if(gap<.005){
+          if(shoe.tick===tick-1){
+            assert.ok(Math.hypot(sole.x-shoe.last.x,sole.z-shoe.last.z)<.03,'sliding foot at tick '+tick)
+            shoe.grounded++
+          }
+          shoe.tick=tick
+          shoe.last=sole
+        }
+      }
     }
     traffic.update({dt,time,ride,transfer,p})
     const actor = transfer ? player.position : p
@@ -176,6 +195,7 @@ function trip(stress) {
     if (tick>=3224) assert.ok(previous.distanceTo(camera.position)<.55,'camera jump at tick '+tick)
     if ((tick+1)%60===0) samples.push({x:p.x,z:p.z,speed,yaw,driving:!!ride})
   }
+  for(const shoe of shoes)assert.ok(shoe.grounded>1000)
   assert.deepEqual(presses,[30,2430,4280,5797])
   assert.deepEqual(completed,[116,2529,4369,5895])
   assert.deepEqual(crossings,[-240,-180,-120,-60,0,60])

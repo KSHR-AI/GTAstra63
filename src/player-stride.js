@@ -100,6 +100,53 @@ export function strideTracker(root,limbs){
     }
   }
 
+  // A sharp turn or a grade break changes the nominal ankle position.
+  // Keep the supporting sole over its old world point until toe-off.
+  // A reversal can take that point behind the other leg in one tick.
+  // In that case push off early and carry the foot into the next swing.
+  function pivot(leg,target,dt,enabled){
+    const offset=.054,duration=.116
+    if(reset || !tracked || !enabled){
+      leg.support=leg.pinned=false
+      leg.recovery=0
+      return target
+    }
+    const gradeShift=target-leg.step
+    const cut=leg.support && (Math.abs(yaw)>.06 || Math.abs(leg.gradeShift-gradeShift)>.02)
+    leg.gradeShift=gradeShift
+    if(leg.pinned || (cut && moving && leg.lift<.008)){
+      const dx=leg.contactX-x, dz=leg.contactZ-z
+      const across=dx*cos-dz*sin
+      const ahead=-dx*sin-dz*cos-offset
+      const drift=Math.hypot(across-leg.plantX,ahead-target)
+      if(leg.pinned || drift>.012){
+        const side=leg.s*clamp(leg.s*across,.055,.31)
+        const reach=Math.sqrt(.42**2-(side-leg.s*.093)**2)
+        leg.pinned=leg.lift<=.008 && side===across && Math.abs(ahead)<=reach
+        leg.sideShift=side-leg.plantX
+        leg.stepShift=clamp(ahead,-reach,reach)-target
+        if(!leg.pinned)leg.recovery=duration
+      }
+    }
+    let weight=leg.pinned?1:0
+    if(leg.recovery>0){
+      leg.recovery=Math.max(0,leg.recovery-dt)
+      const t=leg.recovery/duration
+      weight=smoothstep(t,0,1)
+      leg.lift=Math.max(leg.lift,.064*Math.sin(Math.PI*t))
+    }
+    if(weight){
+      leg.plantX+=weight*leg.sideShift
+      target+=weight*leg.stepShift
+    }
+    if(!leg.pinned){
+      leg.support=!leg.recovery && leg.lift<.008
+      leg.contactX=x+leg.plantX*cos-(target+offset)*sin
+      leg.contactZ=z-leg.plantX*sin-(target+offset)*cos
+    }
+    return target
+  }
+
   // Fit a plane through the heel, toe and outboard edge. Rotate the shoe
   // about its ankle, accounting for sole thickness and the street's camber.
   function place(leg,target,ground){
@@ -114,7 +161,7 @@ export function strideTracker(root,limbs){
     leg.solePitch=Math.atan(slope)+leg.pitch
   }
   return {
-    advance,settle,place,launch,
+    advance,settle,place,launch,pivot,
     get lead(){return lead},
     get settling(){return !moving && elapsed<.32},
     get turn(){return yaw},
