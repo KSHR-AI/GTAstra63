@@ -109,10 +109,9 @@ export function staticView(scene){
 export function tileIndices(geometry){
  const index=geometry.index,vertices=geometry.getAttribute('position')
  const point=new Vector3(), tiles=new Map()
- const tileSize=15
  for(let i=0;i<index.count;i+=3){
   point.fromBufferAttribute(vertices,index.getX(i))
-  const key=Math.floor(point.x/tileSize)+','+Math.floor(point.z/tileSize)
+  const key=Math.floor(point.x/30)+Math.floor(point.z/30)*64
   if(!tiles.has(key))tiles.set(key,{indices:[],box:new Box3(),offset:-1})
   const tile=tiles.get(key)
   for(let j=0;j<3;j++){

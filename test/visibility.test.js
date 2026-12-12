@@ -35,10 +35,10 @@ test('street culling preserves all visible triangles across an orbit and a retur
 test('tile culling keeps pending index edits across cameras and skips a stable prefix',()=>{
  const geometry=new BufferGeometry()
  geometry.setAttribute('position',new Float32BufferAttribute(
-  [0,20,40,60].flatMap(x=>[x,0,0,x+1,0,0,x,0,1]),3))
+  [0,40,80,120].flatMap(x=>[x,0,0,x+1,0,0,x,0,1]),3))
  geometry.setIndex([0,1,2,3,4,5,6,7,8,9,10,11])
  const cull=tileIndices(geometry)
- const select=(...tiles)=>cull({intersectsBox:box=>tiles.includes(Math.round(box.min.x/20))})
+ const select=(...tiles)=>cull({intersectsBox:box=>tiles.includes(Math.round(box.min.x/40))})
  select(0,1,2,3)
  geometry.index.clearUpdateRanges()
  select(0,2,3)
