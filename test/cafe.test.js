@@ -95,7 +95,9 @@ test('waypoints lead out around the open door and never through a window',()=>{
   for(const x of [14.91,16.27,17.6,18.87])for(const z of [88.1,89.99,91.91]){
     const route=guide({x,z})
     assert.equal(route.segments[0].name,'Café exit')
-    assert.ok(route.distance<27)
+    const entry=route.segments.at(-1)
+    assert.equal(entry.to,sights[0])
+    assert.ok(route.distance-entry.meters<27,'reach the cinema pavement without a road detour')
     assert.ok(route.segments.every(s=>s.walk))
     for(const {from,to,meters,name} of route.segments){
       assert.ok(name==='Café exit'||name===sights[0].name)

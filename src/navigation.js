@@ -2,8 +2,9 @@ import {southCrossings,southStreets,waterworks} from './south-ridge.js'
 // A small street graph shared by the full map and the moving radar. Sample
 // bends from the same centre lines that place the bricks and garden walls.
 import {windingCenter,pathCenter,height} from './street-surface.js'
-import {stands} from './lookout.js'
-import {atCafe,cafeX,cafeZ} from './cafe-layout.js'
+import {standAt,stands} from './lookout.js'
+import {atCounter,cafeX,cafeZ} from './cafe-layout.js'
+import {canWatch,houseX,houseZ} from './paloma-layout.js'
 
 export const roads=['Van Ness Ave','Polk St','Larkin St','Leavenworth St','Hyde St','Jones St','Taylor St','Mason St','Powell St']
 export const cross=['Bay St','North Point St','Beach St','Francisco St','Chestnut St','Lombard St','Greenwich St','Filbert St','Union St']
@@ -20,21 +21,26 @@ export const landmarks=[
   {name:'Hyde Ridge',x:0,z:288},
   {name:'Chinatown',x:120,z:45}
 ]
-// End on the sidewalk or beside a viewer, never in the shop or the bay.
+// Each venue has a pavement approach and a separate playable destination.
 function viewpoint(name,stand){
-  return {name,x:stand.x-Math.sign(stand.x)*1.3,z:stand.z,stand,walk:true}
+  return {name,x:stand.x-Math.sign(stand.x)*1.3,z:stand.z,stand,walk:true,detail:'Use binoculars'}
 }
-const cafe={name:'Sunset Coffee',x:13.1,z:cafeZ,walk:true}
+const cinema={name:'Paloma Cinema',x:houseX+1.96,z:houseZ+1.96,walk:true,
+  detail:'Watch a film',reached:canWatch,approach:{x:13,z:73.1},
+  aisle:cinemaAisle,door:'Cinema doors',exit:'Cinema exit'}
+const cafe={name:'Sunset Coffee',x:17.6,z:cafeZ,walk:true,
+  detail:'Visit the counter',reached:atCounter,approach:{x:13.1,z:cafeZ},
+  aisle:cafeAisle,door:'Café door',exit:'Café exit'}
 export const sights=[
-  {name:'Paloma Cinema',x:13.1,z:73.1,walk:true},
+  cinema,
   cafe,
-  {name:'Rye & Laurel',x:-13.1,z:-133.1,walk:true},
-  {name:'Tern Books',x:13.1,z:-226.9,walk:true},
+  {name:'Rye & Laurel',x:-13.1,z:-133.1,walk:true,detail:'Exterior only'},
+  {name:'Tern Books',x:13.1,z:-226.9,walk:true,detail:'Exterior only'},
   viewpoint('Sea lion dock',stands[0]),
   viewpoint('Gull 63',stands[1]),
   // Approach from Lombard along the pavement, clear of the curb hydrant.
-  {name:'Jade Gate',x:131.26,z:49.3,walk:true},
-  waterworks
+  {name:'Jade Gate',x:131.26,z:49.3,walk:true,detail:'Street view'},
+  {...waterworks,detail:'Forecourt'}
 ]
 const junctions=new Map()
 const nodes=[], links=[]
@@ -120,7 +126,7 @@ function sameSidewalk(p,q){
 // Build the shortest paths back from the destination once. While the
 // player moves, project onto the nearest street and follow the cheaper end.
 // In a car prefer the last legal parking point before a pedestrian path.
-export function directions(destination,inCar){
+function streetDirections(destination,inCar){
   const goal=nearest(destination,false)
   const costs=new Float64Array(nodes.length).fill(Infinity)
   const next=[],queue=[]
@@ -142,21 +148,6 @@ export function directions(destination,inCar){
     }
   }
   return function guide(p){
-    // Joining the nearest street directly from a booth can send a walker
-    // through a display window. Clear the folded door on the hinge side
-    // and align with the central aisle before heading down the ramp.
-    if(!inCar && atCafe(p.x,p.z)){
-      const route=guide(cafe),steps=[p]
-      if(p.z<cafeZ-.43 && p.x<cafeX+2.4)steps.push({x:cafeX+2.4,z:p.z})
-      if(Math.abs(p.z-cafeZ)>.36)steps.push({x:steps.at(-1).x,z:cafeZ})
-      steps.push(cafe)
-      for(let i=steps.length-1;i>0;i--){
-        const from=steps[i-1],to=steps[i],meters=length(from,to)
-        route.segments.unshift({from,to,meters,name:'Café exit',walk:true})
-        route.distance+=meters
-      }
-      return route
-    }
     const start=nearest(p,inCar)
     const {a,b,d}=start.edge
     const price=d*weight(start.edge)
@@ -198,14 +189,110 @@ export function directions(destination,inCar){
   }
 }
 
+// Include the ramp outside each door. A player can be between the jambs
+// before the floor or indoor camera changes, in either direction.
+function passage({x,z}){
+  if(x<=13.6||x>houseX+8.16)return
+  if(z>73.6&&z<houseZ+9.67)return cinema
+  if(Math.abs(z-cafeZ)<2.35)return cafe
+}
+
+function cinemaAisle(p){
+  const u=p.x-houseX,v=p.z-houseZ
+  const steps=[]
+  // The north aisle dead-ends against the diagonal wall. Go around
+  // the screen end of the seats, then back along the central aisle.
+  if(u>2.22){
+    let x=p.x,z=p.z
+    if(v<=1.06 && u<6.54){
+      x=houseX+7.15
+      steps.push({x,z})
+    }
+    // Keep the equipment between the centre and south aisles solid.
+    if(x>=houseX+6.54 && v<8.8 && Math.abs(v-4.93)>.35){
+      z=houseZ+(v>=6.66?9.03:4.93)
+      steps.push({x,z})
+    }
+    steps.push({x:houseX+1.86,z})
+  }
+  if(Math.abs(u-v)>.52||u>2.22)steps.push(cinema)
+  return steps
+}
+
+function cafeAisle(p){
+  // Go around the open door handle before crossing to the central aisle.
+  const steps=[]
+  if(p.z<cafeZ-.43 && p.x<cafeX+2.4)steps.push({x:cafeX+2.4,z:p.z})
+  if(Math.abs(p.z-cafeZ)>.36)steps.push({x:steps.at(-1)?.x??p.x,z:cafeZ})
+  return steps
+}
+
+function walkPath(route,from,points,name,cue){
+  for(const to of points){
+    const meters=length(from,to)
+    if(meters>.0001){
+      route.segments.push({from,to,name,cue,walk:true,meters})
+      route.distance+=meters
+    }
+    from=to
+  }
+  return route
+}
+
+export function directions(destination,inCar){
+  const {approach,name,door}=destination
+  const street=streetDirections(approach?{...approach,name,walk:true}:destination,inCar)
+  const empty=()=>({segments:[],distance:0,goal:destination,inCar})
+
+  function outside(p){
+    if(!approach)return street(p)
+    // Stay on the pavement round the corner from Lombard to Hyde. Only
+    // cut straight across a threshold when already lined up with the gap.
+    const pavement=p.x>=10&&p.x<=13.6&&p.z>=70&&p.z<=112
+    const corner=p.z>=70&&p.z<=73.6&&p.x>13.6&&p.x<=47
+    if(!inCar && (pavement||corner)){
+      const steps=[]
+      if(corner && destination===cafe)steps.push(cinema.approach)
+      const aligned=destination===cinema?Math.abs(p.x-houseX-(p.z-houseZ))<=.52:
+        Math.abs(p.z-cafeZ)<=.36
+      if(!aligned)steps.push(approach)
+      return walkPath(empty(),p,[...steps,destination],name,door)
+    }
+    const route=street(p)
+    route.goal=destination
+    const last=route.segments.at(-1)
+    if(last?.walk)last.cue=door
+    return walkPath(route,approach,[destination],name,door)
+  }
+
+  return p=>{
+    const inside=!inCar&&passage(p)
+    if(!inside)return outside(p)
+    if(inside===destination){
+      if(inside.reached(p.x,p.z))return empty()
+      return walkPath(empty(),p,[...inside.aisle(p),destination],name,inside===cafe?'Coffee counter':door)
+    }
+    const route=outside(inside.approach)
+    const exit=walkPath(empty(),p,[...inside.aisle(p),inside.approach],inside.exit,inside.exit)
+    route.segments.unshift(...exit.segments)
+    route.distance+=exit.distance
+    return route
+  }
+}
+
+export function atDestination({goal,inCar,segments},p,onFoot=!inCar){
+  if(goal.reached)return onFoot&&goal.reached(p.x,p.z)
+  if(goal.stand)return !inCar&&standAt(p)===goal.stand
+  return Math.hypot(goal.x-p.x,goal.z-p.z)<(inCar?6.5:4.3)&&!(inCar&&segments.some(s=>s.walk))
+}
+
 export function instruction(route,yaw){
   const {segments,inCar,goal,distance}=route
   let meters=0,previous
   const ahead=segments[0]
-  if(ahead?.name==='Café exit'){
+  if(!inCar&&ahead?.cue){
     const angle=Math.atan2(ahead.to.x-ahead.from.x,ahead.from.z-ahead.to.z)-yaw
-    const symbol=Math.cos(angle)<-.72?'↶':Math.abs(Math.sin(angle))<.54?'↑':Math.sin(angle)>0?'→':'←'
-    return {symbol,text:ahead.name,meters:ahead.meters}
+    return {symbol:'↑',angle,text:ahead.cue,meters:ahead.meters}
   }
   if(ahead?.walk&&inCar)return {symbol:'P',text:'Continue on foot',meters:distance}
   if(ahead && ahead.name!=='Join route'){

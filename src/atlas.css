@@ -4,6 +4,7 @@
 #openAtlas:disabled{pointer-events:none}
 #guidance:not([hidden]){position:absolute;bottom:75px;left:calc(100% + 14px);display:flex;align-items:center;gap:10px;background:var(--glass);padding:9px 14px 9px 10px;text-shadow:none;text-align:left;border-radius:6px;min-width:max-content}
 #guidance b{display:grid;place-items:center;line-height:1;width:33px;height:33px;background:var(--accent);color:var(--ink);border-radius:5px;font-size:24px}
+#guidance b.pointing::before{content:"";width:17px;height:21px;background:currentColor;clip-path:polygon(50% 0,100% 100%,50% 76%,0 100%);rotate:var(--turn)}
 #guidance small{display:block;color:var(--accent);font-variant-numeric:tabular-nums;margin-top:3px}
 #atlas{width:min(1080px,95vw);max-height:96vh;padding:0;overflow:hidden;background:#141e27}
 .atlas-layout{height:min(780px,92vh);display:grid;grid-template-columns:clamp(260px,29vw,340px) 1fr}
@@ -16,6 +17,11 @@
 #destinations button:hover,#destinations button:focus-visible{background:#ffffff0c}
 #destinations button[aria-pressed=true]{background:#ffffff12;color:var(--accent)}
 #destinations button[aria-pressed=true] b,#setRoute{background:var(--accent);color:var(--ink);border-color:transparent}
+#destinations button span{text-align:left}
+#destinations.sights small{display:block;margin-top:2px;font-size:12px;font-weight:400;color:#becfdc}
+@media(min-width:681px) and (max-height:820px){
+ #destinations.sights button{padding-block:3px}
+}
 #destinations.cars button{text-align:left;gap:9px}
 #destinations.cars svg{margin-left:auto;min-width:36px;width:26%;max-width:74px}
 #destinations.cars small{display:block;margin-top:5px;font:11px monospace;letter-spacing:.015em;color:#becfdc;white-space:pre}

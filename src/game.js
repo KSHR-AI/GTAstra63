@@ -954,8 +954,8 @@ function frame(now){
    else if(scope.active)viewer.update(scope)
    else if(!drive&&!cinema.active){
     atlas.keyLabel(!!pad)
-    const route=atlas.tick(p,yaw,ride,time)
     const onFoot=!ride&&!transfer&&!walker.busy
+    const route=atlas.tick(p,yaw,ride,time,onFoot)
     hud(p,yaw,ride,speed,ammo,reload,showAim,transfer?null:nearest(),cars,parks,windingCenter,menu.label,!!pad,
      route,journey.status(time,onFoot),onFoot&&standAt(p),transfer,time<doorBlockedUntil,
      slide.lock>0,onFoot&&walking()&&!sprinting(),onFoot&&canWatch(p.x,p.z))
