@@ -137,3 +137,27 @@ test('standard pad maps axes, analog triggers and button edges without repeats',
   else delete globalThis.navigator
  }
 })
+
+test('a 55-car save keeps its ride and occupied parking spaces after the street fills in',()=>{
+ const make=(x,z)=>({x,z,a:0,auto:0,velocity:0})
+ const data={version:1,savedAt:10,time:36,yaw:0,pitch:.2,ride:0,
+   player:{x:-6.56,z:39},cars:Array.from({length:55},(_,i)=>make(i*4,60))}
+ data.cars[0]=make(-6.56,39)
+ const spots=[make(-6.56,39),make(-6.57,31),make(6.55,23),make(6.59,-30)]
+ const initial={cars:[...data.cars,...spots]}
+ const old=globalThis.localStorage
+ try{
+  let written=false
+  globalThis.localStorage={getItem:()=>JSON.stringify(data),setItem(){written=true}}
+  const next=loadSave(59,initial)
+  assert.ok(validSave(next,59))
+  assert.deepEqual(next.cars.slice(0,55),data.cars)
+  assert.deepEqual(next.player,data.player)
+  assert.equal(next.ride,0)
+  assert.notEqual(next.cars[55].z,data.player.z)
+  assert.deepEqual(next.cars.slice(56),spots.slice(1))
+  assert.equal(written,false)
+  data.cars[55]=spots[0]
+  assert.equal(loadSave(59,initial),null)
+ }finally{globalThis.localStorage=old}
+})

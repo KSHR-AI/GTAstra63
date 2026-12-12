@@ -9,7 +9,7 @@ import {
 export function streetGeometry(parks) {
   const batches = new Map()
   function grid(kind, xs, zs, point, flip) {
-    if(!batches.has(kind)) batches.set(kind,{pos:[],uv:[],indices:[]})
+    if(!batches.has(kind)) batches.set(kind,{pos:[],uv:[],indices:[],paintUV:[]})
     const {pos,uv,indices} = batches.get(kind)
     const stride = xs.length
     for(let j=0;j<zs.length;j++) for(let i=0;i<stride;i++) {
@@ -26,9 +26,17 @@ export function streetGeometry(parks) {
   }
   function rect(kind,x,z,w,d,h,local=false) {
     const left=x-w/2, front=z-d/2
-    grid(kind,crossCuts(left,x+w/2),gradeCuts(front,z+d/2),(u,v)=>[
-      u,v,h,local?(u-left)/w:u,local?(v-front)/d:v
-    ])
+    const painted=kind==='white'||kind==='yellow'
+    grid(kind,crossCuts(left,x+w/2),gradeCuts(front,z+d/2),(u,v)=>{
+      if(painted){
+        // Keep grain in world space. A second UV set follows each stripe,
+        // so chipping follows its edges on either street orientation.
+        const across=w<d ? (u-left)/w : (v-front)/d
+        const along=w<d ? v : u
+        batches.get(kind).paintUV.push(across,along+.68*x+.37*z)
+      }
+      return [u,v,h,local?(u-left)/w:u,local?(v-front)/d:v]
+    })
   }
 
   // Road strips end at the actual curb lines. Skip the hidden asphalt
@@ -163,7 +171,8 @@ export function streetGeometry(parks) {
     if(j<270 && sequence%4===0) rect('patch',i+sequence%13-6,j+33,1.1,4.5,.004,true)
   }
   // Service cut through the older surface at the crest.
-  rect('cover',-4.78,74.6,1,1,.011,true)
+  // A smaller utility lid fits between the two steel channels.
+  rect('cover',-2.62,73.55,.59,.59,.011,true)
   rect('patch',-4.86,71.4,1.18,5.7,.004,true)
   // A narrower recessed cable channel lies between two polished rail heads.
   // Keep the bottom of the recess above the crossing paint.
@@ -179,10 +188,24 @@ export function streetGeometry(parks) {
     }
   }
   const result = new Map()
-  for(const [kind,{pos,uv,indices}] of batches) {
+  for(const [kind,{pos,uv,indices,paintUV}] of batches) {
     const geometry = new T.BufferGeometry()
     geometry.setAttribute('position',new T.Float32BufferAttribute(pos,3))
     geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+    if(paintUV.length) {
+      geometry.setAttribute('uv1',new T.Float32BufferAttribute(paintUV,2))
+      // Paint wears fastest where the two tire paths cross a stop bar or
+      // zebra stripe. Bake the fade at vertices once, before traffic starts.
+      const tone=new Uint8Array(pos.length)
+      for(let i=0;i<pos.length;i+=3) {
+        const x=pos[i],z=pos[i+2]
+        const lane=Math.min(Math.abs(x-60*Math.round(x/60)),Math.abs(z-60*Math.round(z/60)))
+        const distance=Math.min(Math.abs(lane-2.1),Math.abs(lane-3.75))
+        const fade=1-.32*(1-T.MathUtils.smoothstep(distance,0,.85))
+        tone.fill(Math.round(255*fade),i,i+3)
+      }
+      geometry.setAttribute('color',new T.BufferAttribute(tone,3,true))
+    }
     geometry.setIndex(indices)
     geometry.computeVertexNormals()
     result.set(kind,geometry)

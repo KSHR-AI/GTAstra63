@@ -47,3 +47,29 @@ test('Sidewalk contact shadows follow both hill axes and face upward',()=>{
   assert.equal(shadows.material.depthWrite,false)
   assert.equal(shadows.castShadow,false)
 })
+
+test('the reflection bake places each frontage in its own street elevation',async t=>{
+  const {streetElevations}=await import('../src/victorianReflections.js')
+  const previous=globalThis.document
+  t.after(()=>{
+    if(previous===undefined) delete globalThis.document
+    else globalThis.document=previous
+  })
+  const texels=new Uint8ClampedArray(128*128*4).fill(255)
+  globalThis.document={createElement:()=>({getContext:()=>({
+    drawImage(){},getImageData(){return {data:texels}}
+  })})}
+  const geometry=victorian(1).mesh
+  const group={geometry,material:{map:{}}}
+  const items=[[-19.6,40.4,0],[19.6,79.6,Math.PI]].map(([x,z,angle])=>
+    new T.Matrix4().makeRotationY(angle).setPosition(x,height(x,z),z))
+  const map=streetElevations([{group,items}],new T.Vector3(-.57,.36,-.74).normalize())
+  const {data,width,height:rows}=map.image
+  const stride=width*rows
+  for(let strip=0;strip<4;strip++) {
+    const face=data.subarray(strip*stride,(strip+1)*stride)
+    assert.ok(face.some((v,i)=>i%4===3 && v===255))
+    assert.ok(face.some((v,i)=>i%4!==3 && v>0))
+    assert.equal(face[3],0)
+  }
+})

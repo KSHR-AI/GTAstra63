@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {halation} from './halation.js'
 
 // Max and tour post processing. Reconstruct world positions from the actual depth
 // buffer for contact shading and shutter blur during the downhill tracking shot.
@@ -9,7 +10,9 @@ export function lens(renderer){
   samples:2,depthTexture:new T.DepthTexture(size.x,size.y,T.UnsignedIntType)
  })
  const pass=new T.Scene(),ortho=new T.OrthographicCamera(-1,1,1,-1,0,1)
+ const glow=halation(target,ortho)
  const uniforms={
+  bloom:{value:glow.texture},
   color:{value:target.texture},depth:{value:target.depthTexture},
   size:{value:size},shutter:{value:0},history:{value:new T.Matrix4()}
  }
@@ -20,7 +23,7 @@ export function lens(renderer){
    void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}`,
   fragmentShader:`
   varying vec2 coord;
-  uniform sampler2D color,depth;
+  uniform sampler2D color,depth,bloom;
   uniform vec2 size;
   uniform mat4 history;
   uniform float shutter;
@@ -47,14 +50,19 @@ export function lens(renderer){
     for(int i=1;i<=6;i++) c+=texture2D(color,uv+motion*(float(i)/6.-.5)).rgb;
     c/=7.;
    }
-   c*=1.-occ*.076;
+   c*=1.-occ*.083;
+   c+=texture2D(bloom,uv).rgb*.133;
+   // Ease the deepest shadows into a cool black point. A slight contrast
+   // curve separates the sunlit trim from the diffuse street fill.
+   float y=dot(c,vec3(.2126,.7152,.0722));
+   c*=.97+.17*smoothstep(.025,.38,y);
    // Roll off specular peaks while keeping the street's midtones.
    vec3 bright=max(c-.68,0.);
    c=min(c,vec3(.68))+bright/(1.+bright*3.125);
    // Warm highlights, cooler shadows, and a restrained lens falloff.
    c=mix(c,vec3(.88,.68,.52),.12*smoothstep(65.,520.,d)*(1.-step(1500.,d)));
    c=pow(max(c,vec3(.0001)),vec3(.976,1.,1.025));
-   c=c*1.04+vec3(.001,.002,.004);
+   c=c*1.04+vec3(.002,.003,.004);
    vec2 off=uv-.5;
    c*=1.-.46*dot(off,off);
    gl_FragColor=vec4(c,1.);
@@ -67,6 +75,7 @@ export function lens(renderer){
   if(target.width!==size.x||target.height!==size.y)target.setSize(size.x,size.y)
   renderer.setRenderTarget(target)
   renderer.render(scene,camera)
+  glow.draw(renderer,camera,scene.userData.sunDirection)
   renderer.setRenderTarget(null)
   uniforms.shutter.value=shutter
   uniforms.history.value.copy(previous).multiply(camera.matrixWorld).multiply(camera.projectionMatrixInverse)
@@ -74,6 +83,7 @@ export function lens(renderer){
   renderer.render(pass,ortho)
  }
  finish.release=()=>{
+  glow.dispose()
   target.dispose()
   mat.dispose()
   pass.children[0].geometry.dispose()

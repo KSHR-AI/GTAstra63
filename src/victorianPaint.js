@@ -11,7 +11,7 @@ export const boards = [1544, 1920, 496, 120]
 export const room = i => [i * 256 + 6, 1030, 244, 500]
 export const entry = i => [i * 256 + 6, 1542, 244, 500]
 
-export function houseMaterial(styles, streetEnv) {
+export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null)) {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 2048
   const c = canvas.getContext('2d')
@@ -55,12 +55,20 @@ export function houseMaterial(styles, streetEnv) {
       x+=w
     }
   }
-  for (let i=0;i<500;i++) {
+  for (let i=0;i<760;i++) {
     const x=rand()*2048, y=Math.floor(rand()*20)*25
-    wash(x,y,rand()*22,18+rand()*115,'#4e3a2616','#4e3a2600')
-    rect(x,y+23,rand()*40,rand()*1.7,'#5648424a')
+    wash(x,y,rand()*24,18+rand()*115,'#4e3a2623','#4e3a2600')
+    rect(x,y+23,rand()*40,rand()*1.7,'#56484268')
+    if(i%5===0) {
+      for(let n=0;n<5;n++) {
+        const px=x+rand()*64,py=y+rand()*4
+        oval(px,py,rand()*9,rand()*2,'#73553c77')
+        rect(px,py+1.7,4,.8,'#fff9d9a6')
+      }
+    }
   }
-  wash(0,0,2048,66,'#30242a65','#33253100')
+  wash(0,0,2048,84,'#30242a8d','#33253100')
+  wash(0,463,2048,49,'#33253100','#42312a44')
   // Chipped sandstone, slate courses and ornamental shingle siding.
   rect(0,512,2048,512,'#68635f')
   for (let y=512;y<1024;y+=40) {
@@ -86,8 +94,7 @@ export function houseMaterial(styles, streetEnv) {
     oval(x,y,26,26,'#847e77')
     oval(x,y-3,25,25,rand()<.5?'#e9e4df':'#f7f5f1')
   }
-  // Glass is recessed behind the casing. The interior stays fixed while a
-  // much fainter reflection of the street moves with the camera.
+  // Interiors only. Rails stay in front of the moving parallax layer.
   for (let i=0;i<8;i++) {
     c.save()
     c.translate(i*256,1024)
@@ -96,19 +103,39 @@ export function houseMaterial(styles, streetEnv) {
     c.clip()
     const warm = i===6 || i===7
     wash(0,0,256,512,warm?'#3a2b26':'#1b2127',warm?'#e0a466':'#43545f')
-    rect(16,98,137,162,'#1d16194d')
-    rect(24,106,121,146,warm?'#a48154':'#516474')
-    rect(27,110,115,138,warm?'#5c4236':'#2b353e')
-    rect(87,392,164,117,'#221712a8')
-    if (warm || i===1) {
+    if (i===1 || i===4) {
+      for(let y=209;y<462;y+=74) {
+        rect(9,y,196,7,'#302423')
+        for(let x=16;x<195;x+=12) {
+          const h=29+rand()*34
+          rect(x,y-h,11,h,['#465d63','#834936','#5f493d','#978166'][Math.floor(rand()*4)])
+          rect(x+1,y-h+5,9,2,'#efd1a999')
+        }
+      }
+    } else {
+      rect(16,98,137,162,'#1d16194d')
+      rect(24,106,121,146,warm?'#a48154':'#516474')
+      rect(27,110,115,138,warm?'#5c4236':'#2b353e')
+      rect(87,392,164,117,'#221712a8')
+    }
+    if (i===7) {
+      const bulb=c.createRadialGradient(119,154,4,119,154,173)
+      bulb.addColorStop(0,'#ffebbc')
+      bulb.addColorStop(1,'#ef963500')
+      rect(0,0,256,339,bulb)
+      rect(117,0,4,142,'#453126')
+      oval(119,154,45,18,'#d69055')
+      oval(119,163,41,10,'#fff3d9')
+      rect(0,410,162,92,'#412f27')
+    } else if (i===6) {
       const lamp=c.createRadialGradient(172,304,20,172,304,194)
-      lamp.addColorStop(0,warm?'#ffd492dc':'#fedc874a')
+      lamp.addColorStop(0,'#ffd492dc')
       lamp.addColorStop(1,'#e9914200')
       rect(0,110,256,390,lamp)
       rect(167,311,9,82,'#423228')
       oval(172,388,32,6,'#312b28')
-      wash(134,264,76,57,warm?'#ffecd1':'#978572',warm?'#ffb954':'#bb9871')
-    } else {
+      wash(134,264,76,57,'#ffecd1','#ffb954')
+    } else if (i===0 || i===3) {
       // Silhouette of a potted plant.
       rect(78,444,58,57,'#322926')
       for (let j=0;j<16;j++) {
@@ -133,10 +160,6 @@ export function houseMaterial(styles, streetEnv) {
     }
     for (const [x,w] of [[0,28],[256,-27]]) wash(x,0,w,512,'#0e111cab','#16142000',true)
     wash(0,0,256,106,'#14151ede','#13141d00')
-    // Painted meeting rails and sash shadow survive the distant LOD.
-    rect(0,219,256,22,'#0c0d169e')
-    rect(0,216,256,12,'#c7bdab')
-    rect(0,216,256,2,'#f9f4e8')
     c.restore()
   }
   styles.forEach(({doorColor,number},i)=>{
@@ -179,7 +202,21 @@ export function houseMaterial(styles, streetEnv) {
       oval(1792+s*(54+21*i),y+9,27,9,ink,s*.58)
     }
   }
-  for(let i=0;i<96;i++) rect(1536,1910+rand()*136,512,rand()*2,'#ffffff2f')
+  // The moulding tile runs along the long axis of each board. Darker edge
+  // channels and a highlighted bead make the narrowest trim read from a car.
+  wash(1536,1910,512,138,'#fcfaf3','#e1dcca')
+  for(let i=0;i<165;i++) {
+    const y=1910+rand()*136
+    rect(1536+rand()*512,y,rand()*182,rand()*2,rand()<.5?'#ffffff5b':'#6345382d')
+  }
+  for(const y of [1921,1935,2028]) {
+    wash(1536,y,512,7,'#49332984','#503d2e00')
+    rect(1536,y+7,512,3,'#fffff8')
+  }
+  for(let i=0;i<142;i++) {
+    const y=(rand()<.5?1922:2036)+rand()*6
+    oval(1536+rand()*512,y,rand()*12,rand()*2,'#62483160')
+  }
   const data=c.getImageData(0,0,2048,2048)
   for(let i=0;i<data.data.length;i+=4) {
     const v=(rand()-.5)*(i>=512*8192&&i<1024*8192?44:21)
@@ -190,21 +227,102 @@ export function houseMaterial(styles, streetEnv) {
   map.colorSpace=T.SRGBColorSpace
   map.anisotropy=4
   const material=new T.MeshLambertMaterial({map,vertexColors:true})
-  // Atlas row 3 is reserved for glass. Keep the interior light independent
-  // of cast shadows. One additional sample only for the glazed fragments.
+
   if(streetEnv) material.onBeforeCompile = shader => {
     shader.uniforms.streetReflection={value:streetEnv}
-    shader.fragmentShader='uniform sampler2D streetReflection;\n'+shader.fragmentShader.replace(
-      '#include <opaque_fragment>',`
-      if(vMapUv.y > 0.25 && vMapUv.y < 0.5){
-        vec3 eye = normalize(vViewPosition);
-        vec3 ray = transformDirectionByInverseViewMatrix(reflect(-eye,normal),viewMatrix);
-        vec3 sky = textureLod(streetReflection,equirectUv(ray),1.0).rgb;
-        float fresnel = pow(1.0 - saturate(dot(eye,normal)), 4.0);
-        float interior = vMapUv.x > .75 ? .86 : .41;
-        outgoingLight = diffuseColor.rgb * interior + sky * (.12 + .45 * fresnel);
-      }
-      #include <opaque_fragment>`)
+    shader.uniforms.streetFaces=elevations
+    shader.vertexShader='varying vec4 vHouse;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>',`
+      #include <begin_vertex>
+      #ifdef USE_INSTANCING
+        vec3 lot = instanceMatrix[3].xyz;
+        vHouse = vec4((instanceMatrix * vec4(position,1.)).xyz,
+                      fract(dot(lot.xz,vec2(.1527,.3281))));
+      #else
+        vHouse = vec4(position,0.);
+      #endif`)
+    shader.fragmentShader=shader.fragmentShader
+      .replace('#include <common>','#include <common>\n'+glassHeader)
+      .replace('#include <normal_fragment_maps>',paintRelief)
+      .replace('#include <opaque_fragment>',windowFinish)
   }
   return material
 }
+
+// Local reflections use a ray from the actual pane into the street. Stepping
+// past both street edges finds the first block in the reflected direction.
+// Elsewhere use the same sky and tree panorama as the other reflective surfaces.
+const glassHeader=`
+  uniform sampler2D streetReflection;
+  uniform sampler2D streetFaces;
+  varying vec4 vHouse;
+  vec3 streetLightInGlass(vec3 ray) {
+    vec3 sky = textureLod(streetReflection,equirectUv(ray),.75).rgb;
+    vec3 p = vHouse.xyz - vec3(0.,36.,60.);
+    float blend = 1. - smoothstep(38.,58.,max(abs(p.x),abs(p.z)));
+    if(blend>0.) {
+      vec2 t = (vec2(15.) - p.xz*sign(ray.xz)) / max(abs(ray.xz),vec2(.001));
+      float travel = max(t.x,t.y);
+      vec3 hit = p + travel*ray;
+      float along = t.x>t.y ? hit.z : hit.x;
+      float row = t.x>t.y ? (ray.x>0. ? 0. : 1.) : (ray.z>0. ? 2. : 3.);
+      if(travel>2. && abs(along)<60. && hit.y>0. && hit.y<32.) {
+        vec2 at = vec2(.5+along/120.,.25*(row+hit.y/32.));
+        vec4 front = textureLod(streetFaces,at,.55);
+        blend *= 1.-smoothstep(49.,60.,abs(along));
+        sky = sky * (1. - blend*front.a) + front.rgb*blend;
+      }
+    }
+    return sky;
+  }
+`
+
+// Shade the lap and bevel in the lighting pass. Fade subpixel relief before it
+// can shimmer, retaining the coarse painted lines from the mipmapped atlas.
+const paintRelief=`
+  #include <normal_fragment_maps>
+  float course = (1.-vMapUv.y)*(2048./25.);
+  float resolved = 1.-smoothstep(.15,.62,fwidth(course));
+  if(vMapUv.y>.75) {
+    float lip = 1.-smoothstep(.04,.24,fract(course));
+    vec3 up = mat3(viewMatrix)*vec3(0.,1.,0.);
+    normal = normalize(normal+up*(.066-.63*lip)*resolved);
+    diffuseColor.rgb *= mix(vec3(.89,.90,.92),vec3(1.13,1.04,.98),vHouse.w);
+  }
+`
+
+const windowFinish=`
+  vec2 texelDx = dFdx(vMapUv);
+  vec2 texelDy = dFdy(vMapUv);
+  if(vMapUv.y>.25 && vMapUv.y<.5) {
+    vec3 eye = normalize(vViewPosition);
+    vec3 worldEye = transformDirectionByInverseViewMatrix(eye,viewMatrix);
+    vec3 worldNormal = transformNormalByInverseViewMatrix(normal,viewMatrix);
+    float facing = saturate(dot(eye,normal));
+    vec2 pane = vec2(fract(vMapUv.x*8.),vMapUv.y*4.-1.);
+    float room = floor(vMapUv.x*8.);
+    // Offset the room independently of the pane and its stationary rails.
+    // Side walls become visible as the eye moves past a window.
+    vec3 tangent = vec3(worldNormal.z,0.,-worldNormal.x);
+    vec2 sight = vec2(dot(worldEye,tangent),worldEye.y)/max(.42,facing);
+    vec2 behind = pane - sight * (room<2. ? vec2(.22,.135) : vec2(.072,.044));
+    vec2 inside = min(behind,1.-behind);
+    float reveal = smoothstep(-.07,.05,min(inside.x,inside.y));
+    if(room<6.) room = mod(room+floor(vHouse.w*6.),6.);
+    if(vHouse.w>.54) behind.x = 1.-behind.x;
+    vec2 uvRoom = (vec2(room,1.)+clamp(behind,vec2(.025),vec2(.975))) * vec2(.125,.25);
+    vec3 interior = textureGrad(map,uvRoom,texelDx,texelDy).rgb;
+    interior *= mix(.22,1.,reveal) * (room>5. ? .51 : .36);
+    // Each half of a double-hung sash sits at a subtly different angle.
+    vec3 paneNormal = normalize(worldNormal+vec3(0.,pane.y>.55 ? .006 : -.005,0.));
+    vec3 reflected = streetLightInGlass(reflect(-worldEye,paneNormal));
+    float fresnel = pow(1.-facing,4.);
+    vec2 edge = min(pane,1.-pane);
+    float contact = (.45+.55*smoothstep(.02,.14,edge.x)) *
+                    (.48+.52*smoothstep(.008,.126,edge.y));
+    vec3 glazing = interior*(1.-.75*fresnel)+reflected*vec3(.115,.152,.18)* (1.+3.9*fresnel);
+    float rail = 1.-smoothstep(.008,.019,abs(pane.y-.55));
+    outgoingLight = mix(glazing*contact,vec3(.18,.155,.119),rail);
+  }
+  #include <opaque_fragment>
+`

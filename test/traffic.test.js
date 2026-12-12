@@ -7,6 +7,15 @@ const dt = 1/60
 const car = (x,z,a=0,auto=0) => ({p:{x,z},a,auto,obj:{userData:{drive(){}}}})
 const walker = (x,z,dir) => ({p:{x,z},dir,obj:{rotation:{},userData:{animate(){}}}})
 
+function assertSeparated(a,b) {
+  for (const [c,other] of [[a,b],[b,a]]) {
+    for (const d of [-1.25,0,1.25]) {
+      const point = {x:c.p.x+d*Math.sin(c.a),z:c.p.z-d*Math.cos(c.a)}
+      assert.ok(clearance(point,other)>1.96)
+    }
+  }
+}
+
 function city(cars,crowd=[],start=0) {
   const traffic = createTraffic({cars,crowd,pose(){},seed:630})
   let tick = 0
@@ -166,4 +175,90 @@ test('restoring traffic keeps a saved car in place and resets an overlapping wal
   assert.deepEqual(saved.p,{x:10.7,z:3.2})
   assert.ok(n.p.z< -8.5)
   assert.ok(clearance(n.p,saved)>1.32)
+})
+
+test('a stopped queue passes an abandoned vehicle, then smoothly returns to its lane',()=>{
+  const parked = car(3.4,25)
+  const driver = car(3.4,48,0,8)
+  const sim = city([driver,parked])
+  for (let i=0; i<240; i++) sim.step({ride:parked,p:parked.p})
+  assert.equal(driver.velocity,0)
+  let offset = 0
+  for (let i=0; i<480; i++) {
+    const prev = {...driver.p}, yaw = driver.a
+    sim.step()
+    offset = Math.max(offset,Math.abs(driver.p.x-3.4))
+    assert.ok(Math.abs(yaw-driver.a)<.04)
+    assert.ok(Math.hypot(driver.p.x-prev.x,driver.p.z-prev.z)<=8*dt+.001)
+    assertSeparated(driver,parked)
+    assert.ok(driver.p.x>1 && driver.p.x<7)
+  }
+  assert.ok(offset>2)
+  assert.ok(driver.p.z<7)
+  assert.ok(Math.abs(driver.p.x-3.4)<.1)
+  assert.deepEqual(parked.p,{x:3.4,z:25})
+})
+
+test('a car respects a blocked bypass and resumes after space opens on its left',()=>{
+  const parked = car(-24,3.2,Math.PI/2)
+  const curb = car(-24,6.5,Math.PI/2)
+  let driver = car(-46,3.2,Math.PI/2,7)
+  const cars = [driver,parked,curb]
+  let sim = city(cars,[],17)
+  for (let i=0; i<240; i++) sim.step({p:{x:-24,z:1}})
+  assert.equal(driver.velocity,0)
+  assert.ok(driver.p.x< -29)
+  for (let i=0; i<480; i++) {
+    sim.step()
+    if (i===90) {
+      assert.ok(driver.p.z<3 && driver.a!==Math.PI/2)
+      // Only position, heading and velocity are persisted.
+      driver = {...car(driver.p.x,driver.p.z,driver.a,driver.auto), velocity:driver.velocity}
+      cars[0] = driver
+      sim = city(cars,[],22.5)
+    }
+    assertSeparated(driver,parked)
+    assertSeparated(driver,curb)
+    assert.ok(driver.p.z>=1)
+  }
+  assert.ok(driver.p.x> -5)
+  assert.ok(Math.abs(driver.p.z-3.2)<.1)
+})
+
+test('an eastbound walker can get past a stationary player car without clipping its bumper',()=>{
+  const ride = car(28,70.7,Math.PI/2)
+  const n = {...walker(18,70.7,1),alongX:true}
+  const sim = city([ride],[n])
+  for (let i=0; i<960; i++) {
+    sim.step({ride,p:ride.p})
+    assert.ok(clearance(n.p,ride)>1.3)
+  }
+  assert.ok(n.p.x>35)
+  assert.ok(Math.abs(n.p.z-71.3)<.1)
+})
+
+test('opposing walkers pass on a narrowed sidewalk and return to their paths',()=>{
+  const parked = car(29,11.7,Math.PI/2)
+  const east = {...walker(22,10.7,1),alongX:true}
+  const west = {...walker(36,10.7,-1),alongX:true}
+  const sim = city([parked],[east,west])
+  for (let i=0; i<720; i++) {
+    sim.step()
+    assert.ok(Math.hypot(east.p.x-west.p.x,east.p.z-west.p.z)>.68)
+    assert.ok(clearance(east.p,parked)>1.3)
+    assert.ok(clearance(west.p,parked)>1.3)
+  }
+  assert.ok(east.p.x>35 && west.p.x<23)
+  assert.ok(Math.abs(east.p.z-11.3)<.1 && Math.abs(west.p.z-10.4)<.1)
+})
+
+test('walkers crossing paths at a corner take turns and both resume',()=>{
+  const south = walker(10.7,18,-1)
+  const west = {...walker(18,10.7,-1),alongX:true}
+  const sim = city([],[south,west])
+  for (let i=0; i<33*60; i++) {
+    sim.step()
+    assert.ok(Math.hypot(south.p.x-west.p.x,south.p.z-west.p.z)>.68)
+  }
+  assert.ok(south.p.z< -8 && west.p.x< -8)
 })

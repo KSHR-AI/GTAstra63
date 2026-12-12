@@ -21,7 +21,7 @@ export function streetLight(sun, noon) {
   for(let row=0; row<h; row++){
     const pitch = Math.PI*((row+.5)/h-.5)
     const slope = Math.tan(pitch), y = Math.sin(pitch), radial = Math.cos(pitch)
-    const air = Math.exp(-2.5*Math.max(0,y))
+    const air = Math.exp(-(noon ? 3.45 : 2.45)*Math.max(0,y))
     for(let col=0; col<w; col++){
       const i = 4*(row*w+col)
       const angle = 2*Math.PI*((col+.5)/w-.5)
@@ -44,7 +44,9 @@ export function streetLight(sun, noon) {
         let paint = v>top+.24 ? roof : colors[house]
         if(tier<.07 || Math.abs(v-top)<.25 || frame>.47) paint=trim
         if(pane) paint = frame<.022 || frame>.28 || Math.abs(tier-.47)<.036 ? trim : glass
-        const light = (x>0 ? 1 : .49) * (tier>.87?.64:1)
+        // The street-facing wall normal reverses on the opposite sidewalk.
+        const direct = Math.max(0,-Math.sign(x)*sun.x)
+        const light = ((noon ? .63 : .49)+.97*direct) * (tier>.87 ? .64 : 1)
         put(i,paint[0]*light,paint[1]*light,paint[2]*light)
       } else {
         const delta = 1-(sun.x*x+sun.z*z)*radial-sun.y*y

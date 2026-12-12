@@ -21,6 +21,8 @@ export const houses = [
 const white='#ffffff', iron='#383437', slate='#676773', oak='#e3c88d'
 const w=4.99, back=-5.03, front=3.46, bay=4.86, base=1.12
 const siding=(span,offset=0)=>[16+offset,8,Math.min(1880,span*176),490]
+const leftReturn=[.34,.86,.86,.34],rightReturn=[.86,.34,.34,.86]
+const soffit=[.24,.24,.62,.62],cap=[1,1,.61,.61]
 
 function geometry() {
   const pos=[],rgb=[],uv=[],idx=[],color=new T.Color()
@@ -28,11 +30,16 @@ function geometry() {
     const start=pos.length/3
     pos.push(...a,...b,...c,...d)
     idx.push(start,start+1,start+2,start,start+2,start+3)
-    color.set(tint).multiplyScalar(value)
-    for(let i=0;i<4;i++) rgb.push(color.r,color.g,color.b)
+    color.set(tint)
+    for(let i=0;i<4;i++) {
+      const ao=Array.isArray(value)?value[i]:value
+      rgb.push(color.r*ao,color.g*ao,color.b*ao)
+    }
     const [x,y,width,height]=tile
     const l=x/2048,r=(x+width)/2048,t=1-y/2048,bottom=1-(y+height)/2048
-    uv.push(l,bottom,r,bottom,r,t,l,t)
+    if(tile===boards && Math.abs(a[1]-d[1])>Math.hypot(b[0]-a[0],b[2]-a[2])) {
+      uv.push(l,t,l,bottom,r,bottom,r,t)
+    } else uv.push(l,bottom,r,bottom,r,t,l,t)
   }
   function triangle(a,b,c,tint,tile) {
     const start=pos.length/3
@@ -61,7 +68,14 @@ export function victorian(index,material) {
   const {wall,trim,accent,rise,door,bays,gables}=houses[index]
   const shell=geometry(), close=geometry()
   const roof=base+3*rise
-  let serial=index*13
+  let serial=index*103+419
+  // Vary rooms independently of the plot sequence. Keep lit rooms sparse
+  // at golden hour, with complementary curtain types on facing windows.
+  function nextRoom() {
+    serial=(Math.imul(serial,1664525)+1013904223)>>>0
+    const variant=serial>>>27
+    return variant>=30?variant-24:variant%6
+  }
 
   // Every bay facet and return has its own local wall coordinates. Positive
   // depth extends towards the viewer. This keeps reveals square at corners.
@@ -71,38 +85,43 @@ export function victorian(index,material) {
     function sheet(g,l,b,r,t,d,tint,tile,shade) {
       g.quad(p(l,b,d),p(r,b,d),p(r,t,d),p(l,t,d),tint,tile,shade)
     }
-    function beam(g,l,b,r,t,d,tint,depth=0,tile=boards,closed=false) {
+    function beam(g,l,b,r,t,d,tint,depth=0,tile=boards,closed=false,openEnds=false) {
       sheet(g,l,b,r,t,d,tint,tile)
-      g.quad(p(l,b,depth),p(l,b,d),p(l,t,d),p(l,t,depth),tint,boards,.76)
-      g.quad(p(r,b,d),p(r,b,depth),p(r,t,depth),p(r,t,d),tint,boards,.76)
-      g.quad(p(l,t,d),p(r,t,d),p(r,t,depth),p(l,t,depth),tint)
-      g.quad(p(l,b,depth),p(r,b,depth),p(r,b,d),p(l,b,d),tint,boards,.48)
+      g.quad(p(l,b,depth),p(l,b,d),p(l,t,d),p(l,t,depth),tint,boards,leftReturn)
+      g.quad(p(r,b,d),p(r,b,depth),p(r,t,depth),p(r,t,d),tint,boards,rightReturn)
+      if(openEnds) return
+      g.quad(p(l,t,d),p(r,t,d),p(r,t,depth),p(l,t,depth),tint,boards,cap)
+      g.quad(p(l,b,depth),p(r,b,depth),p(r,b,d),p(l,b,d),tint,boards,soffit)
       if(closed) sheet(g,r,b,l,t,depth,tint)
     }
     function sash(u,y,width,h,ornate=false) {
       const l=u-width/2,r=u+width/2,top=y+h
-      const n=(serial++*5+Math.floor(serial/4))%13
-      const variant=n<8?n:n-8
+      const variant=nextRoom()
       // Coarse casing, pane and sill remain visible across the intersection.
-      sheet(shell,l-.12,y-.1,r+.12,top+.13,.021,trim)
+      sheet(shell,l-.12,y-.1,r+.12,top+.13,.021,trim,boards,[.82,.82,.64,.64])
       sheet(shell,l,y,r,top,.042,white,room(variant))
       sheet(shell,l-.16,y-.12,r+.16,y-.04,.075,trim)
       for(const s of [-1,1]) {
         const k=u+s*(width/2+.058)
-        beam(close,k-.057,y-.04,k+.057,top+.07,.18,trim,.016)
-        sheet(close,k-.019,y,k+.019,top,.188,ornate?accent:trim,boards,.88)
+        // Jamb ends disappear inside the lintel and sill. Spend those
+        // triangles on a recessed glazing bead and the narrow lift rail.
+        beam(close,k-.057,y-.04,k+.057,top+.07,.18,trim,.016,boards,false,true)
+        sheet(close,k-.018,y,k+.018,top,.188,ornate?accent:trim,boards,.88)
+        const seal=k-s*.078
+        sheet(close,seal-.023,y,seal+.023,top,.081,accent,boards,.68)
       }
       beam(close,l-.155,y-.104,r+.155,y+.017,.239,trim,.016)
       beam(close,l-.148,top,r+.148,top+.111,.194,trim,.016)
       const rail=y+h*.55
       beam(close,l,rail-.024,r,rail+.029,.105,trim,.042)
       if(ornate) {
+        sheet(close,l,rail-.05,r,rail-.024,.091,accent,boards,.6)
         beam(close,l-.166,top+.111,r+.166,top+.165,.247,trim,.017)
         sheet(close,l-.086,top+.019,r+.086,top+.053,.201,accent)
       }
       if(width>1.35 || index===2) {
         sheet(shell,u-.024,y,u+.024,top,.057,trim)
-        beam(close,u-.024,y,u+.024,top,.119,trim,.049)
+        beam(close,u-.024,y,u+.024,top,.119,trim,.049,boards,false,true)
       }
     }
     return {sheet,beam,sash,length,point:p}
@@ -154,7 +173,7 @@ export function victorian(index,material) {
     }
     for(let level=0;level<3;level++) {
       const y=base+level*rise
-      side.sheet(shell,0,y,span,y+rise,0,wall,siding(span,117*level),.93)
+      side.sheet(shell,0,y,span,y+rise,0,wall,siding(span,117*level),[.94,.94,.83,.83])
       const places=index%2===0?[.17,.48,.79]:[.23,.57,.755]
       for(const fraction of places) side.sash(fraction*span,y+.89,1.03,rise*.54)
       if(side===right && index===0 && level===0) windowBox(side,span*places[0],y+.8)
@@ -171,7 +190,7 @@ export function victorian(index,material) {
   foundation(face,-w,w)
   for(let level=0;level<3;level++) {
     const y=base+level*rise
-    sheet(shell,-w,y,w,y+rise,0,wall,siding(2*w,level*96))
+    sheet(shell,-w,y,w,y+rise,0,wall,siding(2*w,level*96),[1,1,.86,.86])
     // Floor bands at the wall continue onto the facets of each projection.
     if(level>0) beam(shell,-w,y-.12,w,y+.05,.17,trim)
     for(const [cx,width,outer,first] of bays) {
@@ -191,7 +210,7 @@ export function victorian(index,material) {
       }
       for(const f of facets) {
         const span=f.length
-        f.sheet(shell,0,y,span,y+rise,0,wall,siding(span,level*94))
+        f.sheet(shell,0,y,span,y+rise,0,wall,siding(span,level*94),[1,1,.81,.81])
         f.sheet(shell,0,y+.105,span,y+.683,.021,index===5?trim:wall,panel)
         f.sheet(shell,0,y+rise-.515,span,y+rise-.13,.023,trim,carving)
         // At a mitred corner the mouldings overlap slightly at their tips.

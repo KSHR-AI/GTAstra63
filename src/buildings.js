@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import {houseMaterial} from './victorianPaint.js'
 import {houses,victorian,contactShadows} from './victorians.js'
+import {streetElevations} from './victorianReflections.js'
 import {wharfShop,wharfMaterial,marketShed} from './wharf-shops.js'
 
 const colors = [
@@ -433,6 +434,7 @@ export function buildings(scene, plots, height) {
     20: {[-40]:2,[-30]:0,[-20]:1,20:5,30:4,40:0}
   }
   let paint,wharfPaint
+  const reflections = new THREE.Uniform(null)
   for (const plot of plots) {
     const downtown = !!plot.downtown, shop = !!plot.shop
     const {x,z,angle} = plot
@@ -489,8 +491,9 @@ export function buildings(scene, plots, height) {
       ? marketShed(index,wharfPaint ??= wharfMaterial())
       : shop || downtown
       ? model(index, shop, downtown, random)
-      : victorian(index, paint ??= houseMaterial(houses,scene.userData.streetEnv))
+      : victorian(index, paint ??= houseMaterial(houses,scene.userData.streetEnv,reflections))
     const group = add(mesh,material,items.length)
+    group.userData.streetReflection = true
     const near = add(detail,material,items.length)
     mesh.computeBoundingSphere()
     detail.computeBoundingSphere()
@@ -500,6 +503,9 @@ export function buildings(scene, plots, height) {
     group.onBeforeShadow=()=>{group.count=batch.casters}
     group.onAfterShadow=()=>{group.count=batch.count}
     batches.push(batch)
+  }
+  if (paint && scene.userData.streetEnv && scene.userData.sunDirection) {
+    reflections.value = streetElevations(batches,scene.userData.sunDirection)
   }
 
   // The full city shares a small number of geometry batches, so Three's

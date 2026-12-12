@@ -1,5 +1,7 @@
 import * as T from 'three'
-import { jacketMaterial, portrait, satchel, roundedPanel } from './character-detail.js'
+import { strideTracker } from './player-stride.js'
+import { garment } from './character-cloth.js'
+import { jacketMaterial, portrait, satchel, roundedPanel, sneaker, bareHand } from './character-detail.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 // Each joint gets one mesh. Copies of a pedestrian share geometry and material.
@@ -7,7 +9,7 @@ const femur=.438, tibia=.426, sole=.086
 const models = new Map()
 const fabric = new T.MeshStandardMaterial({vertexColors:true, roughness:.84})
 const wardrobe = [
-  [0xb43f22, 0x283141, 0xad6648, 0x23191b],
+  [0xb14a2d, 0x343c4b, 0xbe7955, 0x271d1b],
   [0xe6ae3a, 0x33425c, 0x794435, 0x251819],
   [0x486c87, 0x262b38, 0xe3ac89, 0xad7544],
   [0x328476, 0x56453e, 0xbb8262, 0x261919],
@@ -79,6 +81,10 @@ function model(id) {
     g.computeVertexNormals()
     add(node,color,g)
   }
+  function cloth(node,color,rows){
+    if(hero) add(node,color,garment(node,rows))
+    else loft(node,color,rows)
+  }
   function box(node,color,x,y,z,w,h,d,rz=0,rx=0) {
     add(node,color,new T.BoxGeometry(w,h,d).rotateZ(rz).rotateX(rx).translate(x,y,z))
   }
@@ -87,7 +93,7 @@ function model(id) {
     add(node,color,new T.TubeGeometry(path,points.length*3,r,5,false))
   }
   function oval(node,color,x,y,z,w,h,d,rz=0) {
-    add(node,color,new T.SphereGeometry(.5,hero?12:8,hero?8:5).scale(w,h,d).rotateZ(rz).translate(x,y,z))
+    add(node,color,new T.SphereGeometry(.5,hero&&w>.05?12:8,hero&&w>.05?8:5).scale(w,h,d).rotateZ(rz).translate(x,y,z))
   }
   const tailor={loft,oval,piping,shade,add,box}
   const hips=bone(root,'hips',0,femur+tibia+sole)
@@ -95,22 +101,30 @@ function model(id) {
   const head=bone(chest,'head',0,.625,-.022)
   head.scale.set(.82,.825,.87)
   chest.scale.set(.94,1,.95)
-  oval(hips,pants,0,.012,.012,.36,.232,.26)
-  loft(chest,coat,hero?[
-    [.03,.393,.287,0,0,.003,.73],[.063,.416,.324,0,0,.012,.79],
+  if(hero) loft(hips,shade(pants,.79),[
+    [-.082,.208,.17,.006],[-.06,.322,.226,.014],[-.009,.37,.262,.006],
+    [.043,.376,.248,.007],[.103,.346,.236]
+  ],20)
+  else oval(hips,pants,0,.012,.012,.36,.232,.26)
+  cloth(chest,coat,hero?[
+    [.018,.424,.324,0,0,.003,.73],[.063,.416,.324,0,0,.012,.79],
     [.079,.437,.324,0,0,.012],[.102,.418,.316,0,0,.015,.85],
     [.14,.432,.329,0,0,.018,1.12],[.159,.419,.304,0,0,.019,.78],
     [.225,.409,.296,0,0,.014,.95],[.26,.439,.308,0,0,.017,.86],
     [.279,.436,.321,0,0,.016],[.31,.454,.312,0,0,.014,.88],
     [.389,.51,.341,0,0,.007],[.414,.514,.322,0,0,.004,.82],
-    [.421,.518,.338],[.469,.54,.313],[.51,.497,.272],[.547,.354,.23],
+    [.421,.518,.338],[.469,.541,.33],[.507,.514,.309],[.533,.437,.27],[.55,.347,.219],
     [.57,.217,.193]
   ]:[
     [.015,.38,.28],[.056,.422,.314],[.088,.442,.333],[.11,.436,.31],
     [.22,.413,.294],[.39,.505,.337],[.483,.515,.301],
     [.51,.475,.254],[.565,.243,.208]
   ])
-  loft(chest,shade(coat,.52),[[.014,.387,.29],[.055,.429,.315]])
+  loft(chest,shade(coat,.71),hero?[
+    [-.023,.429,.345,0,0,.004,.64],[-.017,.445,.349,0,0,.004,1.26],
+    [.002,.446,.34,0,0,.004,.69],[.029,.448,.342,0,0,.006],
+    [.035,.448,.339,0,0,.006,1.32],[.046,.423,.322,0,0,.006,.72]
+  ]:[[.014,.387,.29],[.055,.429,.315]])
   loft(chest,skin,hero?[
     [.526,.161,.16],[.607,.158,.161,-.011,0,0,.79],[.68,.146,.167,-.016,0,0,.63]
   ]:[[.526,.161,.16],[.66,.155,.16,-.021]])
@@ -121,27 +135,33 @@ function model(id) {
     }
     piping(chest,dark,.007,[[0,.042,-.154],[0,.135,-.162],[0,.241,-.155],[0,.392,-.171],[0,.509,-.14]])
     box(chest,white,0,.497,-.148,.015,.031,.011)
-    const thread=shade(coat,.51)
+    const thread=shade(coat,.38)
     for(const s of [-1,1]) {
       // Shoulder panel seams and hand-warmer pockets.
       piping(chest,thread,.0025,[[s*.238,.488,.043],[s*.182,.443,.113],[s*.146,.363,.14]])
       piping(chest,thread,.005,[[s*.165,.239,-.09],[s*.129,.16,-.123],[s*.099,.106,-.143]])
       oval(chest,leather,s*.065,.504,-.143,.023,.024,.013)
       box(chest,dark,s*.059,.338,-.163,.009,.026,.011)
-      piping(chest,thread,.002,[[s*.223,.408,.077],[s*.151,.403,.134],[0,.399,.168]])
-      piping(chest,thread,.003,[[s*.186,.52,.034],[s*.221,.47,.091],[s*.216,.369,.087],[s*.201,.318,.06]])
+      const yoke=[[s*.221,.403,.089],[s*.177,.399,.126],[s*.104,.395,.154],[0,.391,.171]]
+      piping(chest,thread,.004,yoke)
+      piping(chest,shade(coat,1.51),.002,yoke.map(([x,y,z])=>[x,y+.005,z]))
+      piping(chest,thread,.004,[[s*.186,.52,.074],[s*.211,.47,.105],[s*.204,.369,.097],[s*.201,.318,.085]])
     }
     // Soft hood with a rolled edge and recessed lining.
-    loft(chest,shade(coat,.88),[
-      [.424,.117,.064,.162,0,.005,.62],[.448,.212,.11,.174,0,.008,.84],
-      [.481,.319,.127,.152,0,.011],[.505,.33,.119,.141,0,.014,.62],
-      [.524,.366,.168,.13,0,.012,1.05],[.541,.351,.257,.054,0,.009,.72],
-      [.561,.379,.295,.044,0,.007],[.576,.334,.273,.043,0,.009,.72],
-      [.589,.313,.292,.04,0,.007,1.14],[.608,.285,.251,.041,0,.006],
-      [.604,.24,.216,.03,0,.003,.48]
-    ],20)
+    add(chest,shade(coat,.94),garment(chest,[
+      [.441,.104,.073,.171,0,.006,.46],[.46,.204,.109,.177,0,.008,.81],
+      [.481,.306,.136,.153,0,.011],[.505,.33,.166,.134,0,.014,.61],
+      [.524,.358,.191,.128,0,.012,1.12],[.541,.351,.257,.072,0,.009,.62],
+      [.564,.359,.312,.06,0,.011,1.22],[.581,.334,.289,.055,0,.009,.67],
+      [.599,.325,.311,.039,0,.009,1.24],[.621,.286,.274,.041,0,.008],
+      [.625,.24,.216,.03,0,.003,.48]
+    ],'hood'))
     oval(chest,shade(coat,.4),0,.596,.034,.258,.038,.228)
-    piping(chest,thread,.003,[[0,.435,.204],[0,.476,.214],[0,.505,.199],[0,.53,.209],[0,.569,.187]])
+    piping(chest,thread,.003,[[0,.448,.206],[0,.472,.213],[0,.503,.222],[0,.526,.208],[0,.574,.181]])
+    for(const s of [-1,1]){
+      piping(chest,shade(coat,.57),.004,[[s*.171,.55,.089],[s*.144,.536,.156],[s*.093,.499,.204],[0,.481,.219]])
+      piping(chest,shade(coat,1.26),.004,[[s*.139,.611,.075],[s*.088,.602,.154],[0,.593,.184]])
+    }
     satchel(chest,tailor)
   } else {
     loft(head,skin,[[.008,.105,.122,-.048],[.032,.156,.17,-.035],
@@ -166,16 +186,16 @@ function model(id) {
     const thigh=bone(hips,'thigh'+s,.093*s,0)
     const shin=bone(thigh,'shin'+s,0,-femur)
     const foot=bone(shin,'foot'+s,0,-tibia)
-    loft(thigh,pants,hero?[
+    cloth(thigh,pants,hero?[
       [-.484,.114,.108],[-.461,.139,.151,0,0,.004,.79],[-.423,.15,.17,0,0,.007],
       [-.389,.154,.173,-.006,0,.01,.82],[-.377,.156,.181,-.006,0,.009],
       [-.353,.145,.169,0,0,-.007,.7],[-.325,.16,.181,0,0,-.012],
       [-.294,.16,.189,0,0,-.011,.83],[-.271,.172,.199,0,0,-.011],
       [-.171,.179,.213,0,0,.011],[-.092,.2,.236,.006,0,.014,.83],
-      [-.061,.195,.239,.008,0,.015],[-.039,.19,.219,0,0,.016,.68],[.018,.186,.222]
+      [-.061,.195,.239,.008,0,.015],[-.039,.178,.207,0,0,.016,.68],[.018,.178,.206]
     ]:[[-.485,.124,.121],[-.449,.14,.161],[-.413,.147,.162],[-.382,.151,.179],[-.366,.146,.168],
       [-.128,.189,.232],[.005,.185,.235]])
-    loft(shin,pants,hero?[
+    cloth(shin,pants,hero?[
       [-.393,.111,.118],[-.362,.132,.139,0,0,.008],
       [-.343,.114,.122,0,0,.011,.67],[-.324,.131,.138,0,0,.011],
       [-.302,.119,.123,0,0,.009,.78],[-.243,.124,.137,.011,0,-.011],
@@ -184,38 +204,30 @@ function model(id) {
       [-.052,.146,.153,0,0,.01],[-.018,.139,.145],[.037,.131,.157]
     ]:[[-.397,.105,.109],[-.364,.13,.137],[-.337,.115,.118],[-.321,.126,.132],[-.302,.117,.124],
       [-.161,.143,.176,.022],[-.097,.14,.166,.012],[-.048,.133,.156],[.038,.141,.155]])
-    loft(foot,hero?white:dark,[[-sole,.132,.289,-.054],[-.078,.142,.31,-.055],[-.052,.141,.312,-.055]])
-    loft(foot,hero?0x9a3122:dark,hero?[
-      [-.052,.142,.308,-.055],[-.029,.138,.304,-.055],[-.012,.135,.271,-.04],
-      [.001,.139,.223,-.016],[.041,.132,.174,-.004],[.075,.118,.139]
-    ]:[[-.052,.14,.309,-.055],[-.014,.137,.291,-.049],
-      [.037,.135,.175,-.007],[.075,.123,.144]])
-    if(hero) {
-      loft(foot,leather,[[-sole-.001,.124,.286,-.052],[-.084,.131,.292,-.052]])
-      loft(foot,dark,[[-sole,.128,.288,-.052],[-.079,.141,.304,-.054]])
-      loft(foot,coat,[[.041,.131,.159,-.006],[.057,.125,.142,-.003]])
-      box(foot,coat,0,-.015,.089,.085,.043,.012)
-      box(foot,white,0,-.012,.096,.044,.009,.004)
-      piping(foot,white,.007,[[s*.067,-.03,-.087],[s*.072,-.012,-.027],[s*.061,.011,.052]])
+    if(!hero){
+      loft(foot,dark,[[-sole,.132,.289,-.054],[-.078,.142,.31,-.055],[-.052,.141,.312,-.055]])
+      loft(foot,dark,[[-.052,.14,.309,-.055],[-.014,.137,.291,-.049],
+        [.037,.135,.175,-.007],[.075,.123,.144]])
+    }else{
+      sneaker(foot,s,tailor)
       piping(thigh,shade(pants,.56),.003,[[s*.09,-.062,.032],[s*.084,-.247,.014],[s*.073,-.39,.02]])
       oval(thigh,0x968370,s*.116,-.177,.029,.008,.014,.014)
       loft(shin,shade(pants,.52),[[-.399,.111,.119],[-.368,.124,.133]])
-      for(let i=0;i<4;i++) box(foot,white,0,.001+i*.01,-.129+i*.012,.081,.006,.01,(i%2-.5)*.1)
       roundedPanel(thigh,shade(pants,.78),s*.085,-.215,.021,.044,.161,.157,.017,add)
       roundedPanel(thigh,shade(pants,1.18),s*.09,-.163,.021,.047,.055,.172,.013,add)
     }
     const arm=bone(chest,'arm'+s,s*.248,.481)
     const fore=bone(arm,'fore'+s,0,-.306)
-    loft(arm,coat,hero?[
+    cloth(arm,coat,hero?[
       [-.36,.094,.107],[-.329,.138,.149,0,0,.006,.8],
       [-.304,.147,.153,0,0,.009],[-.283,.139,.143,0,0,.01,.71],
       [-.254,.155,.165,0,0,.014],[-.231,.151,.151,0,0,.012,.81],
       [-.194,.16,.169,0,0,.008],[-.099,.166,.181,0,0,.011,.86],
-      [-.05,.169,.181,0,0,.005],[0,.15,.163],[.031,.112,.124],[.049,.047,.049]
+      [-.05,.175,.188,0,0,.005],[0,.16,.178,0,-s*.008],[.03,.143,.151,0,-s*.022],[.052,.103,.108,0,-s*.037],[.062,.067,.064,0,-s*.051]
     ]:[[-.365,.109,.119],[-.309,.146,.149],[-.281,.138,.143],[-.233,.154,.159],
       [-.103,.16,.183],[-.011,.157,.173],[.039,.103,.117],[.053,.038,.05]])
-    loft(fore,coat,hero?[
-      [-.243,.094,.105],[-.216,.128,.135,0,0,.005,.86],
+    cloth(fore,coat,hero?[
+      [-.243,.098,.11],[-.226,.135,.139,0,0,.005,.86],
       [-.191,.136,.138,0,0,.012],[-.172,.119,.128,0,0,.012,.75],
       [-.133,.133,.141,0,0,.009],[-.11,.13,.139,0,0,-.006,.78],
       [-.087,.151,.156,0,0,-.009],[-.065,.14,.146,0,0,-.011,.68],
@@ -223,21 +235,19 @@ function model(id) {
     ]:[[-.247,.098,.109],[-.205,.129,.137],[-.173,.123,.128],
       [-.068,.143,.15],[.013,.14,.142]])
     loft(fore,shade(coat,.45),[[-.273,.095,.099],[-.23,.112,.117]])
-    oval(fore,skin,0,-.313,-.008,hero?.064:.099,.147,.105)
-    if(hero) {
-      oval(fore,skin,-s*.036,-.301,-.043,.043,.072,.048)
-      for(let i=0;i<4;i++) {
-        oval(fore,skin,-s*.003,-.369,.024-i*.021,.036,.066+.007*(i%3),.024,-s*.32)
-        oval(fore,skin,-s*.019,-.395,.024-i*.021,.03,.039+.006*(i%3),.022,-s*.71)
-      }
-      piping(arm,shade(coat,.6),.002,[[s*.062,-.026,.061],[s*.051,-.136,.069],[s*.044,-.239,.062],[s*.04,-.304,.061]])
+    if(!hero) oval(fore,skin,0,-.313,-.008,.099,.147,.105)
+    else {
+      bareHand(fore,s,skin,tailor)
+      piping(arm,shade(coat,.48),.003,[[s*.045,-.026,.079],[s*.047,-.136,.072],[s*.044,-.239,.066],[s*.04,-.304,.065]])
+      piping(fore,shade(coat,.47),.003,[[s*.04,-.012,.067],[s*.037,-.127,.058],[s*.025,-.214,.067]])
+      loft(fore,shade(coat,.7),[[-.264,.095,.102],[-.257,.104,.11]])
       if(s===-1) {
         box(arm,dark,-.076,-.129,0,.018,.078,.087)
         box(arm,white,-.084,-.126,0,.008,.015,.062)
         box(arm,white,-.084,-.146,-.013,.008,.009,.036)
         loft(fore,dark,[[-.289,.107,.118],[-.259,.112,.12]])
-        box(fore,dark,-.052,-.274,0,.024,.053,.05)
-        box(fore,0x427e91,-.064,-.274,0,.006,.044,.044)
+        roundedPanel(fore,dark,-.051,-.273,0,.019,.045,.048,.007,add)
+        box(fore,0x426373,-.059,-.273,0,.005,.034,.039)
       }
     }
     if(s===1){
@@ -269,6 +279,7 @@ export function person(variant=0) {
     arm:nodes['arm'+s],fore:nodes['fore'+s]
   }))
   const {lerp,clamp}=T.MathUtils
+  const tracker=id?null:strideTracker(root,limbs)
   let phase=id*.137, last, pace=0
   function animate(time,speed=0,jumping=false,aiming=false,slope=0,seated=0,doorReach=0,side=-1) {
     const dt=last===undefined?0:clamp(time-last,0,.1)
@@ -276,7 +287,10 @@ export function person(variant=0) {
     const sit=clamp(seated,0,1)
     const latch=clamp(doorReach,0,1)*(1-sit)
     const tuck=Math.sin(Math.PI*sit)
-    pace=T.MathUtils.damp(pace,Math.abs(speed),20,dt)
+    const walking=!jumping && !aiming && !(sit || latch)
+    const actual=tracker?tracker.advance(dt,Math.abs(speed),walking):Math.abs(speed)
+    pace=T.MathUtils.damp(pace,actual,actual?20:13,dt)
+    const turn=tracker?.turn??0
     const moving=Math.min(1,pace/1.2)
     const run=clamp((pace-1.6)/3.2,0,1)
     const sprint=clamp((pace-4.8)/4.2,0,1)
@@ -284,21 +298,26 @@ export function person(variant=0) {
     const grade=Math.atan(incline)
     const stride=jumping?0:moving*(1-sit-latch)
     const period=1.02-.44*run-.22*sprint
-    phase=(phase+dt*stride/period)%1
+    const distance=tracker?Math.max(.56,pace*period):pace*period
+    const advance=tracker?Math.min(3.6,actual/distance)*(jumping?0:1-sit-latch):stride/period
+    if(tracker?.departing)phase=.5+(actual<2?.18:.072)
+    phase=(phase+dt*advance)%1
     // Shorten the stance at speed instead of capping step length, which
     // would skid the planted shoe. A cubic swing matches velocity at both ends.
-    const distance=pace*period
     const contact=Math.min(.56-.26*run-.063*sprint,(.766-.13*run)/Math.max(distance,.1))
     const reach=distance*contact*.5*(1-sit-latch)
     const cycle=phase*2*Math.PI
     const wave=Math.cos(cycle)
     const breath=Math.sin(time*2.8+id)*.011
     const bounce=Math.cos((phase-contact*.5)*4*Math.PI)
-    hips.rotation.y=wave*stride*.105
-    const hipTravel=.093*Math.sin(hips.rotation.y)
-    const pivot=Math.sin(grade)*.76
+    const idle=tracker && walking?1-moving:0
+    const twist=wave*stride*.105+idle*(-.088+.027*Math.sin(time*1.5))
+    hips.rotation.y=turn+twist
+    const hipTravel=.093*Math.sin(twist)
+    const pivot=Math.sin(grade)*.65
     const clearance=sole/Math.cos(grade)
     let height=femur+tibia+sole-.003+stride*(-.058+.036*bounce+run*(-.012-.081*bounce))
+    height-=idle*(.017+.004*Math.cos(time*2.8))
     for(const leg of limbs){
       const t=(phase+(leg.s<0?.5:0))%1
       const swing=clamp((t-contact)/(1-contact),0,1)
@@ -308,27 +327,38 @@ export function person(variant=0) {
         reach*(6*swing*swing-4*swing**3-1)-back*swing*(1-swing)*(1-2*swing)
       // Resolve contact in horizontal metres, matching world movement even
       // on hills. Counter the pelvis twist and rotate the sole with the road.
-      const target=step+pivot
-      const lift=stride*arc*arc*(.112+run*.316+sprint*.099)*(1.19-.8*swing)
+      leg.step=step
+      leg.lift=stride*arc*arc*(.132+run*.295+sprint*.098)*(1.23-.8*swing)
+      leg.pitch=-arc*arc*stride*(.44+run*.78)*(1.19-swing)
+      if(tracker && walking) tracker.settle(leg)
+      const target=leg.step+pivot
       leg.forward=target-leg.s*hipTravel
-      leg.ankle=clearance+target*incline+lift
-      leg.pitch=grade-arc*arc*stride*(.47+run*.85)*(1.19-swing)
-      // A reaching foot follows a circular arc around the hip in flight.
-      // Limit overextension at the ankle, avoiding a sudden drop of the torso.
+      leg.roll=0
+      if(tracker && walking && root.userData.ground){
+        tracker.place(leg,target,root.userData.ground)
+      }else{
+        leg.ankle=clearance+target*incline+leg.lift
+        leg.solePitch=grade+leg.pitch
+      }
+      // The supporting foot controls the maximum hip height. Keep the
+      // recovering leg within reach by bringing the ankle up in flight.
       const extension=Math.sqrt(Math.max(0,(femur+tibia-.004)**2-leg.forward**2))
       const excess=height-extension-leg.ankle
-      if(excess>-.02) leg.ankle+=stride*(excess>.02?excess:(excess+.02)**2/.08)
+      if(tracker && leg.lift<.005)height=Math.min(height,extension+leg.ankle)
+      else if(excess>-.02)leg.ankle+=stride*(excess>.02?excess:(excess+.02)**2/.08)
     }
     height-=.146*latch
     hips.position.y=lerp(height,.48,sit)-.102*tuck
-    head.position.y=.625-.026*sit-.036*tuck
+    head.position.y=.625-.026*sit-.036*tuck-.012*idle
     chest.rotation.x=lerp(lerp(-.035-run*.14-sprint*.086-grade*stride*.43+breath,-.33,latch),.112,sit)-.53*tuck
-    chest.rotation.y=aiming?.16-hips.rotation.y:-hips.rotation.y*2.32
-    chest.rotation.z=-.048*stride*Math.sin(cycle)-side*.15*tuck
+    chest.rotation.y=aiming?.16-hips.rotation.y:-twist*2.32-turn*.32
+    chest.rotation.z=-.048*stride*Math.sin(cycle)-side*.15*tuck+
+      idle*(.033+.014*Math.sin(time*1.5))+.064*clamp(turn,-1,1)
     head.rotation.x=-chest.rotation.x*.88-.22*latch-.14*tuck
-    head.rotation.y=-chest.rotation.y-hips.rotation.y+Math.sin(time*1.36)*.085*(1-moving)-side*.23*tuck
+    head.rotation.y=-chest.rotation.y-twist-.59*turn+Math.sin(time*1.36)*.085*(1-moving)-side*.23*tuck
+    head.rotation.z=-chest.rotation.z*.66
     emitter.visible=aiming && sit===0
-    for(const {s,thigh,shin,foot,arm,fore,forward,ankle,pitch} of limbs){
+    for(const {s,thigh,shin,foot,arm,fore,forward,ankle,solePitch:pitch,roll} of limbs){
       // The inside heel goes over the sill first. Keep the outside shoe
       // planted a little longer, then lift it as the body turns into the cab.
       const outer=s===side
@@ -346,12 +376,13 @@ export function person(variant=0) {
       const bend=Math.acos(clamp((drop**2+step**2-femur**2-tibia**2)/(2*femur*tibia),-1,1))
       const knee=Math.atan2(tibia*Math.sin(bend),femur+tibia*Math.cos(bend))
       const angle=Math.atan2(step,drop)+knee
-      thigh.rotation.set(jumping?(s>0?1.16:.06):angle,-hips.rotation.y-s*spread,0,'YXZ')
+      thigh.rotation.set(jumping?(s>0?1.16:.06):angle,-twist-s*spread,0,'YXZ')
       shin.rotation.x=jumping?-.94:-bend
       foot.rotation.x=jumping?-.34:solePitch-angle+bend
+      foot.rotation.z=roll
       const grasp=outer?latch:0
-      const swing=jumping?s*.72:-.119-wave*s*stride*(.363+run*.43)-.24*run
-      arm.rotation.z=s*lerp(.112+.042*stride+breath,.026,grasp+sit)
+      const swing=jumping?s*.72:-.119-wave*s*stride*(.363+run*.43)-.24*run+s*idle*.12
+      arm.rotation.z=s*lerp(.112+.042*stride+breath+.012*idle*s,.026,grasp+sit)
       arm.rotation.x=lerp(lerp(swing,.446,grasp),.77,sit)
       fore.rotation.x=lerp(lerp(.243+.91*run+stride*(.16-.12*s*wave),.787,grasp),.816,sit)
       fore.rotation.z=-s*(.115*grasp+.27*sit)

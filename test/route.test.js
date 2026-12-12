@@ -91,6 +91,14 @@ test('rendered triangles agree with sampled ground on streets and sidewalks',()=
   for(const kind of ['asphalt','sidewalk','brick','white','yellow','rail','cover','drain','tactile','gutter','patch']){
     const mesh=meshes.get(kind)
     const pos=mesh.attributes.position.array, index=mesh.index.array
+    if(kind==='white'||kind==='yellow'){
+      const {uv1,color,position}=mesh.attributes
+      assert.equal(uv1.count,position.count)
+      assert.equal(color.count,position.count)
+      assert.ok(uv1.array.every(Number.isFinite))
+      for(let i=0;i<uv1.count;i++) assert.ok(uv1.getX(i)>=0 && uv1.getX(i)<=1)
+      if(kind==='white') assert.ok(color.array.some(value=>value<200))
+    }
     let worst=0
     for(let i=0;i<index.length;i+=3){
       const a=3*index[i], b=3*index[i+1], c=3*index[i+2]

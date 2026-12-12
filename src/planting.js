@@ -1,4 +1,6 @@
 import * as T from 'three'
+import {frondMesh,palmMesh,sprayMesh} from './treeMesh.js'
+import {leaflets,palmBark,broadleaf,bark} from './treeTextures.js'
 
 const PI = Math.PI
 
@@ -6,7 +8,7 @@ const PI = Math.PI
 // more than the roots and let a wind front travel along the street.
 function foliage(map) {
   const material = new T.MeshLambertMaterial({
-    map, alphaTest: .31, side: T.DoubleSide, alphaToCoverage: true
+    map, alphaTest: .24, side: T.DoubleSide, alphaToCoverage: true
   })
   const seconds = new T.Uniform(0)
   material.onBeforeRender = (_,scene) => {
@@ -19,44 +21,30 @@ function foliage(map) {
       #include <begin_vertex>
       float phase = dot(instanceMatrix[3].xz, vec2(.27, .14)) + breezeTime * 1.8;
       float gust = sin(phase) + .35 * sin(phase * 2.1 + position.x * 2.0);
-      transformed.x += .026 * uv.y * gust;
-      transformed.y += .014 * uv.y * sin(phase + uv.y + 1.) * gust;
+      float tip = uv.y*uv.y;
+      transformed.x += .046 * tip * gust;
+      transformed.y += .03 * tip * sin(phase + uv.y + 1.) * gust;
+      `)
+    // Use the shadowed sunlight from Three's lighting pass. Backlit leaf
+    // tissue transmits warm light. Grazing highlights pick out the folds.
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <lights_fragment_end>', `
+      #include <lights_fragment_end>
+      #if NUM_DIR_LIGHTS > 0
+        float back = saturate(dot(-geometryNormal, directLight.direction));
+        float forward = saturate(dot(-geometryViewDir, directLight.direction));
+        float glint = saturate(dot(reflect(-directLight.direction,geometryNormal),geometryViewDir));
+        vec3 through = vec3(diffuseColor.g*1.34,diffuseColor.g*.93,diffuseColor.b*.41);
+        vec3 sun = directLight.color * RECIPROCAL_PI;
+        reflectedLight.directDiffuse += sun * (through * (.11+back*(.43+.88*forward))
+          + .31 * pow(glint,22.) * diffuseColor.g);
+        // Light scattered through overlapping layers lifts the shaded side.
+        reflectedLight.indirectDiffuse += directionalLights[0].color * RECIPROCAL_PI
+          * through * forward * (.019+.063*back);
+      #endif
       `)
   }
   return material
-}
-
-function bough(paint, random) {
-  const map = paint(512,512,ctx => {
-    // Split the canopy into forks. Paint shaded leaves first so the outer
-    // leaves catch the light, and let sky show through between the tips.
-    for(let i=0; i<38; i++) {
-      const a = i*2.4
-      const d = Math.sqrt(random())*180
-      const x = 256+Math.cos(a)*d, y = 240+Math.sin(a)*d
-      ctx.strokeStyle = '#453c2c'
-      ctx.lineWidth = 1.2 + 2*random()
-      ctx.beginPath()
-      ctx.moveTo(256,499)
-      ctx.quadraticCurveTo(245,324,x,y)
-      ctx.stroke()
-      for(let j=0; j<116; j++) {
-        const angle = j*2.4
-        const r = Math.sqrt(random())*63
-        const lx = x + Math.sin(angle)*r, ly = y + Math.cos(angle)*r
-        const light = 13 + 18*(1-ly/512) + 22*random()**3 + r*.085
-        ctx.fillStyle = 'hsl('+(69+random()*23)+' 37% '+light+'%)'
-        ctx.beginPath()
-        ctx.ellipse(lx,ly,5+random()*7,2.5+random()*3,angle,0,PI*2)
-        ctx.fill()
-      }
-    }
-  })
-  const g = new T.PlaneGeometry(2,2,2,2)
-  const p = g.attributes.position
-  for(let i=0; i<p.count; i++) p.setZ(i, .38*(1-p.getX(i)**2-p.getY(i)**2))
-  g.computeVertexNormals()
-  return [g, foliage(map)]
 }
 
 function meadow(paint, random) {
@@ -88,72 +76,6 @@ function meadow(paint, random) {
   return [new T.PlaneGeometry(1,1),foliage(map),false,92]
 }
 
-// The leaves of a date palm fold down about the central rib. Broken tips
-// and gaps let slivers of sunlight pass through the crown.
-function frond(paint, random) {
-  const map = paint(256,768,ctx => {
-    ctx.fillStyle = '#af9650'
-    ctx.beginPath()
-    ctx.moveTo(120,768)
-    ctx.lineTo(128,7)
-    ctx.lineTo(136,768)
-    ctx.fill()
-    for(const dir of [-1,1]) for(let i=0; i<78; i++) {
-      if(random()<.046)continue
-      const t = i/78
-      const y = 702-t*650+random()*5
-      const x = 128+dir*(79+random()*45)*Math.sin(PI*t**.82)**.56
-      const tip = y-(32+random()*62)*(1-t**5)
-      const bend = y-5-random()*30
-      ctx.fillStyle = 'hsl('+(61+random()*28)+' 42% '+(17+14*t+random()*26)+'%)'
-      ctx.beginPath()
-      ctx.moveTo(128,y)
-      ctx.quadraticCurveTo((128+x)/2,bend,x,tip)
-      ctx.quadraticCurveTo((128+x)/2,bend+9+random()*4,128,y+10)
-      ctx.fill()
-      ctx.strokeStyle='#ffe58b85'
-      ctx.lineWidth=1
-      ctx.beginPath()
-      ctx.moveTo(128,y+2)
-      ctx.quadraticCurveTo((128+x)/2,bend+1,x,tip)
-      ctx.stroke()
-    }
-  })
-  const g = new T.PlaneGeometry(1,1,2,7)
-  const p = g.attributes.position
-  for(let i=0; i<p.count; i++) {
-    const t = p.getY(i)+.5, x=p.getX(i)
-    p.setXYZ(i, x*1.34+.12*Math.sin(5*t)*t,
-      4.86*t-5.95*t*t-Math.abs(x)*1.12,t*(6-t*1.65))
-  }
-  g.computeVertexNormals()
-  return [g,foliage(map)]
-}
-
-function palmBark(paint, random) {
-  return paint(256,1024,c=>{
-    c.fillStyle='#48352a'
-    c.fillRect(0,0,256,1024)
-    for(let j=37;j>=-1;j--)for(let i=-1;i<10;i++){
-      const x=(i+(j&1)*.5)*32, y=29*j
-      const h=21+random()*13
-      c.fillStyle='hsl('+(22+random()*13)+' 26% '+(32+random()*22)+'%)'
-      c.beginPath()
-      c.moveTo(x,y)
-      c.lineTo(x+random()*4,y+20)
-      c.lineTo(x+17,y+h+9)
-      c.lineTo(x+31,y+18)
-      c.lineTo(x+32,y)
-      c.fill()
-      c.strokeStyle='#37271fb0'
-      c.lineWidth=2
-      c.stroke()
-      c.fillStyle='#ddbe8955'
-      for(let k=0;k<12;k++)c.fillRect(x+random()*27,y+random()*16,2,random()*14)
-    }
-  })
-}
-
 function treeWell(paint, random) {
   return paint(256,256,c=>{
     c.fillStyle='#514337'
@@ -177,58 +99,93 @@ function treeWell(paint, random) {
   })
 }
 
-export function planting({batch, paint, random, height, contact, onSlope, cone, crown}) {
-  const leaves = batch(...frond(paint,random))
-  const branch = batch(...bough(paint,random))
-  const poppies = batch(...meadow(paint,random))
-  const trunk = batch(new T.CylinderGeometry(.205,.31,1,10,1,true),
-    new T.MeshLambertMaterial({map:palmBark(paint,random)}))
-  const well = batch(new T.PlaneGeometry(1,1).rotateX(-PI/2),
+// Fronds emerge from a short spear, splay into a backlit upper tier, then
+// turn downwards. Retain a spiral from every tier in distant blocks.
+const tiers=[
+  // count, pitch, length scale, tint
+  [5,-1.11,.77,0xfff299],
+  [9,-.66,.96,0xfff7bb],
+  [13,-.24,1.07,0xdfe4b1],
+  [10,.17,.98,0xc1cb9c],
+  [6,.45,.98,0xbba972],
+  [4,.76,.84,0xc38349]
+]
+
+export function planting({batch,paint,random,height,contact,onSlope}) {
+  const leaves=batch(frondMesh(),foliage(leaflets(paint,random)))
+  const branch=batch(sprayMesh(),foliage(broadleaf(paint,random)))
+  const poppies=batch(...meadow(paint,random))
+  const palmMap=palmBark(paint,random)
+  const trunk=batch(palmMesh(),new T.MeshLambertMaterial({
+    map:palmMap,bumpMap:palmMap,bumpScale:.024
+  }))
+  const wood=bark(paint,random)
+  const limb=batch(new T.CylinderGeometry(.29,.5,1,7,1,true),
+    new T.MeshLambertMaterial({map:wood,bumpMap:wood,bumpScale:.009}))
+  const well=batch(new T.PlaneGeometry(1,1).rotateX(-PI/2),
     new T.MeshLambertMaterial({map:treeWell(paint,random)}),false,118)
 
-  function shrub(x,y,z,r,color) {
+  function shrub(x,y,z,r,color,outer=false) {
     const angle=random()*PI
     for(let i=0;i<4;i++) {
-      const a=angle+i*PI/2
-      branch(x+Math.sin(a)*r*.28,y,z+Math.cos(a)*r*.28,
-        r,r*.86,r,color,a,.25+random()*.65,random()-.5,i>1)
+      const a=angle+i*2.4
+      branch(x+Math.sin(a)*r*.32,y+(random()-.5)*r*.32,z+Math.cos(a)*r*.32,
+        r,r*.89,r,color,a,-.58+random()*1.16,random()-.5,i>(outer?0:1))
     }
   }
 
-  function tree(x,z,palm,size=1,park=false) {
+  function palmTree(x,y,z,size,h) {
+    const lean=(random()-.5)*.116
+    const angle=h*4.19
+    const tip=x-Math.sin(lean)*h
+    trunk((x+tip)/2,y+h/2-.07,z,size,h+.15,size,0xf2dfcb,0,0,lean)
+    let i=0
+    for(const [count,pitch,length,tint] of tiers)for(let j=0;j<count;j++){
+      const a=angle+2.4*i+random()*.29
+      const s=length*size*(.88+random()*.22)
+      leaves(tip,y+h-.01*i,z,s*(.97+random()*.24),s,s,tint,a,
+        pitch+(random()-.5)*.26,(random()-.5)*.42,i%4!==0)
+      i++
+    }
+  }
+
+  // Join tapered limb segments at forks, with shorter secondary shoots
+  // disappearing into the outer sprays. Keep lower forks above head height.
+  function stem(a,b,w,detail=false) {
+    const [x,y,z]=a
+    const dx=b[0]-x,dy=b[1]-y,dz=b[2]-z
+    limb(x+dx*.5,y+dy*.5,z+dz*.5,w,Math.hypot(dx,dy,dz)+w*.39,w,0xf2e5d3,
+      Math.atan2(dx,dz),Math.atan2(Math.hypot(dx,dz),dy),0,detail)
+  }
+  function shadeTree(x,y,z,size) {
+    const h=(4.27+random()*.62)*size
+    const lean=(random()-.5)*size*.56
+    const fork=[x+lean,y+.56*h,z+(random()-.5)*size*.3]
+    const tip=[x+lean*.62,y+h,z+lean*.5]
+    stem([x,y-.11,z],fork,.44*size)
+    stem([x,y-.16,z],[x+lean*.15,y+.63*size,z],.63*size,true)
+    stem(fork,tip,.29*size)
+    const color=[0xcad3a2,0xedd997,0xe0e6ad,0xabc9a8][Math.floor(random()*4)]
+    for(let i=0;i<5;i++){
+      const a=i*2.4+h
+      const radius=(1.18+random()*.54)*size
+      const dx=radius*Math.sin(a), dz=radius*Math.cos(a)
+      const start=i<3 ? fork : [x+lean,y+h*.72,fork[2]]
+      const elbow=[fork[0]+dx*.64,start[1]+size*(.66+random()*.44),fork[2]+dz*.64]
+      const end=[fork[0]+dx,y+h+size*(random()*.52+(i<3?-.24:.42)),fork[2]+dz]
+      stem(start,elbow,.202*size,i>2)
+      stem(elbow,end,.142*size,true)
+      stem(elbow,[end[0]+dz*.51,end[1]-.1,end[2]-dx*.51],.085*size,true)
+      shrub(...end,(1.18+random()*.36)*size,color,i>2)
+    }
+    shrub(tip[0],tip[1]+size*1.23,tip[2],1.49*size,color)
+  }
+  function tree(x,z,palm,size=1,park=false,crownHeight) {
     const y=height(x,z)+.15
     contact(x,z,park?3.4:2.65,park ? .018 : 0)
     if(!park)onSlope(well,x,z,1.32,.012)
-    if(palm) {
-      const h=(7.1+random()*2.55)*size
-      const lean=(random()-.5)*.16
-      const tip=x-Math.sin(lean)*h
-      trunk((x+tip)/2,y+h/2-.07,z,size,h+.3,size,0xdbc5a8,0,0,lean)
-      crown(tip,y+h-.32,z,.55,.88,.55,0x67513a)
-      for(let i=0;i<27;i++) {
-        const s=(.69+random()*.25)*size
-        leaves(tip,y+h,z,s*1.15,s,s,i<8?0xfff8c6:i<18?0xc8cd99:i<24?0x949471:0xb77848,
-          i*2.4+h,i*.072-1.03+.18*random(),(random()-.5)*.7,i%2===1)
-      }
-    } else {
-      const h=(3.85+random()*1.3)*size
-      const wood=0x514339
-      cone(x,y+h/2-.1,z,.45*size,h+.2,.45*size,wood)
-      cone(x,y+.24,z,.62*size,.77,.62*size,0x40382f)
-      const color=[0xc2c997,0xe2d589,0xe0e6ad,0xa4c2a2][Math.floor(random()*4)]
-      for (let i=0;i<4;i++) {
-        const a=i*2.1+h
-        const r=(1.24+random()*.51)*size
-        const dx=i===3?0:Math.sin(a)*size
-        const dz=i===3?0:Math.cos(a)*size
-        const top=y+h+(i===3?size*1.45:random()*size*.72)
-        if(i<3) {
-          cone(x+dx*.54,y+h-size*.55,z+dz*.54,.22*size,2.12*size,.22*size,wood,a,.64)
-          cone(x+dx*.98,top-.51*size,z+dz*.98,.128*size,1.78*size,.128*size,wood,a+1.5,.38,0,true)
-        }
-        shrub(x+dx,top,z+dz,r,color)
-      }
-    }
+    if(palm)palmTree(x,y,z,size,crownHeight??(7.23+random()*1.96)*size)
+    else shadeTree(x,y,z,size)
   }
 
   function border(x,z,count) {

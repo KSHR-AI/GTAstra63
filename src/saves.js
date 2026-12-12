@@ -24,9 +24,28 @@ export function validSave(data,count){
     Number.isFinite(c.auto)&&c.auto>=0&&c.auto<=40&&Number.isFinite(c.velocity)&&Math.abs(c.velocity)<=45)
 }
 
-export function loadSave(count){
+// The first district had 55 vehicles. Keep their saved positions, even
+// when somebody has left a car in one of the new parking spots on Hyde.
+function addParking(data,initial){
+  for(const spot of initial.cars.slice(55)){
+    let parked
+    for(const offset of [0,60,-60,120,-120,180,-180,240,-240]){
+      const z=spot.z+offset
+      if(Math.abs(z)>280 || Math.hypot(spot.x-data.player.x,z-data.player.z)<3)continue
+      if(data.cars.some(c=>Math.abs(c.x-spot.x)<3.4 && Math.abs(c.z-z)<4.7))continue
+      parked={...spot,z}
+      break
+    }
+    if(!parked)return false
+    data.cars.push(parked)
+  }
+  return true
+}
+
+export function loadSave(count,initial){
   try{
     const data=JSON.parse(localStorage.getItem(key))
+    if(count===59 && initial && validSave(data,55) && !addParking(data,initial))return null
     return validSave(data,count)?data:null
   }catch{return null}
 }

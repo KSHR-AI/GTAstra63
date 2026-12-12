@@ -1,4 +1,5 @@
 import {lens} from './lens.js'
+import {streetReflections} from './reflections.js'
 import {createTour} from './tour.js'
 import {atmosphere} from './sky'
 import {replay,stress,replayView} from './replay'
@@ -12,7 +13,8 @@ import {registerOffline,BUILD_ID} from './offline.js'
 import {snapshot,loadSave,writeSave} from './saves.js'
 import {createController,setupSettings} from './settings.js'
 import {createTraffic,clearance,parkedZ} from './traffic.js'
-import {pose,followGrade,beginTransfer,stepTransfer,passage,sitInCar} from './driving.js'
+import {followCamera} from './follow-camera.js'
+import {pose,beginTransfer,stepTransfer,passage,sitInCar} from './driving.js'
 import {hud} from './hud'
 import {setupGraphics} from './graphics.js'
 
@@ -45,6 +47,7 @@ if(replay||drive)document.body.classList.add('clean')
 const light=atmosphere(scene)
 world(scene)
 const player=person(),cars=[],crowd=[],keys=new Set()
+player.userData.ground=ground
 scene.add(player)
 const touring=params.has('tour')
 const scripted=!!replay||drive||touring
@@ -53,7 +56,7 @@ const views={pier:[0,-350],market:[0,-293],turns:[-30,3],wharf:[0,-282],hyde:[0,
 const [startX,startZ]=Object.hasOwn(views,spawn)?views[spawn]:[-1.6,74]
 player.position.set(startX,ground(startX,startZ)+.02,startZ)
 player.visible=!replay
-let transfer=null, cameraRange=4.7, steering=0, lookDelay=0
+let transfer=null, steering=0, lookDelay=0
 
 let ride=null,yaw=spawn==="pier"?1.06:spawn==="market"?Math.PI:0,pitch=.155,speed=0,time=0,jump=0,vertical=0,ammo=12,reload=0,aim=0,fire=0,step=0
 player.rotation.y=-yaw
@@ -74,10 +77,21 @@ for(let lane=0;lane<(stress?2:1);lane++)for(let i=0;i<9;i++){
  for(let j=0;j<4;j++) pedestrian(x+s*10.7,j*125-160+offset+i*9,s)
  }
 }
-function pedestrian(x,z,dir){
+// Append new spots after the original district so old saves keep their car IDs.
+addCar(-6.56,39,Math.PI,2,0x434a54)
+addCar(-6.57,31,Math.PI,1,0xc5c1b3)
+addCar(6.55,23,0,0,0x304858)
+addCar(6.59,-30,0,1,0x681a26)
+pedestrian(-13.8,49.2,1,true)
+pedestrian(17.6,49.7,-1,true)
+pedestrian(23.5,48.9,-1,true)
+pedestrian(10.9,35,1)
+pedestrian(-11,28,-1)
+pedestrian(-11,44,1)
+function pedestrian(x,z,dir,alongX=false){
  const obj=person(crowd.length%6+1)
  scene.add(obj);obj.position.set(x,0,z)
- crowd.push({obj,p:obj.position,dir,panic:0})
+ crowd.push({obj,p:obj.position,dir,alongX,panic:0})
 }
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 const traffic=createTraffic({cars,crowd,pose,seed:trafficSeed})
@@ -88,7 +102,8 @@ initial.player={x:-1.6,z:74}
 initial.yaw=0
 let paused=false,lost=false,pad=null
 const controller=createController()
-let grade=followGrade(player.position,yaw,false)
+const tracking=followCamera(camera)
+tracking.reset(!Object.hasOwn(views,spawn))
 
 function restore(data){
  if(!data)return false
@@ -118,15 +133,14 @@ function restore(data){
  traffic.rebuild()
  speed=steering=jump=vertical=aim=step=fire=lookDelay=reload=0
  ammo=12
- cameraRange=ride?7.7:4.7
- grade=followGrade(ride?.p??player.position,yaw,!!ride)
+ tracking.reset(data===initial)
  return true
 }
 const menu=setupSettings({
  enabled:!scripted&&!recording,graphics:graphicsButton,
  onPause(value){paused=value;clearInput();last=performance.now()},
  save:()=>transfer?'Finish entering or exiting the car first.':writeSave(state()),
- load:()=>restore(loadSave(cars.length)),hasSave:()=>!!loadSave(cars.length),
+ load:()=>restore(loadSave(cars.length,initial)),hasSave:()=>!!loadSave(cars.length,initial),
  reset:()=>restore(initial)
 })
 const {settings}=menu
@@ -142,8 +156,8 @@ function updateAudio(focus=document.hasFocus()&&!paused&&!lost&&!document.hidden
  mix({p:ride?.p??player.position,yaw,ride,cars,speed,time,focus,volume:settings.volume})
 }
 
-function nearest(){
- let best=5.2,result
+function nearest(best=5.2){
+ let result
  for(const c of cars){const d=dist(player.position,c.p);if(d<best){best=d;result=c}}
  return result
 }
@@ -161,7 +175,7 @@ function interact(){
  }else{
   ride=vehicle
   if(ride.auto){
-   pedestrian(route.outside.x,route.outside.z,ride.p.z<0?1:-1)
+   pedestrian(route.outside.x,route.outside.z,ride.p.z<0?1:-1,Math.abs(Math.sin(ride.a))>.7)
    crowd.at(-1).panic=5
   }
   ride.auto=ride.velocity=0
@@ -334,29 +348,13 @@ function update(dt){
  player.userData.animate(time,speed,jump>0,aiming,slope)
  }
  traffic.update({dt,time,ride,transfer,p,camera,replay})
- const focus=p.clone();focus.y+=ride?1.25:1.16
- const right=new V(Math.cos(yaw),0,Math.sin(yaw))
- focus.addScaledVector(right,ride?0:aiming?.78:.62)
- const target=followGrade(p,yaw,!!ride)*(settings.reduced?.35:1)
- grade+=(target-grade)*(1-Math.exp(-dt*6))
- const angle=clamp(pitch+grade*(ride?.8:.4),-.65,.88)
- const back=new V(-Math.sin(yaw)*Math.cos(angle),Math.sin(angle),Math.cos(yaw)*Math.cos(angle))
- cameraRange+=((ride?7.7+(settings.reduced?0:Math.abs(speed)*.038):aiming?3.1:4.7)-cameraRange)*(1-Math.exp(-dt*8))
- const distance=cameraRange
- camera.position.copy(focus)
- for(let d=0;d<distance;d+=.2){
- const v=focus.clone().addScaledVector(back,d+.2)
- if(v.z>-285&&wall(v.x,v.z,.22))break
- camera.position.copy(v)
- }
- camera.position.y=Math.max(camera.position.y,height(camera.position.x,camera.position.z)+.45)
- if(camera.position.distanceTo(focus)<.45)camera.position.copy(focus).addScaledVector(back,.45)
- camera.lookAt(focus)
-
+ tracking.follow({dt,player,ride,transfer,yaw,pitch,speed,aiming,reduced:settings.reduced,
+  turning:lookDelay>0||held('KeyX','KeyZ')})
  showAim=aiming
  session?.afterStep({ride,transfer,speed,yaw,pitch,steering})
 }
 let finish
+const reflect=streetReflections(renderer,scene,camera,cars)
 // A small soft shadow fills the gap left by the finite sun shadow map at
 // the soles. Fade it out during a jump or when the player is in the cabin.
 const soles=['foot-1','foot1'].map(name=>{
@@ -385,6 +383,8 @@ function footShadows(){
 function draw(){
  footShadows()
  renderer.info.reset()
+ const car=ride||transfer?.car
+ reflect(replay?null:car||nearest(14),car?.p??player.position)
  if(scene.userData.graphics.name==='max'){
   finish??=lens(renderer)
   finish(scene,camera,0)
@@ -427,7 +427,7 @@ function frame(now){
 if(touring){
  document.body.classList.add('clean')
  beam.visible=flash.visible=false
- const render=createTour({camera,scene,player,cars,crowd,ground,pose,light,renderer})
+ const render=createTour({camera,scene,player,cars,crowd,ground,pose,light,renderer,reflect})
  const start=performance.now()
  function tourFrame(now){
   render(Math.max(0,now-start)/1000%24)

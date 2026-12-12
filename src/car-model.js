@@ -11,12 +11,12 @@ export const seat = side => ({ x: side*.40, y: .44, z: .18 })
 function finish(color, roughness=.68, metalness=0, emission=0) {
   return [...new T.Color(color).toArray(),roughness,metalness,emission]
 }
-const enamel = finish(0xffffff,.22,.29,-1), shadowPaint = finish(0xbdb8b5,.3,.22,-1)
-const chrome = finish(0xd1d6d8,.18,.89), alloy = finish(0x9da3a6,.26,.74)
+const enamel = finish(0xffffff,.205,.23,-1), shadowPaint = finish(0xbdb8b5,.3,.22,-1)
+const chrome = finish(0xe4e7e9,.12,.86), alloy = finish(0xb5bbc2,.22,.71)
 const graphite = finish(0x45464c,.32,.62), rubber = finish(0x16171b), black = finish(0x090a0e)
 const tire = finish(0x292a2d,.86), tread = finish(0x202123,.88), trim = finish(0x22242a,.33,.18)
 const leather = finish(0x463733,.6), saddle = finish(0x805743,.68), piping = finish(0xb79265,.56)
-const red = finish(0xb40a11,.21,.12,-2), ruby = finish(0x670811,.19,.16,.1)
+const red = finish(0xd51912,.15,.12,-2), ruby = finish(0x5a0711,.19,.16,.06)
 const reflector = finish(0xcc121a,.25,.15,.18)
 const amber = finish(0xe65e0c,.28,.13,.36), lamp = finish(0xfff4d2,.19,.32,.66)
 const white = finish(0xf0e9cf), blue = finish(0x152534), glass = finish(0x1a2e3c,.12,.15)
@@ -25,13 +25,15 @@ const steps = (n,fn) => Array.from({length:n+1},(_,i) => fn(i/n,i))
 const same = (a,b)=>a[0]===b[0] && a[1]===b[1] && a[2]===b[2]
 
 // Each patch shares normals internally and leaves a crisp crease along its
-// boundary. Winding can be mirrored as all opaque sheet metal is double-sided.
+// boundary. Mirror the winding too, since the shadow map offsets vertices
+// along their normals before double-sided shading can correct them.
 class Part {
   positions = []
   colors = []
   finishes = []
   indices = []
-  patch(mat,rows) {
+  patch(mat,rows,reverse=false) {
+    if(reverse)rows=rows.slice().reverse()
     const n = rows[0].length
     for(let j=0;j<rows.length;j++) for(let i=0;i<n;i++) {
       const k=this.positions.length/3
@@ -63,9 +65,10 @@ class Part {
       const cap = shape(w/2-bevel,h/2-bevel,s*d/2)
       if(bevel) for(let i=0;i<4;i++) {
         const j=(i+1)%4
-        this.quad(mat,rim[i],rim[j],cap[j],cap[i])
+        if(s<0)this.quad(mat,rim[j],rim[i],cap[i],cap[j])
+        else this.quad(mat,rim[i],rim[j],cap[j],cap[i])
       }
-      this.quad(mat,...cap)
+      this.quad(mat,...(s<0?cap.reverse():cap))
     }
   }
   // Radial section [depth, radius, finish] swept around an X or Z axle.
@@ -76,7 +79,7 @@ class Part {
         const u=r*Math.cos(2*pi*t),v=r*Math.sin(2*pi*t)
         return alongZ ? [x+u,y+v,z+offset] : [x+offset,y+v,z+u]
       })
-      if(prev) this.patch(mat,[prev,row])
+      if(prev) this.patch(mat,[prev,row],alongZ ? z<0 : x>=0)
       prev=row
     }
   }
@@ -115,7 +118,14 @@ function wheel(part,x,y,z,s,detail) {
     for(const d of [-1,1]) {
       const inner=point(.055,.045*d,.099), outer=point(.208,.165*d,.115)
       const hub=point(.06,.42*d,.105), edge=point(.208,.29*d,.118)
-      part.quad(chrome,inner,outer,edge,hub)
+      // A convex face and raised edge catch separate streaks of sky as the
+      // rim spins. The rear web is shaded to give each spoke depth.
+      part.patch(alloy,[
+        [inner,point(.06,.17*d,.108),hub],
+        [point(.135,.09*d,.116),point(.136,.17*d,.125),point(.135,.34*d,.118)],
+        [outer,point(.208,.225*d,.122),edge]
+      ])
+      part.quad(chrome,inner,outer,point(.209,.14*d,.111),point(.055,.025*d,.095))
       part.quad(alloy,inner,outer,point(.207,.165*d,.086),point(.055,.045*d,.084))
       part.quad(graphite,hub,edge,point(.207,.29*d,.086),point(.06,.42*d,.084))
     }
@@ -142,21 +152,22 @@ function shoulder(z) {
   return .825 + .018*z - .08*(clamp((-z-1.61)/.58,0,1)**2)
 }
 function sideX(z,y) {
-  return width(z) - .056*((y-.656)/.472)**2
+  const archDistance = Math.hypot(Math.abs(z)-axle,Math.max(0,y-radius))
+  const flare = .013*(1-T.MathUtils.smoothstep(archDistance,arch,.50))
+  const waist = .009*Math.exp(-(((y-.723)/.098)**2))
+  return width(z) - .063*((y-.656)/.472)**2 + flare + waist
 }
 function sidePanel(part,s,cuts,detail) {
   const rows = cuts.map(([z,base]) => {
     const h=shoulder(z)
-    return (detail ? [0,.11,.34,.68,.86,1] : [0,.65,1]).map(t=>{
+    const side=(detail ? [0,.12,.38,.62,.78,.90,1] : [0,.65,1]).map(t=>{
       const y=mix(base,h,t)
       return [s*sideX(z,y),y,z]
     })
+    const w=sideX(z,h),end=.804-.06*clamp((Math.abs(z)-1.8)/.38,0,1)
+    return [...side,[s*(w-.012),h+.033,z],[s*(w-.053),h+.06,z],[s*end,h+.075,z]]
   })
-  part.patch(enamel,rows)
-  part.patch(enamel,cuts.map(([z])=>{
-    const h=shoulder(z),w=sideX(z,h), end=.804-(Math.abs(z)>1.8 ? .06*clamp((Math.abs(z)-1.8)/.38,0,1) : 0)
-    return [[s*w,h,z],[s*(w-.012),h+.033,z],[s*(w-.053),h+.06,z],[s*end,h+.075,z]]
-  }))
+  part.patch(enamel,rows,s<0)
 }
 function sides(part,s,detail) {
   for(const center of [-axle,axle]) {
@@ -173,7 +184,7 @@ function sides(part,s,detail) {
       const dz=.012*(center-z)/arch,dy=-.012*Math.max(0,y-radius)/arch
       return [[s*x,y,z],[s*(x+.003),y+dy,z+dz],[s*(x-.018),y+dy,z+dz]]
     })
-    part.patch(shadowPaint,lip)
+    part.patch(shadowPaint,lip,s>0)
     part.patch(black,lip.map(row=>[row[2],[s*.65,row[2][1],row[2][2]]]))
     if(detail) {
       const z=Math.sign(center)*1.91
@@ -181,7 +192,7 @@ function sides(part,s,detail) {
         part.patch(mat,steps(4,t=>{
           const v=z+dz*(t*2-1)
           return [-dy,dy].map(b=>[s*(sideX(v,.57+b)+e),.57+b,v])
-        }))
+        }),s<0)
       }
     }
   }
@@ -197,7 +208,7 @@ function sides(part,s,detail) {
       const z=-.952+i*.041
       part.patch(trim,steps(4,t=>{
         const y=.723-.178*t
-        return [z+.03*t,z+.03*t+.016].map(v=>[s*(sideX(v,y)+.005),y,v])
+        return [z+.03*t,z+.03*t+.016].map(v=>[s*(sideX(v,y)+.008),y,v])
       }))
     }
     part.box(rubber,s*.734,.226,0,.089,.082,1.59)
@@ -219,7 +230,7 @@ function canopy(body,panes,doors,windows,coupe,detail) {
   const glassX=t=>.804-.135*t+.017*Math.sin(pi*t)
   const side=(s,z,t)=>[s*glassX(t),mix(shoulder(z)+.075,top,t),z]
   const roof=(u,t)=>[u*glassX(1),top+(.079+.021*Math.sin(pi*t))*crown(u),mix(roofStart,roofEnd,t)]
-  body.patch(enamel,steps(detail?7:2,t=>steps(n,v=>roof(v*2-1,t))))
+  body.patch(enamel,steps(detail?7:2,t=>steps(n,v=>roof(v*2-1,t))),true)
   if(detail) {
     body.patch(trim,steps(4,t=>steps(n,v=>{
       const [x,y,z]=roof(v*2-1,t)
@@ -236,7 +247,7 @@ function canopy(body,panes,doors,windows,coupe,detail) {
       part.patch(mat,steps(detail?6:1,f=>{
         const t=mix(t0,t1,f)
         return [side(s,left(t),t),side(s,right(t),t)]
-      }))
+      }),s>0)
     }
     strip(body,enamel,slope,t=>slope(t)+.045)
     strip(body,trim,t=>slope(t)+.045,t=>slope(t)+.061)
@@ -270,16 +281,27 @@ function canopy(body,panes,doors,windows,coupe,detail) {
         z+dir*.044*crown(u)*Math.sin(pi*t)]
     }
     const sheet=(part,mat,a,b,l=-1,r=1)=>part.patch(mat,
-      steps(detail && b-a>.5 ? 7:1,v=>steps(n,t=>screen(mix(l,r,t),mix(a,b,v)))))
+      steps(detail && b-a>.5 ? 7:1,v=>steps(Math.abs(r-l)<.08?1:n,t=>screen(mix(l,r,t),mix(a,b,v)))))
     sheet(body,trim,0,.039)
     sheet(body,trim,.962,1)
-    sheet(body,trim,.039,.962,-1,-.954)
-    sheet(body,trim,.039,.962,.954,1)
+    for(const side of [-1,1]) {
+      sheet(body,trim,.039,.962,side*.954,side*.966)
+      sheet(body,alloy,.039,.962,side*.966,side*.978)
+      sheet(body,trim,.039,.962,side*.978,side)
+    }
     sheet(panes,glass,.039,.962,-.954,.954)
-    if(detail && dir>0) {
-      for(let i=0;i<13;i++) {
-        const t=.098+i*.066
-        sheet(body,graphite,t,t+.005,-.954,.954)
+    if(detail) {
+      // Lift the rear slats above the curved glazing so they remain visible
+      // at shallow angles.
+      if(dir>0) for(let i=0;i<14;i++) {
+        const t=.083+i*.065
+        const edge=(v,rise,offset)=>steps(n,u=>{
+          const [x,y,z]=screen(.954*(u*2-1),v)
+          return [x,y+rise,z+offset]
+        })
+        const lip=edge(t,.01,.008)
+        body.patch(graphite,[lip,edge(t+.014,.006,.003)])
+        body.patch(trim,[edge(t-.004,.005,.006),lip])
       }
     }
     const end=dir>0 ? tail : nose
@@ -289,7 +311,7 @@ function canopy(body,panes,doors,windows,coupe,detail) {
       const ridge=dir<0 ? .024*Math.exp(-(((Math.abs(u)-.58)/.13)**2))*Math.sin(pi*(z-z0)/(end-z0)) : 0
       return [u*x,shoulder(z)+.075+.026*crown(u)+ridge,z]
     }
-    body.patch(enamel,zs.map(z=>steps(n,t=>deck(z,t*2-1))))
+    body.patch(enamel,zs.map(z=>steps(n,t=>deck(z,t*2-1))),dir>0)
     if(detail) for(const s of [-1,1]) {
       body.patch(trim,zs.map(z=>[deck(z,s*.938),deck(z,s*.948)].map(([x,y,v])=>[x,y+.003,v])))
     }
@@ -381,47 +403,153 @@ function interior(body,steering) {
 }
 
 function plate(body) {
-  body.box(chrome,0,.619,2.223,.463,.241,.029,.01)
-  body.box(white,0,.619,2.237,.437,.217,.009)
-  body.box(ruby,0,.697,2.243,.154,.014,.003)
-  for(const x of [-.18,.18]) for(const y of [.533,.704]) {
-    body.lathe(x,y,2.242,[[0,.009],[.002,0,graphite]],6,true)
+  // Stamped enamel, a raised rolled edge and four recessed fixing screws.
+  body.box(rubber,0,.619,2.213,.472,.249,.024,.009)
+  body.box(alloy,0,.619,2.223,.458,.237,.028,.007)
+  body.box(white,0,.619,2.236,.438,.219,.012,.005)
+  for(const x of [-.136,.136]) for(const y of [.526,.71]) {
+    body.lathe(x,y,2.242,[[0,.009],[.003,.007,alloy],[.004,0,graphite]],8,true)
   }
-  // Hand-drawn registration lettering. Emit a thin ribbon per stroke so it
-  // stays readable at chase-camera distances without a texture or font.
+  // Miter joins let a single strip form each stroke of the condensed type.
+  function pen(mat,points,width,z) {
+    const normal=(a,b)=>{
+      const x=b[0]-a[0],y=b[1]-a[1],len=Math.hypot(x,y)
+      return [-y/len,x/len]
+    }
+    body.patch(mat,points.map(([x,y],i)=>{
+      const before=normal(points[Math.max(0,i-1)],points[Math.max(1,i)])
+      const after=normal(points[Math.min(points.length-2,i)],points[Math.min(points.length-1,i+1)])
+      const k=width/(2*Math.max(.67,1+before[0]*after[0]+before[1]*after[1]))
+      return [-k,k].map(d=>[x+d*(before[0]+after[0]),y+d*(before[1]+after[1]),z])
+    }),true)
+  }
+  function stroke(mat,path,width,offset,base,sx,sy,slant=0,smooth=false) {
+    const points=steps(path.length/2-1,(_,j)=>{
+      const rise=Number(path[j*2+1])
+      return new T.Vector3(offset+(Number(path[j*2])+rise*slant)*sx,base+rise*sy)
+    })
+    const line=smooth ? new T.CatmullRomCurve3(points).getPoints(3*(points.length-1)) : points
+    pen(mat,line.map(p=>[p.x,p.y]),width,2.244)
+  }
   const glyphs = [
-    ['00064655544303','034352514000'],
-    ['00164650','1343'],
-    ['062346','2320'],
-    ['56160501104051524303'],
-    ['0646555443234352514000']
+    ['0008','084856554404','044453524000'],
+    ['00284860','1353'],
+    ['083468','3430'],
+    ['58180602104051534404'],
+    ['085824','24445351402001']
   ]
   glyphs.forEach((glyph,i)=>{
-    for(const path of glyph) for(let j=2;j<path.length;j+=2) {
-      const point=k=>[(i-2)*.076+(Number(path[k])-2.5)*.011,.55+Number(path[k+1])*.019]
-      const [x,y]=point(j-2),[u,v]=point(j)
-      const a=Math.atan2(v-y,u-x),dx=Math.cos(a)*.0065,dy=Math.sin(a)*.0065
-      body.quad(blue,[x-dx-dy,y-dy+dx,2.244],[x-dx+dy,y-dy-dx,2.244],
-        [u+dx+dy,v+dy-dx,2.244],[u+dx-dy,v+dy+dx,2.244])
-    }
+    glyph.forEach((path,j)=>stroke(blue,path,.014,(i-2)*.068-.021,.552,.0078,.0132,0,
+      (i===0 && j>0) || i===3 || (i===4 && j===1)))
   })
+  // Slanted, hand-lettered California script. Short strokes (i dots,
+  // crossbars) stay straight while the longer strokes flow into each other.
+  const script = [
+    ['7748170401205162'],
+    ['432403011043413060'],
+    ['01044857102051'],
+    ['13012041','1617'],
+    ['0006697823','0333'],
+    ['1403012143441403'],
+    ['00143353'],
+    ['001424333050'],
+    ['13012041','1617'],
+    ['432403011043413060']
+  ]
+  script.forEach((glyph,i)=>{
+    const offset=(i-4.5)*.019-.011
+    glyph.forEach(path=>stroke(ruby,path,.0036,offset,.681,.0034,.0038,.42,path.length>4))
+  })
+}
+
+// A swept profile lets the chrome catch the road below, houses at eye level
+// and a narrow bright reflection of sky across the top. The ends wrap around
+// the rear quarters. Keep the rear lip low and taper its tips into the deck.
+function rearTrim(body) {
+  const corners=[[-.839,.071],[-.808,.029],[-.773,.008],[-.71,0],[0,0],[.71,0],
+    [.773,.008],[.808,.029],[.839,.071]]
+  body.patch(graphite,corners.map(([x,inset])=>[
+    [x*.89,.21,2.08],[x*.904,.201,2.153-inset],
+    [x*.929,.217,2.193-inset],[x*.96,.257,2.207-inset],
+    [x,.403,2.229-inset]
+  ]),true)
+  const sections=[[-.897,-.116],[-.89,-.042],[-.876,-.015],[-.84,-.006],[-.7,0],
+    [0,.009],[.7,0],[.84,-.006],[.876,-.015],[.89,-.042],[.897,-.116]]
+  const profile=[[.387,2.184],[.387,2.234],[.397,2.25],[.413,2.253],
+    [.455,2.254],[.469,2.251],[.477,2.239],[.478,2.179]]
+  body.patch(chrome,sections.map(([x,z])=>profile.map(([h,d])=>[x,h,d+z])),true)
+  const spoiler=[[-.886,.48],[-.86,.88],[-.8,1],[-.45,1],[0,1],[.45,1],[.8,1],[.86,.88],[.886,.48]]
+  const blade=[[.921,2.031],[.947,2.033],[.975,2.088],[.991,2.169],
+    [.988,2.195],[.979,2.203],[.933,2.193],[.923,2.182],[.921,2.031]]
+  const rows=spoiler.map(([x,w])=>blade.map(([h,d])=>
+    [x,.934+(h-.934)*w+.01*(1-x*x),2.176+(d-2.176)*w-.012*x*x]))
+  body.patch(trim,rows)
+  for(const end of [rows[0],rows.at(-1)]) {
+    for(let i=1;i<4;i++)body.quad(trim,end[i-1],end[i],end[7-i],end[8-i])
+  }
+}
+
+function tailLights(body,s) {
+  // One recessed housing for each triplet. Sweep a narrow reveal around
+  // its perimeter and sink the lenses just inside its leading edge.
+  const ring=(inset,z)=>{
+    const rim=[]
+    for(let i=0;i<4;i++) {
+      const dx=(i===0 || i===3)?1:-1,dy=i<2?1:-1
+      for(let j=0;j<=2;j++) {
+        const a=(i+j/2)*pi/2
+        rim.push([s*.538+dx*.271+(.021-inset)*Math.cos(a),
+          .617+dy*.094+(.021-inset)*Math.sin(a),z])
+      }
+    }
+    return [...rim,rim[0]]
+  }
+  const edge=ring(.004,2.239),lip=ring(.01,2.239)
+  body.patch(trim,[ring(0,2.196),edge])
+  body.patch(graphite,[edge,lip])
+  body.patch(black,[lip,ring(.011,2.204)])
+  for(let i=0;i<3;i++) {
+    const x=s*(.359+i*.18)
+    body.box(black,x,.617,2.201,.179,.209,.024,.009)
+    body.box(ruby,x,.617,2.213,.171,.197,.025,.009)
+    body.patch(red,steps(6,v=>steps(6,u=>{
+      const a=2*u-1,b=2*v-1
+      return [x+.077*a,.617+.083*b,2.226+.012*(1-a*a)*(1-b*b)]
+    })))
+    for(const h of [.627,.559])body.box(ruby,x,h,2.232,.15,.004,.014)
+  }
 }
 
 function fascia(body,coupe,detail) {
   for(const z of [nose,tail]) {
     const h=shoulder(z),w=sideX(z,h),edge=z===nose ? .255 : .261
-    body.patch(enamel,steps(6,t=>{
-      const y=mix(edge,h,t),x=sideX(z,y)
-      return [[-x,y,z],[x,y,z]]
-    }))
-    body.patch(enamel,[[[-w,h,z],[w,h,z]],
-      [[-w+.012,h+.033,z],[w-.012,h+.033,z]],
-      [[-w+.053,h+.06,z],[w-.053,h+.06,z]],
-      [[-.744,h+.075,z],[.744,h+.075,z]]])
+    if(detail && z===tail) {
+      // Crown the vertical deck below the spoiler. The middle of each
+      // section bows out while the ends meet the rear quarter panels.
+      const sections=[
+        [edge,sideX(z,edge),0],[.36,sideX(z,.36),.009],
+        [.617,sideX(z,.617),.002],[.769,sideX(z,.769),.006],
+        [.792,sideX(z,.792),.017],[.815,sideX(z,.815),.016],
+        [h,w,.011],[h+.033,w-.012,.004],[h+.06,w-.053,.002],[h+.075,.744,0]
+      ]
+      body.patch(enamel,sections.map(([y,x,bow])=>steps(12,t=>{
+        const u=t*2-1
+        return [x*u,y,z+(1-u**4)*bow]
+      })))
+    } else {
+      body.patch(enamel,steps(6,t=>{
+        const y=mix(edge,h,t),x=sideX(z,y)
+        return [[-x,y,z],[x,y,z]]
+      }),z===nose)
+      body.patch(enamel,[[[-w,h,z],[w,h,z]],
+        [[-w+.012,h+.033,z],[w-.012,h+.033,z]],
+        [[-w+.053,h+.06,z],[w-.053,h+.06,z]],
+        [[-.744,h+.075,z],[.744,h+.075,z]]],z===nose)
+    }
     body.patch(enamel,steps(detail?12:6,t=>{
       const u=t*2-1
       return [[u*.744,h+.075,z],[u*.744,h+.075+.026*(1-u*u),z]]
-    }))
+    }),z===tail)
   }
   const bevel=detail ? .014 : 0
   body.box(trim,0,.549,-2.188,1.641,.254,.039,bevel)
@@ -438,26 +566,26 @@ function fascia(body,coupe,detail) {
     body.box(amber,s*.733,.327,-2.221,.141,.045,.031,bevel)
   }
   body.box(trim,0,.619,2.164,1.688,.285,.071,bevel)
-  body.box(graphite,0,.34,2.152,1.61,.187,.123,bevel)
-  body.box(coupe?chrome:trim,0,.432,2.19,1.763,.099,.132,bevel)
-  if(coupe) {
+  if(coupe && detail)rearTrim(body)
+  else {
+    body.box(graphite,0,.315,2.152,1.61,.237,.123,detail ? .047 : 0)
+    body.box(coupe?chrome:trim,0,.432,2.19,1.763,.099,.132,bevel)
+  }
+  if(coupe && !detail) {
     body.box(black,0,.948,2.091,1.705,.056,.179,bevel)
     body.box(trim,0,.981,2.111,1.764,.052,.176,bevel)
   }
   if(detail) {
-    body.box(alloy,0,.774,2.183,1.651,.012,.013)
-    body.box(black,0,.394,2.253,1.68,.012,.007)
+    body.box(alloy,0,.774,2.19,1.651,.012,.013)
+    body.box(black,0,.386,2.224,1.687,.012,.019)
     plate(body)
   } else body.box(white,0,.621,2.209,.434,.219,.021)
   for(const s of [-1,1]) {
-    for(let i=0;i<3;i++) {
+    if(detail)tailLights(body,s)
+    else for(let i=0;i<3;i++) {
       const x=s*(.359+i*.18)
-      body.box(ruby,x,.617,2.201,.173,.197,.033,bevel)
-      body.box(red,x,.618,2.218,.146,.145,.016,detail ? .007 : 0)
-      if(detail) {
-        for(let k=0;k<5;k++) body.box(ruby,x,.562+k*.028,2.227,.147,.006,.004)
-        body.box(i===0?white:ruby,x,.55,2.227,.127,.021,.004)
-      }
+      body.box(ruby,x,.617,2.213,.171,.197,.025)
+      body.box(red,x,.617,2.226,.155,.168,.012)
     }
     body.lathe(s*.648,.285,2.19,[[0,.067],[.092,.067,alloy],[.1,.063,chrome],
       [.101,.056,chrome],[.074,.054,rubber],[.073,0,black]],detail?24:10,true)
@@ -469,7 +597,7 @@ export function bodywork(variant,detail) {
   const doors=new Map(),windows=new Map(),steering=new Part()
   const coupe=variant===0
   body.box(black,0,.399,-1.469,1.366,.494,1.31)
-  body.box(black,0,.399,1.469,1.366,.494,1.31)
+  body.box(black,0,.431,1.469,1.366,.43,1.31)
   body.box(black,0,.196,0,1.46,.074,1.92)
   for(const s of [-1,1]) {
     doors.set(s,detail?new Part():body)

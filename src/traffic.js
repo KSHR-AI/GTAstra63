@@ -1,4 +1,4 @@
-import {ground,height,wall} from './world.js'
+import {ground,height,wall,clamp} from './world.js'
 
 // The painted stop bars are 12.4 m from each intersection centre. Leave
 // room for the nose of the car and keep parked cars behind the crossings.
@@ -76,6 +76,74 @@ function stopForLight(time,car,dx,dz,speed) {
   return room
 }
 
+// Distances across a street are positive toward the driver's right curb.
+// Stay within the driver's half of the road. A car parked squarely across
+// the lane casts a wider shadow than one parked parallel to it.
+function passingLine(c,nearby,ride,person,dx,dz,heading) {
+  const side = dx ? 'z' : 'x', right = dx || -dz
+  const centre = street(c.p[side]), lane = dx ? 3.2 : 3.4
+  const position = (c.p[side]-centre)*right
+  let obstacle, distance = 18, offset, margin
+  for (const other of nearby) {
+    if (other.dir!==undefined || other.auto || other===ride) continue
+    const d = (other.p.x-c.p.x)*dx+(other.p.z-c.p.z)*dz
+    if (d< -5 || d>distance) continue
+    const across = (other.p[side]-centre)*right
+    const width = 1.25*Math.abs(Math.sin(other.a-heading))
+    if (Math.abs(across-lane)>=2+width) continue
+    obstacle = other
+    distance = d
+    offset = across
+    margin = 2.2+width
+  }
+  let target = lane
+  if (obstacle) {
+    target = null
+    // Prefer the curb unless already passing on the inside. Reconstructing
+    // this choice from position and heading lets saved turns resume.
+    const first = position<lane-.1 || c.a<heading-.05 ? -1 : 1
+    for (const direction of [first,-first]) {
+      const line = offset + direction*margin
+      if (line<1-1e-6 || line>6.85) continue
+      if (distance<7 && Math.abs(position-lane)>.3 && (line-lane)*(position-lane)<0) continue
+      if (distance<7 && (line-position)*direction>.6 && Math.abs(position-lane)<.1) continue
+      const x = obstacle.p.x-dz*(line-offset), z = obstacle.p.z+dx*(line-offset)
+      if (person && Math.abs(person[side]-centre-right*line)<1.7 &&
+          Math.abs((person.x-x)*dx+(person.z-z)*dz)<8) continue
+      const occupied = nearby.some(other=>{
+        if (other===obstacle || other===c) return false
+        const along = (other.p.x-x)*dx+(other.p.z-z)*dz
+        if (Math.abs(along)>8 || along+distance<0 && other.auto) return false
+        const width = other.dir!==undefined ? 1.7 : 2.15+1.25*Math.abs(Math.sin(other.a-heading))
+        return Math.abs((other.p[side]-centre)*right-line)<width
+      })
+      if (!occupied) {
+        target = line
+        break
+      }
+    }
+  }
+  const look = obstacle ? clamp(distance-6,1.8,10) : 4
+  const angle = clamp(Math.atan2((target ?? position)-position,look),-.48,.48)
+  return {obstacle,distance,angle,canPass:target!==null}
+}
+
+function clearStep(n,next,nearby,person) {
+  if (wall(next.x,next.z,.36)) return false
+  if (person && distance2(next,person)<.65 && distance2(next,person)<distance2(n.p,person)) return false
+  for (const other of nearby) {
+    if (other===n) continue
+    if (other.dir!==undefined) {
+      const d = distance2(next,other.p)
+      if (d<.48 && d<distance2(n.p,other.p)) return false
+    } else if (Math.abs(next.x-other.p.x)<3 && Math.abs(next.z-other.p.z)<3) {
+      const d = clearance(next,other)
+      if (d<1.32 && d<clearance(n.p,other)) return false
+    }
+  }
+  return true
+}
+
 export function createTraffic({cars,crowd,pose,seed=63}) {
   const grid = spatialIndex()
   const next = {x:0,z:0}
@@ -128,16 +196,20 @@ export function createTraffic({cars,crowd,pose,seed=63}) {
   function drive(c,dt,time,ride,person) {
     // Ambient cars run along cardinal streets. Resolve obstacles into
     // distances ahead of the bumper and across the lane.
-    const dx = Math.round(Math.sin(c.a)), dz = -Math.round(Math.cos(c.a))
+    const heading = Math.round(c.a/(Math.PI/2))*(Math.PI/2)
+    const dx = Math.round(Math.sin(heading)), dz = -Math.round(Math.cos(heading))
     const {x,z} = c.p
+    const nearby = grid.near(x+dx*7,z+dz*7,16)
+    const lane = passingLine(c,nearby,ride,person,dx,dz,heading)
     let room = stopForLight(time,c,dx,dz,c.velocity ?? c.auto)
+    if (!lane.canPass) room = Math.min(room,lane.distance-11)
     if (person) {
       const px = person.x-x, pz = person.z-z
       const ahead = px*dx+pz*dz
       if (ahead>0 && Math.abs(px*dz-pz*dx)<1.6) room = Math.min(room,ahead-3.8)
     }
-    for (const other of grid.near(x+dx*9,z+dz*9,dx ? 13 : 16,dz ? 13 : 16)) {
-      if (other===c) continue
+    for (const other of nearby) {
+      if (other===c || other===lane.obstacle) continue
       const ox = other.p.x-x, oz = other.p.z-z
       const along = ox*dx+oz*dz, across = ox*dz-oz*dx
       if (along<=0 || along>22) continue
@@ -149,12 +221,13 @@ export function createTraffic({cars,crowd,pose,seed=63}) {
         if (Math.abs(across)<(coming ? 3.7 : 1.6)) room = Math.min(room,along-3.6)
         continue
       }
-      const dot = Math.cos(other.a-c.a)
-      const crossing = Math.sin(other.a-c.a)
+      const dot = Math.cos(other.a-heading)
+      const crossing = Math.sin(other.a-heading)
       if (Math.abs(across)<1.96+1.25*Math.abs(crossing)) {
         // Leave a standing gap, half a second of reaction time, and braking room.
         const lead = Math.max(0,dot*(other.auto ? other.velocity ?? other.auto : 0))
-        room = Math.min(room,along-5.65+lead*lead/8-.5*lead)
+        const space = other===ride && Math.hypot(vx,vz)<.5 ? 11 : 5.65
+        room = Math.min(room,along-space+lead*lead/8-.5*lead)
       } else if (other.auto && Math.abs(crossing)>.9 && across*crossing>0) {
         // When two cars are already inside the intersection at a light
         // change, let the one closer to their shared path clear it first.
@@ -175,11 +248,15 @@ export function createTraffic({cars,crowd,pose,seed=63}) {
 
     // v² = 2 a d, with a comfortable braking rate of 4 m/s². Spawn
     // drivers already slowing down if the stop line is just ahead.
-    const limit = Math.sqrt(8*Math.max(0,room))
+    const maneuver = lane.obstacle || Math.abs(c.a-heading)>.08
+    const limit = Math.min(maneuver ? 5.2 : c.auto,Math.sqrt(8*Math.max(0,room)))
     const speed = c.velocity ?? Math.min(c.auto,limit)
     let velocity = Math.max(speed-8*dt,Math.min(speed+2.6*dt,c.auto,limit))
-    next.x = x+dx*dt*velocity
-    next.z = z+dz*dt*velocity
+    const yaw = c.a, maxTurn = .2*velocity*dt
+    const turn = clamp(heading+lane.angle-yaw,-maxTurn,maxTurn)
+    c.a += turn
+    next.x = x+Math.sin(c.a)*dt*velocity
+    next.z = z-Math.cos(c.a)*dt*velocity
     const wrap = Math.abs(next.x)>285 || Math.abs(next.z)>285
     if (wrap) {
       next.x -= dx*570
@@ -191,9 +268,9 @@ export function createTraffic({cars,crowd,pose,seed=63}) {
       c.p.z = next.z
       pose(c)
       if (wrap) index()
-    }
+    } else c.a = yaw
     c.velocity = velocity
-    c.obj.userData.drive(dt,velocity,0,(velocity-speed)/dt)
+    c.obj.userData.drive(dt,velocity,velocity ? turn/maxTurn : 0,(velocity-speed)/dt)
   }
 
   function walk(n,i,dt,time,ride,person,eye) {
@@ -210,7 +287,7 @@ export function createTraffic({cars,crowd,pose,seed=63}) {
     const home = road + toward*10.85 + n.dir*.45
     const variation = (Math.imul(i+1+(seed|0),2654435761)>>>0)/4294967296
     const pace = 1.32 + .36*variation
-    let target = home, wait = false
+    let target = home, wait = false, oncoming = false
     const crosswalk = (street(p[axis])-p[axis])*n.dir
     if (crosswalk>=8.4 && crosswalk<8.65 && Math.abs(ix)<=240 && Math.abs(iz)<=240) {
       // Start only if there's enough green and clearance time left to
@@ -232,36 +309,52 @@ export function createTraffic({cars,crowd,pose,seed=63}) {
       target = home + (person[side]>home ? -1.15 : 1.15)
       if (distance2(p,person)<.85 && (person[axis]-p[axis])*n.dir>0) wait = true
     }
-    for (const other of grid.near(p.x,p.z,7)) {
+    const nearby = grid.near(p.x,p.z,7)
+    for (const other of nearby) {
       if (other===n) continue
       const ahead = (other.p[axis]-p[axis])*n.dir
       const offset = other.p[side]-p[side]
       if (other.dir!==undefined) {
-        if (ahead>0 && ahead<.95 && Math.abs(offset)<.78) wait = true
-      } else if (ahead>0 && ahead<5 && Math.abs(offset)<3) {
-        if (other.auto || other===ride) {
-          if (gap(p.x,p.z,other)<1.7) wait = true
-        } else {
-          target = home + (other.p[side]>home ? -1.6 : 1.6)
+        if (!!other.alongX===n.alongX) {
+          if (ahead>0 && ahead<.95 && Math.abs(offset)<.78) wait = true
+          if (n.dir!==other.dir && ahead> -1.2 && ahead<2.8 && Math.abs(offset)<2.8) oncoming = true
+        } else if (ahead>0 && ahead<1.4 && Math.abs(offset)<1.4 && offset*other.dir<0) {
+          // At a corner let the walker nearer the shared point go first.
+          if (ahead>Math.abs(offset) || ahead===Math.abs(offset) && n.alongX) wait = true
         }
+      } else if (ahead> -3 && ahead<6 && Math.abs(offset)<4) {
+        if (other.auto || other===ride && vx*vx+vz*vz>.25) {
+          if (ahead>0 && clearance(p,other)<1.7) wait = true
+          continue
+        }
+        const width = 1.55+1.25*Math.abs(n.alongX ? Math.cos(other.a) : Math.sin(other.a))
+        if (Math.abs(other.p[side]-home)>width) continue
+        const shift = (Math.sign(home-other.p[side]) || n.dir)*width
+        target = other.p[side]+shift
+        if ((target-road)*toward>13.5 || (target-road)*toward<8.15) target -= 2*shift
       }
+    }
+    // Opposing walkers can wind up on the same side of a parked car.
+    // Let the one with space on their side step further out until clear.
+    if (oncoming && !n.evade && (target-home)*n.dir>=0) {
+      target = road+toward*clamp((target+n.dir-road)*toward,8.35,13.35)
     }
     const speed = n.stun ? 0 : n.panic ? 4.9 : pace
     const sideways = Math.max(-speed*.86,Math.min(speed*.86,(target-p[side])*2.4))
     const forward = wait ? 0 : n.dir*Math.sqrt(Math.max(0,speed*speed-sideways*sideways))
     next[axis] = p[axis]+forward*dt
     next[side] = p[side]+sideways*dt
-    // Slide along the side of a parked car until clear of its bumper.
-    for (const c of grid.near(next.x,next.z,4)) {
-      if (c.dir!==undefined) continue
-      const d = clearance(next,c)
-      if (d<1.32 && d<clearance(p,c)) {
+    // At a bumper the diagonal step may be blocked even when there is
+    // space to step sideways. At a door the reverse can be true.
+    if (!clearStep(n,next,nearby,person)) {
+      next[axis] = p[axis]
+      if (Math.abs(sideways)<.01 || !clearStep(n,next,nearby,person)) {
         next[side] = p[side]
-        if (clearance(next,c)<clearance(p,c)) next[axis] = p[axis]
+        next[axis] = p[axis]+forward*dt
+        if (!clearStep(n,next,nearby,person)) next[axis] = p[axis]
       }
     }
-    const moving = !wall(next.x,next.z,.36)
-    const dx = moving ? next.x-p.x : 0, dz = moving ? next.z-p.z : 0
+    const dx = next.x-p.x, dz = next.z-p.z
     p.x += dx
     p.z += dz
     p.y = ground(p.x,p.z)+.02

@@ -28,6 +28,7 @@ function streetBatches(scene,height) {
     let count=0
     builders.push(()=>{
       const mesh=new T.InstancedMesh(geometry,material,count)
+      mesh.userData.streetReflection=!!(cast&&material.map)
       mesh.frustumCulled=false
       mesh.castShadow=cast
       mesh.receiveShadow=!material.isMeshBasicMaterial
@@ -120,7 +121,6 @@ export function props(scene,height) {
   const box=batch(new T.BoxGeometry())
   const post=batch(new T.CylinderGeometry(.5,.5,1,9))
   const cone=batch(new T.CylinderGeometry(.25,.5,1,8,1,true))
-  const crown=batch(new T.IcosahedronGeometry(1))
   const glow=batch(new T.BoxGeometry(),new T.MeshBasicMaterial(),false)
   const fine=batch(new T.CylinderGeometry(.5,.5,1,8),undefined,false,115)
   const hood=batch(new T.CylinderGeometry(.16,.16,1,8,1,true,PI/2,PI),
@@ -144,7 +144,7 @@ export function props(scene,height) {
     place(x,height(x,z)+.15+rise,z,size,1,size,0xffffff,0,pitch,roll)
   }
   const contact=(x,z,size,rise=0)=>onSlope(shade,x,z,size,.009+rise)
-  const {tree,border}=planting({batch,paint,random,height,contact,onSlope,cone,crown})
+  const {tree,border}=planting({batch,paint,random,height,contact,onSlope})
 
   const steel=0x303739, trim=0x626865
   function lamp(x,z,side) {
@@ -223,9 +223,22 @@ export function props(scene,height) {
       if(iz<8) {
         lamp(x+s*8.83,z+(s===1?39:21),s)
         const tx=x+s*9.28
-        const tz=z+26+random()*7
-        tree(tx,tz,ix%3===1 && (ix!==4||iz!==4),.87+random()*.18)
-        if(ix===4 || random()>.26){
+        if(x===0&&z===0){
+          // Stagger crowns above Hyde so the descending road and the
+          // bridge remain visible between them from street level.
+          if(s<0){
+            tree(-11.7,46.2,true,1.06,false,9.45)
+            tree(tx,28,false,.94)
+            border(-11.7,46.2,8)
+          }else{
+            tree(tx,44.7,true,.98,false,8.53)
+            tree(tx,29.5,true,.85,false,10.5)
+            border(tx,44.7,7)
+          }
+        }else{
+          tree(tx,z+26+random()*7,ix%3===1,.87+random()*.18)
+        }
+        if((x!==0||z!==0)&&(ix===4 || random()>.26)){
           const fz=z+(ix===4?44+random()*2:(s===1?15:45))
           tree(tx,fz,ix===4,.8+random()*.22)
           if(ix===4||random()<.23)border(tx,fz,6)
@@ -236,15 +249,16 @@ export function props(scene,height) {
       if(ix<8) {
         const tz=z+s*9.32
         if(x===0&&z===60&&s===-1){
-          tree(21,tz,false,1.06)
-          border(21,tz,7)
+          tree(16.6,tz,false,1.27)
+          border(16.6,tz,7)
           hydrant(12.87,tz)
         }else{
           const tx=x+16+random()*2
           tree(tx,tz,iz===0,.82+random()*.24)
         }
         if(x===-60&&z===60&&s===-1)hydrant(-12.74,tz)
-        if(random()>.28||iz===5)tree(x+42+random()*2,tz,iz===0,.79+random()*.23)
+        if(x===-60&&z===60&&s===-1)tree(-23,tz,false,.93)
+        else if(random()>.28||iz===5)tree(x+42+random()*2,tz,iz===0,.79+random()*.23)
       }
     }
   }
@@ -274,10 +288,12 @@ export function props(scene,height) {
       for(const off of [-.65,.65]){
         fine(x+off,y-.04,z,.105,.24,.105,0xbeb9a8)
         const point=[x+off,y,z]
-        if(previous)span([previous[0]+off,previous[1],previous[2]],point,1.21+random()*.32,.034)
+        // The left feeder crosses at Lombard instead of running across the
+        // open view down the hill. The lower blocks pick up the other side.
+        if(previous && !(s<0 && j===1))span([previous[0]+off,previous[1],previous[2]],point,1.21+random()*.32,.022)
       }
       previous=[x,y,z]
-      if(s===1&&(j===1||j===-1||j===-3||j===3)){
+      if(s===1&&(j===1||j===0||j===-1||j===-3||j===3)){
         const left=height(-x,z)+8.76
         for(const off of [-.65,.65]){
           span([-x+off,left,z],[x+off,y,z],off<0 ? .73 : 1.07,off<0 ? .037 : .022)

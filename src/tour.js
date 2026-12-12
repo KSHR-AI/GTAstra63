@@ -2,11 +2,11 @@ import {sitInCar} from './driving.js'
 import {lens} from "./lens.js"
 // Six continuous camera moves, each four seconds long. No external footage.
 // Sampling at a supplied time lets offline recording use the same scene as playback.
-export function createTour({camera,scene,player,cars,crowd,ground,pose,light,renderer}){
+export function createTour({camera,scene,player,cars,crowd,ground,pose,light,renderer,reflect}){
  const finish=lens(renderer)
  const coupe=cars[0]
  const start=cars.map(c=>c.p.clone())
- const walkers=crowd.map(n=>n.p.z)
+ const walkers=crowd.map(n=>n.p.clone())
  let last=0
  function shot(fov,x,y,z,tx,ty,tz){
   camera.fov=fov
@@ -65,14 +65,16 @@ export function createTour({camera,scene,player,cars,crowd,ground,pose,light,ren
    shot(51,-13-u*6,2.6+u*12,-331-u*10,-161,42+u*9,-462)
   }
   for(const [i,n] of crowd.entries()){
-   n.p.z=walkers[i]+n.dir*t*1.4
+   n.p.copy(walkers[i])
+   n.p[n.alongX?'x':'z']+=n.dir*t*1.4
    n.obj.visible=Math.abs(n.p.z)<276&&n.p.distanceTo(camera.position)<100
    if(!n.obj.visible)continue
    n.p.y=ground(n.p.x,n.p.z)+.02
-   n.obj.rotation.y=n.dir>0?Math.PI:0
+   n.obj.rotation.y=n.alongX?-n.dir*Math.PI/2:n.dir>0?Math.PI:0
    n.obj.userData.animate(t+i,1.4,false,false)
   }
   light(camera,camera.position,t)
+  reflect(cut>=1&&cut<=3?coupe:null)
   finish(scene,camera,cut===3&&u>.01&&dt<.09?.18:0)
  }
 }

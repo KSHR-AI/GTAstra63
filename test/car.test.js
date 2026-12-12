@@ -17,7 +17,9 @@ test('each hinged door clears both the sill and the view through its window',()=
       return ray.intersectObject(cabin)
     }
     for(const side of [-1,1]) {
-      const panel=across(side,.49)[0].object
+      const hit=across(side,.49)[0]
+      const panel=hit.object
+      assert.ok(hit.face.normal.x*side>.93,'shadow bias must point out of each door')
       const pane=across(side,1.13)[0].object
       assert.equal(pane.parent,panel)
       assert.ok(pane.material.transparent && pane.material.opacity<1)
@@ -33,6 +35,19 @@ test('each hinged door clears both the sill and the view through its window',()=
       assert.equal(across(side,.49)[0].object,panel)
     }
   }
+})
+
+test('the hero reflection probe affects all polished parts without changing traffic',()=>{
+  const hero=car(),traffic=car()
+  const cube=new T.CubeTexture()
+  for(const material of hero.userData.reflectionMaterials) {
+    assert.ok(material.isMeshStandardMaterial)
+    material.envMap=cube
+  }
+  hero.levels[0].object.traverse(node=>{
+    if(node.isMesh && node.material.isMeshStandardMaterial)assert.equal(node.material.envMap,cube)
+  })
+  for(const material of traffic.userData.reflectionMaterials)assert.equal(material.envMap,null)
 })
 
 test('steering and sprung roll preserve independent wheel contact heights',()=>{
