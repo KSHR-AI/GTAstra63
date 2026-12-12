@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Mesh,Raycaster,Vector3} from 'three'
-import {terraces} from '../src/juniper-terraces.js'
+import {terraces,sideBanks} from '../src/juniper-terraces.js'
 import {southWidth,southEnd} from '../src/south-ridge.js'
 
 const chunks=[]
@@ -58,4 +58,42 @@ test('the Taylor overlook clears both ground-floor returns and sees the stair be
     surfaces.add(Math.round(uv.y*8))
   }
   assert.equal(surfaces.size,3,'slope, roadway and stairs need distinct finishes')
+})
+
+test('both side streets support the houses and leave the lowest sashes visible',()=>{
+  const backdrop=chunks.slice()
+  sideBanks(geometry=>{
+    const {position,normal,uv}=geometry.attributes
+    for(let i=0;i<position.count;i++){
+      assert.ok(Math.abs(position.getX(i))>=southWidth)
+      assert.ok(position.getZ(i)<=southEnd)
+      assert.equal(uv.getX(i),0)
+      assert.ok(new Vector3().fromBufferAttribute(normal,i).length()>.99)
+    }
+    backdrop.push(new Mesh(geometry))
+  })
+  for(const side of [-1,1]){
+    // Waterline to Reservoir, including the cross-street view at z=420.
+    const eyes=side>0?[19,19.4,20.23,21.3,22,22.6,22.82]:[21,21.4,22.23,23.4,24.3,24.9,25.08]
+    const centres=side>0?[4,7.4,11,14.4,17.5,21.4,23.2]:[4.6,8.4,12.5,16.4,20,23.9,25.7]
+    for(const [i,y] of centres.entries()){
+      const z=383+i*20
+      const eye=new Vector3(side*130,eyes[i],Math.min(z-3,490))
+      for(const offset of [-7,7]){
+        const target=new Vector3(side*(151.5+4*Math.sin((i+1)*5)),y,z+offset)
+        const ray=new Raycaster(eye.clone(),target.clone().sub(eye).normalize())
+        const hit=ray.intersectObjects(backdrop)[0]
+        assert.ok(hit&&hit.point.distanceTo(target)<.01&&hit.uv.x>0,'buried bay at '+target.toArray())
+        // Decode the actual storey at this hit, not just a glazed upper floor.
+        const {uv}=hit.object.geometry.attributes
+        const floors=uv.array[hit.face.a*2+1]%2048/32
+        const row=hit.uv.y*65535%2048/32
+        assert.ok(Math.abs(floors-row-.5)<.27,'missed the bottom pane at '+target.toArray())
+        ray.ray.origin.copy(target).x+=side*.1
+        ray.ray.direction.set(0,-1,0)
+        const lot=ray.intersectObjects(backdrop)[0]
+        assert.ok(lot&&lot.uv.x===0&&lot.distance>.65&&lot.distance<5,'missing yard at '+target.toArray())
+      }
+    }
+  }
 })

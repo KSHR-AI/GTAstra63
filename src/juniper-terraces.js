@@ -1,5 +1,5 @@
 import {BufferGeometry,Color,Float32BufferAttribute,Uint16BufferAttribute,MathUtils} from 'three'
-import {bankFinish,bankV,reservoirBank} from './reservoir-bank.js'
+import {bankFinish,bankV,reservoirBank,sideBank,sideGrade,cornerPlinth} from './reservoir-bank.js'
 import {height} from './street-surface.js'
 import {southEnd,southWidth,southStreets} from './south-ridge.js'
 
@@ -96,22 +96,22 @@ export const terraceTint=`
 const paint=[0x758c8f,0xc4ab8e,0x995e4d,0xc4bca2,0xa17962,0x70847a,0x977471,0xc69b6a]
 const trim=0xd5c5a8,zinc=0x45464a
 
-// Submit static chunks to the existing scenery draw. A south-facing
-// camera cannot see the back or underside of any of the southern blocks.
-export function terraces(submit){
+function panels(submit){
   const tint=new Color()
-  let positions=[],colors=[],uv=[],indices=[]
+  const positions=[],colors=[],uv=[],indices=[]
   function quad(a,b,c,d,color,shade=1,bays=0,floors=0,id=0){
     const start=positions.length/3
     tint.set(color)
-    positions.push(...a,...b,...c,...d)
-    for(let i=0;i<4;i++){
+    positions.push(...a,...b,...c)
+    if(d)positions.push(...d)
+    for(let i=0;i<(d?4:3);i++){
       const s=i<2?shade:1
       colors.push(tint.r*s,tint.g*s,tint.b*s)
       if(bays)uv.push(1+(i===1||i===2?16*bays:0),id*2048+(i<2?32*floors:0))
       else uv.push(0,bankV(id,i<2))
     }
-    indices.push(start,start+1,start+2,start,start+2,start+3)
+    indices.push(start,start+1,start+2)
+    if(d)indices.push(start,start+2,start+3)
   }
   function flush(){
     const g=new BufferGeometry()
@@ -121,8 +121,21 @@ export function terraces(submit){
     g.setIndex(indices)
     g.computeVertexNormals()
     submit(g)
-    positions=[];colors=[];uv=[];indices=[]
+    positions.length=colors.length=uv.length=indices.length=0
   }
+  return {quad,flush,positions}
+}
+
+export function sideBanks(submit){
+  const {quad,flush}=panels(submit)
+  for(const side of [-1,1])sideBank(quad,side)
+  flush()
+}
+
+// Submit static chunks to the existing scenery draw. A south-facing
+// camera cannot see the back or underside of any of the southern blocks.
+export function terraces(submit){
+  const {quad,flush,positions}=panels(submit)
   function face(x,z,u,v,y,h,color,id,columns){
     const bays=id===undefined?0:columns??Math.max(1,Math.round(Math.hypot(x-u,z-v)/2.95))
     quad([x,y,z],[u,y,v],[u,y+h,v],[x,y+h,z],color,bays?.26:.76,bays,Math.round(h/3.18),id)
@@ -280,14 +293,38 @@ export function terraces(submit){
   for(let i=0;i<4;i++)house(i%2?-1:1,598+i*29,20,16,2+i%2,3*i+1,false)
   flush()
 
-  // Cross-street views look down the outside shoulders of the saddle.
+  // The old first pair stood below the waterline. Begin on the quay,
+  // preserving the original indices, colours and heights uphill.
   for(const side of [-1,1]){
     for(let row=0;row<2;row++){
-      for(let i=0;i<8;i++){
+      for(let i=1;i<8;i++){
         const x=side*(161+row*34+4*Math.sin(i*5)),z=363+20*i
         const id=(i*13+row*7+(side>0?1:5))%23
         const top=height(x,z)-46*(1-MathUtils.smoothstep(z,311,438))+9+id%4*3+row*5
-        block(x,z,19,17,top-32,32,paint[id%8],id,true)
+        // Keep the roofline. End glazing on the same bench as the yard.
+        const base=i===7&&!row?cornerPlinth(side)-.12:sideGrade(side,Math.abs(x)-9.5,i)-.14
+        if(i>=6){
+          // The last two lots slope across the depth of each house.
+          const foot=(u,v,a,b)=>face(u,v,a,b,base-5,5,0x665b4d)
+          const l=x-9.5,r=x+9.5,f=z-8.5,b=z+8.5
+          foot(r,f,l,f)
+          foot(l,f,l,b)
+          foot(l,b,r,b)
+          foot(r,b,r,f)
+        }
+        block(x,z,19,17,base,top-base,paint[id%8],id,true)
+        if(!row&&i>=2&&i<=5){
+          // Double doors under a sloping metal hood, in
+          // the third or fourth bay at the head of the outside stair.
+          const door=z+(id%2?1:-1)*17/12
+          const at=(depth,u,h)=>[x-side*(9.5+depth),base+h,door+side*u]
+          const panel=(d,w,h,color)=>quad(at(d,-w,0),at(d,w,0),at(d,w,h),at(d,-w,h),color,.62)
+          panel(.035,1.24,2.8,trim)
+          panel(.063,.98,2.57,0x302d2a)
+          for(const u of [-.46,.46])quad(at(.085,u-.35,1),at(.085,u+.35,1),
+            at(.085,u+.35,2.39),at(.085,u-.35,2.39),0x48606a)
+          quad(at(1.64,-1.55,2.52),at(1.64,1.55,2.52),at(0,1.55,2.94),at(0,-1.55,2.94),0x42635b)
+        }
         if(id%2)block(x,z,7,9,top,2.3,zinc,undefined,true)
         face(x-side*9.7,z-8.6*side,x-side*9.7,z+8.6*side,top-.32,.35,trim)
       }

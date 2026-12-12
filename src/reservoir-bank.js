@@ -1,3 +1,7 @@
+import {MathUtils} from 'three'
+import {height} from './street-surface.js'
+import {southWidth,southEnd} from './south-ridge.js'
+
 // On the untextured U=0 strip, use V to mark the surfaces of the cut.
 // Keep the packed tree masks and terrace windows in their own U ranges.
 const stone=1,asphalt=2,paving=3,steps=4,curb=5,slope=6
@@ -11,6 +15,9 @@ export const bankFinish=`
   if(cellId<-.5 && cellId> -1.5 && frontage.y>0. && length(vViewPosition)<185.){
     vec2 at=juniperPosition.xz;
     float surface=round(frontage.y*8.);
+    // Run the same lane markings up the narrower side streets.
+    if(surface==${asphalt}. && at.y<502.)at=vec2(at.y-377.,508.+(abs(at.x)-139.)*1.2);
+    if(surface==${steps}. && at.y<492.)at.x=118.5+(abs(at.x)-145.16)*3.;
     vec2 pixel=clamp(fwidth(at),.001,1.);
     vec3 coat=diffuseColor.rgb;
     if(surface==${asphalt}.){
@@ -92,7 +99,14 @@ export function reservoirBank(submit,grade,columns){
     const far=point(514,x=>grade(x,514)-.53)
     const lip=point(514,x=>grade(x,517)-.1)
     const lot=point(521,x=>grade(x,521))
-    span(near,crest,0x817862,.75,slope)
+    if(l===southWidth||r===-southWidth){
+      // The side lane meets Reservoir through a break in the bank.
+      const cut=(line,x)=>[x,MathUtils.lerp(line[0][1],line[1][1],(x-l)/(r-l)),line[0][2]]
+      const a=l>0?134:-144,b=l>0?144:-134
+      span([near[0],cut(near,a)],[crest[0],cut(crest,a)],0x968979,.75,paving)
+      span([cut(near,a),cut(near,b)],[cut(crest,a),cut(crest,b)],0x42434a,.76,asphalt)
+      span([cut(near,b),near[1]],[cut(crest,b),crest[1]],0x968979,.75,paving)
+    }else span(near,crest,0x817862,.75,slope)
     span(far,near,0x42434a,.85,asphalt)
     if(l===-12){
       span(lot,far,0x454449)
@@ -119,7 +133,7 @@ export function reservoirBank(submit,grade,columns){
 
   // The outside shoulders meet the buildings on a stone plinth.
   for(const side of [-1,1]){
-    const x=side*149.7,y=side>0?21.68:24.22
+    const x=side*149.7,y=cornerPlinth(side)
     const l=side>0?492:511.5,r=side>0?511.5:492
     quad([x,y-4,l],[x,y-4,r],[x,y,r],[x,y,l],0x746c61,.4,stone)
   }
@@ -161,5 +175,95 @@ export function reservoirBank(submit,grade,columns){
       }
       quad(p(x-.055,1,1.1),p(x+.055,1,1.1),p(x+.055,0,1.1),p(x-.055,0,1.1),0x293437)
     }
+  }
+}
+
+export const cornerPlinth=side=>side>0?21.68:24.22
+
+// One cut per pair of houses. The last cut follows the two panels at
+// the Reservoir junction exactly, including the break at x = ±160.
+export function sideGrade(side,x,i){
+  const crest=u=>height(side*u,southEnd)-.07
+  if(i<6)return [1.6,2.6,5.8,9.4,12.8,15.9][i]+(side<0?.5*i:0)
+  const l=x<160?southWidth:160,r=x<160?160:208
+  return crest(l)+(crest(r)-crest(l))*(x-l)/(r-l)
+}
+
+export function sideBank(quad,side){
+  // Work outwards from the parapet, reversing winding on the west bank.
+  const same=(a,b)=>a[0]===b[0]&&a[1]===b[1]&&a[2]===b[2]
+  function span(a,b,c,d,color,kind,shade=.76){
+    if(side<0)[a,b,c,d]=[b,a,d,c]
+    // Curb and cut faces close to a triangle at the ends.
+    if(same(b,c))c=d
+    if(c===d||same(a,d))d=null
+    quad(a,b,c,d,color,shade,0,0,kind)
+  }
+  const p=(x,y,z)=>[side*x,y,z]
+  const edge=z=>p(southWidth,height(side*southWidth,z)-.07,z)
+  const lot=(x,i,z)=>p(x,sideGrade(side,x,i),z)
+  const road=(x,i,z)=>p(x,sideGrade(side,x,i)-(i===6?0:.58),z)
+  const lip=(x,i,z)=>p(x,sideGrade(side,x,i)-(i===6?0:.36),z)
+  const hill=(x,z)=>p(x,height(side*x,z)-.07-46*(1-MathUtils.smoothstep(z,311,438)),z)
+  // Carry the rear edge of each cut out to the natural shoulder.
+  function shoulder(f,b,near,far){
+    span(far,hill(274,b),hill(274,f),near,0x716e4e)
+    span(hill(274,b),hill(380,b),hill(380,f),hill(274,f),0x716e4e)
+  }
+  // Hold the mouth of the inlet open to the moorings. Start the lane
+  // on a low apron above the water instead of planting houses in it.
+  const quay=370
+  let f=294
+  for(const b of [311,333,352,quay]){
+    const toe=z=>z===quay?road(134,0,z):p(151,-5,z)
+    span(edge(b),toe(b),toe(f),edge(f),0x726750,slope)
+    span(toe(b),hill(208,b),hill(208,f),toe(f),0x76684f)
+    shoulder(f,b,hill(208,f),hill(208,b))
+    f=b
+  }
+  for(let i=1;i<=6;i++){
+    const b=i===6?southEnd:373+20*i
+    const near=x=>road(x,i-1,f),far=x=>road(x,i,b)
+    span(edge(b),far(134),near(134),edge(f),0x817862,slope)
+    span(far(134),far(144),near(144),near(134),0x42434a,asphalt)
+    span(near(144),far(144),lip(144,i,b),lip(144,i-1,f),0x877e6b,curb)
+    span(lip(144,i,b),lip(146,i,b),lip(146,i-1,f),lip(144,i-1,f),0xaa9b86,paving)
+    span(lip(146,i-1,f),lip(146,i,b),lot(146,i,b),lot(146,i,f),0x857663,stone,.48)
+    for(const [l,r] of i<6?[[146,208]]:[[146,160],[160,208]]){
+      span(lot(l,i,b),lot(r,i,b),lot(r,i,f),lot(l,i,f),0x948570,paving,.66)
+      const below=x=>i===1?p(x,-3,f):lot(x,i-1,f)
+      span(below(r),below(l),lot(l,i,f),lot(r,i,f),0x786a58,stone,.46)
+    }
+    shoulder(f,b,lot(208,i,f),lot(208,i,b))
+    const foot=i===1?hill(208,f):lot(208,i-1,f)
+    span(hill(274,f),foot,lot(208,i,f),hill(274,f),0x70644c)
+    // Short stoops run up the grade from the sidewalk. Return the
+    // exposed stringer into the landing and pin the iron rail to it.
+    if(i>=2&&i<=5){
+      // Continue the guard along the open edge of the forecourt.
+      const rail=(z,h)=>p(146.1,sideGrade(side,146,i)+h,f+z)
+      for(let j=0;j<=5;j++){
+        const z=.12+j*1.84
+        span(rail(z,0),rail(z+.1,0),rail(z+.1,.95),rail(z,.95),0x283637)
+      }
+      span(rail(.1,.89),rail(9.45,.89),rail(9.45,1),rail(.1,1),0x283637)
+      const start=lip(146,i-1,f)[1],end=lip(146,i,b)[1]
+      const tread=(x,t,h=0)=>p(x,MathUtils.lerp(start,end+.36,t)+h,f+t*9.6)
+      const outside=(t,h=0)=>tread(144.36,t,h)
+      span(outside(1),tread(146,1),tread(146,0),outside(0),0xb0a38d,steps)
+      span(outside(0,-.22),outside(1,-3),outside(1),outside(0),0x8c7f6e,stone)
+      span(outside(1,-3),tread(146,1,-3),tread(146,1),outside(1),0x756859,stone)
+      for(let j=0;j<=3;j++){
+        const t=j/3
+        span(outside(t,-.05),outside(t+.01,-.05),outside(t+.01,.94),outside(t,.94),0x253337)
+      }
+      span(outside(0,.9),outside(1,.9),outside(1,1),outside(0,1),0x253337)
+    }
+    f=b
+  }
+  for(const x of [134,144]){
+    const r=x===134?144:146
+    const deck=x===134?road:lip
+    span(p(r,-3,quay),p(x,-3,quay),deck(x,0,quay),deck(r,0,quay),0x726858,stone)
   }
 }
