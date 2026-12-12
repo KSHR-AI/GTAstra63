@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {seaLionSkin} from './sea-lion-skin.js'
 
 // Short, combed hairs over mottled underfur. The longitudinal grain
 // follows each loft from its base to the nose or tip of a flipper.
@@ -38,13 +39,9 @@ function coatMap(){
   return {map:texture(pixels),roughnessMap:texture(gloss)}
 }
 
-// Profiles run tail-first along +X. Each cross section lists the spine
-// position, dorsal and lateral radii, and tilt of the local frame. A single
-// weighted skin bridges the thick shoulders, flexible neck and short muzzle.
 export function colony(specimens) {
   const buffers=()=>({positions:[],colors:[],indices:[],joints:[],weights:[],uv:[]})
   const near=buffers(),far=buffers(),bones=[]
-  const mix=T.MathUtils.lerp
   function joint(parent,x,y,z=0){
     const b=new T.Bone()
     b.position.set(x,y,z)
@@ -56,41 +53,24 @@ export function colony(specimens) {
     bones.push(b)
     return b
   }
-  function loft(rings,n,tint,bone,belly=false,detail=false,transverse=false,smoothFrom=Infinity) {
-    const profile=rings.map(([x,y,ry,rz,angle=0,z=0,fade=1,second=bone,weight=1])=>
-      ({shape:[x,y,ry,rz,angle,z,fade],skin:new Map(second===bone?[[bone,1]]:[[bone,1-weight],[second,weight]])}))
-    const smooth=[]
-    for(let i=0;i<profile.length;i++){
-      const b=profile[i],c=profile[i+1]
-      smooth.push(b)
-      if(!c||i<smoothFrom||i%2===0)continue
-      const a=profile[i-1]??b,d=profile[i+2]??c
-      const shape=b.shape.map((value,j)=>{
-        const next=c.shape[j]
-        const middle=mix(value,next,.5)+(next-a.shape[j]-d.shape[j]+value)/16
-        return j<2?middle:T.MathUtils.clamp(middle,Math.min(value,next),Math.max(value,next))
-      })
-      const skin=new Map()
-      for(const [joint,weight] of b.skin)skin.set(joint,weight*.5)
-      for(const [joint,weight] of c.skin)skin.set(joint,(skin.get(joint)??0)+weight*.5)
-      smooth.push({shape,skin})
-    }
-    emit(near,smooth,n,tint,belly,transverse)
-    if(!detail)emit(far,profile,Math.max(6,Math.ceil(n*.5)),tint,belly)
+  // Small facial features move rigidly with the head, eyelids or jaw.
+  function loft(rings,n,tint,bone,detail=true,transverse=false){
+    emit(near,rings,n,tint,bone,transverse)
+    if(!detail)emit(far,rings,Math.max(6,Math.ceil(n*.5)),tint,bone)
   }
-  function emit({positions,colors,indices,joints,weights,uv},rings,n,tint,belly,transverse=false) {
+  function emit({positions,colors,indices,joints,weights,uv},rings,n,tint,bone,transverse=false){
     let row=0,length=0
-    for(const {shape:[x,y,ry,rz,angle,z,fade],skin} of rings) {
+    for(const [x,y,ry,rz,angle=0,z=0,fade=1] of rings){
       const start=positions.length/3
       let sidewaysX=0,sidewaysZ=1
       if(transverse){
-        const a=rings[Math.max(row-1,0)].shape,b=rings[Math.min(row+1,rings.length-1)].shape
+        const a=rings[Math.max(row-1,0)],b=rings[Math.min(row+1,rings.length-1)]
         const dx=b[0]-a[0],dz=b[5]-a[5],length=Math.hypot(dx,dz)
         sidewaysX=-dz/length
         sidewaysZ=dx/length
       }
       if(row){
-        const [px,py,r,,,pz]=rings[row-1].shape
+        const [px,py,r,,,pz=0]=rings[row-1]
         length+=Math.hypot(x-px,y-py,z-pz,.56*(ry-r))
       }
       for(let i=0;i<n;i++){
@@ -98,19 +78,12 @@ export function colony(specimens) {
         positions.push(x-ry*h*Math.sin(angle)+rz*d*sidewaysX,y+ry*h*Math.cos(angle),z+rz*d*sidewaysZ)
         // Mirror at the dorsal ridge to avoid a UV seam around the spine.
         uv.push(1.83*length,Math.min(i,n-i)*4/n+x*.06)
-        const markings=.053*Math.sin(13*x+3*d)+.037*Math.sin(26*x-7*d+4*h)
-        const v=fade*(belly ? 1-.25*h+markings : 1)
-        colors.push(tint.r*v,tint.g*v*(belly?1-.049*h:1),tint.b*v*(belly?1-.087*h:1))
-        let slot=0
-        for(const [joint,weight] of skin){
-          joints.push(joint.userData.id)
-          weights.push(weight)
-          slot++
-        }
-        for(;slot<4;slot++){joints.push(0);weights.push(0)}
+        colors.push(tint.r*fade,tint.g*fade,tint.b*fade)
+        joints.push(bone.userData.id,0,0,0)
+        weights.push(1,0,0,0)
         if(row) {
           const k=start+i,l=start+(i+1)%n
-          if(rings[row-1].shape[2]>1e-8)indices.push(k-n,l-n,k)
+          if(rings[row-1][2]>1e-8)indices.push(k-n,l-n,k)
           if(ry>1e-8)indices.push(l-n,l,k)
         }
       }
@@ -123,7 +96,7 @@ export function colony(specimens) {
       const a=Math.PI*(j/4-.5),s=Math.cos(a)
       rings.push([x+w*Math.sin(a),y,h*s,d*s,0,z])
     }
-    loft(rings,n,new T.Color(col),bone,false,detail)
+    loft(rings,n,new T.Color(col),bone,detail)
   }
   const rigs=specimens.map(({coat,upright:u,bulk})=>{
     const fur=new T.Color(coat), leather=fur.clone().lerp(new T.Color(0x302521),.63)
@@ -134,70 +107,50 @@ export function colony(specimens) {
     const head=joint(chest,x,y), jaw=joint(head,x+.046,y-.041)
     const fins=[],feet=[],eyes=joint(head,x+.072,y+.043)
     jaw.name='Jaw'
-    const h=bulk
-    loft([
-      [-1.02,.081,.012,.025,0,0,.5],
-      [-.945,.103,.078,.107,0,0,.68],
-      [-.85,.125,.105,.14,0,0,.74],
-      [-.69,.162,.15,.185],
-      [-.51,.196,.194,.232],
-      [-.29,.241,.245,.274*h],
-      [-.078,.275,.28,.31*h,0,0,1,chest,.22],
-      [.086,.286+.03*u,.291+.029*u,.313*h,.14*u,0,1,chest,.68],
-      [.24-.029*u,.3+.086*u,.289+.063*u,.303*h,.48*u,0,.98,chest],
-      [.37-.082*u,.306+.176*u,.255+.069*u,.265*h,.84*u,0,.94,chest],
-      [.505-.17*u,.31+.266*u,.224+.048*u,.229*h,1.04*u,0,1.04,chest],
-      [.57-.205*u,.304+.331*u,.21+.039*u,.214*h,1.13*u,0,.89,chest],
-      [.65-.248*u,.296+.405*u,.19+.031*u,.193*h,1.08*u,0,.99,chest],
-      [.726-.292*u,.294+.485*u,.163+.026*u,.168*h,.97*u,0,1.11,chest],
-      [x-.138+.12*u,y-.157*u,.141+.023*u,.144,.74*u,0,1.03,chest],
-      [x-.103+.116*u,y-.082*u,.125+.02*u,.128,.49*u,0,1.05,head,.62],
-      [x+.063,y,.091,.104,0,0,.75,head]
-    ],18,fur,root,true,false,false,7)
-
-    loft([
-      [x-.159,y,.017,.019],
-      [x-.137,y+.01,.083,.079],
-      [x-.083,y+.018,.128,.118],
-      [x-.017,y+.028,.138+.025*u,.134],
-      [x+.042,y+.026,.126+.014*u,.131],
-      [x+.091,y+.02,.092,.109,0,0,.87],
-      [x+.128,y+.01,.068,.095],
-      [x+.194,y+.004,.056,.079,0,0,1.39],
-      [x+.227,y+.006,.037,.058,0,0,1.18],
-      [x+.239,y+.008,.023,.028]
-    ],14,fur,head,true,false,false,1)
+    for(const s of [-1,1]){
+      fins.push(joint(chest,.176,.311,s*.273))
+      feet.push(joint(root,-.84,.126,s*.082))
+    }
+    const rig={root,chest,head,jaw,fins,feet,eyes}
+    seaLionSkin(near,rig,fur,leather,u,bulk,false)
+    seaLionSkin(far,rig,fur,leather,u,bulk,true)
     const cream=fur.clone().lerp(new T.Color(0xe2be94),.28)
-    oval(jaw,cream,x+.124,y-.060,0,.113,.034,.073,7,false)
-    oval(jaw,0x441f20,x+.144,y-.044,0,.088,.018,.067)
-    oval(jaw,0xb56157,x+.17,y-.037,0,.062,.014,.043)
+    loft([
+      [x-.017,y-.049,0,0],
+      [x+.056,y-.056,.046,.081],
+      [x+.147,y-.064,.038,.077,0,0,1.14],
+      [x+.208,y-.064,.028,.062,0,0,1.32],
+      [x+.23,y-.06,.019,.04,0,0,1.32],
+      [x+.239,y-.06,0,0,0,0,1.32]
+    ],8,fur.clone().lerp(cream,.55),jaw,false)
+    oval(jaw,0x441f20,x+.144,y-.044,0,.087,.018,.064)
+    oval(jaw,0xb56157,x+.16,y-.037,0,.062,.014,.043)
     oval(head,0x261715,x+.164,y-.039,0,.068,.015,.071)
     oval(head,0x262020,x+.235,y+.026,0,.026,.028,.051,9,false)
     for(const s of [-1,1]){
       // External ear folds, reflective dark eyes, whisker pads and vibrissae.
       loft([
-        [x-.184,y-.013,.002,.003,0,s*.132],
-        [x-.162,y+.005,.012,.008,-.36,s*.142,.85],
-        [x-.128,y+.016,.021,.014,-.25,s*.128],
+        [x-.162,y-.002,.004,.004,0,s*.15],
+        [x-.149,y+.008,.012,.009,-.36,s*.151,.85],
+        [x-.128,y+.016,.018,.013,-.25,s*.132],
         [x-.097,y+.023,.017,.021,0,s*.107]
-      ],7,leather,head,false,true)
-      oval(head,0x473328,x+.068,y+.043,s*.116,.036,.026,.021)
-      oval(eyes,0x0c1115,x+.078,y+.043,s*.122,.022,.019,.016,9)
-      oval(eyes,0xffedda,x+.089,y+.053,s*.137,.004,.004,.003,5)
-      oval(head,cream,x+.179,y-.012,s*.049,.069,.039,.043,9)
+      ],7,leather,head)
+      oval(eyes,0x0c1115,x+.078,y+.043,s*.118,.024,.018,.016,10)
+      oval(eyes,0xffedda,x+.089,y+.053,s*.132,.004,.004,.003,5)
+      oval(head,cream,x+.178,y-.01,s*.047,.066,.04,.043,10)
       oval(head,0x0f0f12,x+.258,y+.033,s*.02,.006,.013,.008,5)
       if(u>.8){
         // Curved ivory canines exposed briefly as the lower jaw drops.
         const ivory=new T.Color(0xf4dbb3)
         loft([
-          [x+.168,y-.085,.001,.001,Math.PI/2,s*.049],
+          [x+.168,y-.078,.001,.001,Math.PI/2,s*.049],
           [x+.177,y-.065,.008,.008,Math.PI/2,s*.048],
           [x+.179,y-.042,.01,.01,Math.PI/2,s*.046]
-        ],6,ivory,head,false,true)
+        ],6,ivory,head)
         loft([
           [x+.202,y-.056,.009,.009,Math.PI/2,s*.038],
           [x+.199,y-.028,.001,.001,Math.PI/2,s*.039]
-        ],6,ivory,jaw,false,true)
+        ],6,ivory,jaw)
       }
       for(let i=0;i<6;i++){
         const q=i*.009
@@ -207,41 +160,10 @@ export function colony(specimens) {
           [x+.162+q,y+.003-q*.51,.0018,.0018,0,s*.084],
           [x+.158+q*1.8,y-.024-q*.76,.001,.001,0,s*(.219-q*.46)],
           [x+.117+q*2.45,y-.05-q*.92,.00025,.00025,0,s*(.277-q*.69)]
-        ],3,whisker,head,false,true,true)
-      }
-
-      const fin=joint(chest,.219,.243,s*.242)
-      fins.push(fin)
-      loft([
-        [-.395,.026,.003,.009,0,s*.593],
-        [-.345,.03,.015,.057,0,s*.587,.81],
-        [-.227,.035,.027,.103,0,s*.564,.92],
-        [-.032,.05,.047,.121,0,s*.513],
-        [.119,.097,.079,.113,.18,s*.435,1.1],
-        [.237,.164,.127,.097,.39,s*.336,1.55],
-        [.289,.242,.111,.082,.55,s*.254,1.92,chest,.47],
-        [.296,.306,.059,.05,.62,s*.18,2,chest]
-      ],10,leather,fin)
-      const foot=joint(root,-.84,.126,s*.082)
-      feet.push(foot)
-      loft([
-        [-1.26,.032,.006,.021,0,s*.236],
-        [-1.217,.032,.018,.087,0,s*.186],
-        [-1.134,.036,.027,.107,0,s*.147],
-        [-1.02,.064,.046,.075,0,s*.096],
-        [-.91,.096,.066,.067,0,s*.073,1.27,root,.4],
-        [-.812,.118,.053,.063,0,s*.062,1.8,root]
-      ],8,leather,foot)
-      for(let j=0;j<4;j++){
-        const z=s*(.109+j*.051)
-        loft([
-          [-1.235-j*.018,.033,.003,.003,0,z+s*.025],
-          [-1.21-j*.012,.033,.014,.026,0,z+s*.015],
-          [-1.147,.033,.02,.033,0,z]
-        ],4,leather,foot,false,true)
+        ],3,whisker,head,true,true)
       }
     }
-    return {root,chest,head,jaw,fins,feet,eyes}
+    return rig
   })
   function mesh({positions,uv,colors,indices,joints,weights},material){
     const g=new T.BufferGeometry()
