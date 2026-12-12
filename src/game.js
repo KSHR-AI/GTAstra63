@@ -409,7 +409,7 @@ function openPhoto(){
  photos.open(subject())
 }
 $('#openPhoto').onclick=openPhoto
-const atlas=cityMap({parks,pause,enabled:!scripted&&!recording,
+const atlas=cityMap({parks,pause,label:menu.label,enabled:!scripted&&!recording,
  state:()=>({position:ride?.p??player.position,tram,inCar:!!ride,cars,ride,recent,yaw,
   aboard:tram.riding&&(!journey.crossing||journey.crossing.enter),destination:journey.destination}),
  request:journey.request,
@@ -960,8 +960,9 @@ function frame(now){
    else if(!drive&&!cinema.active){
     atlas.keyLabel(!!pad)
     const onFoot=!ride&&!transfer&&!walker.busy
-    const route=atlas.tick(p,yaw,ride,time,onFoot)
-    hud(p,yaw,ride,speed,ammo,reload,showAim,transfer?null:nearest(),cars,parks,windingCenter,menu.label,!!pad,
+    const near=transfer?null:nearest()
+    const route=atlas.tick(p,yaw,ride,time,{onFoot:onFoot&&!tram.riding,near,speed,pad})
+    hud(p,yaw,ride,speed,ammo,reload,showAim,near,cars,parks,windingCenter,menu.label,!!pad,
      route,journey.status(time,onFoot),onFoot&&standAt(p),transfer,
      time<brakeHintUntil?'brake':time<doorBlockedUntil?'blocked':null,
      slide.lock>0,onFoot&&walking()&&!sprinting(),onFoot&&canWatch(p.x,p.z))

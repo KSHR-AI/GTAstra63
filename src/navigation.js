@@ -2,6 +2,7 @@ import {southCrossings,southStreets,waterworks} from './south-ridge.js'
 // A small street graph shared by the full map and the moving radar. Sample
 // bends from the same centre lines that place the bricks and garden walls.
 import {windingCenter,pathCenter,height} from './street-surface.js'
+import {stoppedForExit} from './vehicle-motion.js'
 import {standAt,stands} from './lookout.js'
 import {atCounter,cafeX,cafeZ} from './cafe-layout.js'
 import {canWatch,houseX,houseZ} from './paloma-layout.js'
@@ -90,9 +91,9 @@ for(let z=0;z>=-120;z--){
 street('Lombard turns',driveLine)
 street('Terrace gardens',walkLine,true)
 
-function nearest(p,inCar){
+function nearest(p,inCar,edges=links){
   let best,dist=Infinity
-  for(const edge of links){
+  for(const edge of edges){
     if(inCar&&edge.walk)continue
     const {a,b}=edge
     const dx=b.x-a.x,dz=b.z-a.z
@@ -105,6 +106,23 @@ function nearest(p,inCar){
     }
   }
   return best
+}
+
+// In the middle of a junction the cross street can be nearer than the
+// centre of our own lane. Use actual travel (independent of camera yaw)
+// only within the same 5 m tolerance used to rejoin the road below.
+const laneRadius=5
+function streetStart(p,inCar,previous){
+  const start=nearest(p,inCar)
+  if(!previous||start.edge.walk)return start
+  const node=start.t<.5?start.edge.a:start.edge.b
+  if(node.edges.length<3 || Math.abs(p.x-node.x)>laneRadius || Math.abs(p.z-node.z)>laneRadius)return start
+  const dx=Math.abs(p.x-previous.x),dz=Math.abs(p.z-previous.z)
+  if(dx<=2*dz && dz<=2*dx)return start
+  const alongX=dx>dz
+  const through=node.edges.filter(({a,b,walk})=>!walk&&(alongX?a.z===b.z:a.x===b.x))
+  if(through.length!==2||through.includes(start.edge))return start
+  return nearest(p,inCar,through)
 }
 
 export function waypoint(p){
@@ -147,8 +165,8 @@ function streetDirections(destination,inCar){
       relax(other,node,e,costs[node.id]+e.d*weight(e))
     }
   }
-  return function guide(p){
-    const start=nearest(p,inCar)
+  return function guide(p,previous){
+    const start=streetStart(p,inCar,previous)
     const {a,b,d}=start.edge
     const price=d*weight(start.edge)
     const towardsA=costs[a.id]+start.t*price<=costs[b.id]+(1-start.t)*price
@@ -168,7 +186,7 @@ function streetDirections(destination,inCar){
     }
     const gap=length(p,start)
     // When a player is crossing a square or garden, reconnect to the street.
-    if(gap>5){
+    if(gap>laneRadius){
       segments.unshift({from:p,to:start,name:'Join route',walk:false,meters:gap})
       distance+=gap
     }
@@ -244,8 +262,8 @@ export function directions(destination,inCar){
   const street=streetDirections(approach?{...approach,name,walk:true}:destination,inCar)
   const empty=()=>({segments:[],distance:0,goal:destination,inCar})
 
-  function outside(p){
-    if(!approach)return street(p)
+  function outside(p,previous){
+    if(!approach)return street(p,previous)
     // Stay on the pavement round the corner from Lombard to Hyde. Only
     // cut straight across a threshold when already lined up with the gap.
     const pavement=p.x>=10&&p.x<=13.6&&p.z>=70&&p.z<=112
@@ -258,16 +276,16 @@ export function directions(destination,inCar){
       if(!aligned)steps.push(approach)
       return walkPath(empty(),p,[...steps,destination],name,door)
     }
-    const route=street(p)
+    const route=street(p,previous)
     route.goal=destination
     const last=route.segments.at(-1)
     if(last?.walk)last.cue=door
     return walkPath(route,approach,[destination],name,door)
   }
 
-  return p=>{
+  return (p,previous)=>{
     const inside=!inCar&&passage(p)
-    if(!inside)return outside(p)
+    if(!inside)return outside(p,previous)
     if(inside===destination){
       if(inside.reached(p.x,p.z))return empty()
       return walkPath(empty(),p,[...inside.aisle(p),destination],name,inside===cafe?'Coffee counter':door)
@@ -280,13 +298,20 @@ export function directions(destination,inCar){
   }
 }
 
-export function atDestination({goal,inCar,segments},p,onFoot=!inCar){
+export function atDestination({goal,inCar,segments},p,onFoot=!inCar,nearId){
+  if(goal.id!==undefined)return onFoot&&goal.id===nearId
   if(goal.reached)return onFoot&&goal.reached(p.x,p.z)
   if(goal.stand)return !inCar&&standAt(p)===goal.stand
   return Math.hypot(goal.x-p.x,goal.z-p.z)<(inCar?6.5:4.3)&&!(inCar&&segments.some(s=>s.walk))
 }
 
-export function instruction(route,yaw){
+function walkHandoff(speed,meters){
+  return stoppedForExit(speed)
+    ? {control:'KeyE',text:'Exit and walk',meters}
+    : {control:'Space',text:'Brake to exit',meters}
+}
+
+export function instruction(route,yaw,speed=0){
   const {segments,inCar,goal,distance}=route
   let meters=0,previous
   const ahead=segments[0]
@@ -294,8 +319,7 @@ export function instruction(route,yaw){
     const angle=Math.atan2(ahead.to.x-ahead.from.x,ahead.from.z-ahead.to.z)-yaw
     return {symbol:'↑',angle,text:ahead.cue,meters:ahead.meters}
   }
-  if(ahead?.walk&&inCar)return {symbol:'P',text:'Continue on foot',meters:distance}
-  if(ahead && ahead.name!=='Join route'){
+  if(ahead && !(inCar&&ahead.walk) && ahead.name!=='Join route'){
     const x=ahead.to.x-ahead.from.x,z=ahead.to.z-ahead.from.z
     if(x*Math.sin(yaw)-z*Math.cos(yaw)<-.69*Math.hypot(x,z)){
       return {symbol:'↶',text:'Turn around',meters:distance}
@@ -304,7 +328,7 @@ export function instruction(route,yaw){
   for(const leg of segments){
     if(inCar&&leg.walk)return meters>45
       ? {symbol:'↑',text:goal.name,meters:distance}
-      : {symbol:'P',text:'Park and walk',meters}
+      : walkHandoff(speed,distance)
     if(previous&&leg.name!==previous.name&&previous.name!=='Join route'){
       const x=previous.to.x-previous.from.x,z=previous.to.z-previous.from.z
       const cross=x*(leg.to.z-leg.from.z)-z*(leg.to.x-leg.from.x)
