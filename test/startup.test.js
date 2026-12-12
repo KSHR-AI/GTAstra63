@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createStartup } from '../src/startup.js'
+import { resourceStats } from '../src/performance.js'
 
 // Explicit clock and callback boundaries exercise the recorder without
 // presenting a browser benchmark or relying on any particular machine.
@@ -185,7 +186,7 @@ test('partial runs never fill in missing loops or unavailable telemetry', t => {
 test('portable reports do not disclose local paths or claim network transfer', t => {
   const env = environment(t)
   env.location.origin='null'
-  env.entries.navigation.push({name:'file:///Users/private/Documents/test.html',responseEnd:20,transferSize:0})
+  env.entries.navigation.push({name:'file:///Users/private/Documents/My%20Weekend%20Trip.html?probe=42#view',responseEnd:20,transferSize:0})
   const sampler = createStartup(query('record&startup=cold'),{live:true})
   sampler.ready()
   sampler.drawn()
@@ -193,5 +194,24 @@ test('portable reports do not disclose local paths or claim network transfer', t
   const report = sampler.finish()
   assert.equal(report.resources.transferBytes,null)
   assert.equal(report.resources.encodedBytes,null)
-  assert.doesNotMatch(JSON.stringify(report),/Users|private/)
+  const resources = resourceStats()
+  assert.equal(resources.entries,1)
+  assert.equal(resources.transferBytes,0)
+  assert.equal(resources.largest[0].file,'local file')
+  assert.equal(report.resources.largest[0].file,'local file')
+  assert.doesNotMatch(JSON.stringify({report,resources}),/Users|private|Weekend|probe|#view/)
+})
+
+test('report resources retain public web filenames and sizes without URL details', t => {
+  const {entries} = environment(t)
+  entries.navigation.push(request('folder/?probe=42#view',100,90,240))
+  entries.resource.push(request('folder/assets/game.js?probe=42',300,250,500),
+    {...request('other.js',400,350,600),name:'https://elsewhere.test/other.js'})
+  assert.deepEqual(resourceStats(),{
+    entries:2,transferBytes:400,
+    largest:[
+      {file:'game.js',transferBytes:300,encodedBytes:250,decodedBytes:500},
+      {file:'index.html',transferBytes:100,encodedBytes:90,decodedBytes:240}
+    ]
+  })
 })
