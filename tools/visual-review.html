@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' file:; media-src 'self' file:">
+<title>Visual review · Grand Theft Astra 6.3</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--gold:#ffd17e;--line:#35434a}
+body{background:#0c1216;color:#f5f4ec;font:16px/1.45 system-ui,sans-serif;margin:0}
+main{width:min(1440px,95%);margin:auto;padding:16px 0 32px}
+header,nav,fieldset{display:flex;gap:12px;align-items:center;justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding-bottom:10px}
+header b{font:italic 900 21px Arial;letter-spacing:-1px}
+em,h2,output,a,strong{color:var(--gold)}
+h1{font-size:clamp(22px,3vw,34px);line-height:1.1;letter-spacing:-.04em;margin:18px 0 8px}
+h2{font-size:16px}
+p,small,label{color:#c5d0d2}
+p{margin:.4em 0 1em;max-width:80ch}
+#stage{display:grid;grid-template-columns:minmax(0,1fr) 292px;gap:22px}
+img,video{display:block;width:100%;height:auto}
+img,video,button,input{border-radius:6px}
+details{margin-top:10px}
+summary{cursor:pointer;margin-bottom:10px}
+fieldset{margin:14px 0 0;padding:0;border:0;gap:5px}
+legend{margin-bottom:6px;font-weight:650}
+fieldset label{position:relative;flex:1}
+fieldset input{position:absolute;opacity:0;width:100%;height:100%;cursor:pointer;margin:0}
+fieldset span,button,input{display:block;border:1px solid var(--line);padding:9px 12px;background:#1b272e;font:inherit}
+fieldset span{text-align:center;border-radius:4px}
+button{cursor:pointer;color:inherit;font-weight:600}
+button:disabled{opacity:.4;cursor:default}
+button:enabled:hover,input:hover+span{border-color:var(--gold)}
+.primary,input:checked+span{background:var(--gold);color:#0c1216}
+input:focus-visible+span{outline:2px solid white;outline-offset:2px}
+nav{margin:18px 0 10px}
+#code{width:100%;margin-top:6px;text-transform:uppercase}
+#status{display:block;margin-top:8px}
+.scroll{overflow:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;text-align:right}
+td,th{border-bottom:1px solid var(--line);padding:10px}
+td:first-child,th:first-child{text-align:left;white-space:nowrap}
+.aggregate{background:#1c2a30;font-weight:bold}
+.low{color:#ffac99}
+#collect{max-width:890px;margin:auto}
+#collect input{max-width:100%}
+[hidden]{display:none!important}
+@media(max-width:880px){#stage{grid-template-columns:1fr;gap:12px}fieldset{margin-top:8px}header{flex-wrap:wrap}}
+</style>
+<main>
+<header><b>GRAND THEFT <em>ASTRA 6.3</em></b><small id="badge"></small></header>
+<section id="collect" hidden>
+<h1>Visual review results</h1>
+<p id="scope"></p>
+<label>Choose all scorecards from this round together
+<input id="files" type="file" accept=".json" multiple></label>
+<output id="status" aria-live="polite"></output>
+<div class="scroll"><table id="table"></table></div>
+<p>Overall scores use each reviewer’s median across the four views, then the median across people. Coral marks scores below 4. Check that at least five independent people took part. The codes alone cannot establish independence.</p>
+</section>
+<section id="rate" hidden>
+<h1 id="title"></h1>
+<div id="stage">
+<div>
+<a id="original" target="_blank" rel="noopener" title="Open at full resolution"><img id="picture" alt=""></a>
+<video id="clip" controls muted loop playsinline hidden></video>
+<details id="reference" hidden><summary>View photographic reference</summary><img id="photo" alt="Reference for the scene"></details>
+<small id="size"></small>
+</div>
+<form id="votes">
+<label>Reviewer code
+<input id="code" required pattern="[A-Za-z0-9\-]{2,16}" minlength="2" maxlength="16" placeholder="e.g. R03" autocomplete="off"></label>
+<p>Use the code you were assigned. Score realism from <strong>1</strong> (unconvincing) to <strong>5</strong> (lifelike).</p>
+<div id="choices"></div>
+<nav><button id="back" type="button">Back</button><button id="next" class="primary">Next view</button></nav>
+<small id="hint" aria-live="polite">Keep this tab open. Your ratings stay here until you download them.</small>
+</form>
+</div>
+</section>
+</main>
+<script>
+const study=/* STUDY */
+const byId=id=>document.getElementById(id)
+const names={curb:'Russian Hill sidewalk',driver:'From the driver’s seat',hill:'Downhill on Hyde',pier:'Hyde Street Pier'}
+/* SCORE */
+function collect(){
+  byId('collect').hidden=false
+  byId('badge').textContent='Organizer · '+study.build
+  byId('scope').textContent=(study.clips?'Stills and motion. ':'Stills only. Motion remains unreviewed. ')+
+    (study.references?'Photographic references supplied.':'No photographic references. Treat these ratings as preliminary.')
+  const table=byId('table')
+  function row(cells,head=false,overall=false){
+    const tr=table.insertRow()
+    if(overall)tr.className='aggregate'
+    for(const cell of cells){
+      const td=document.createElement(head?'th':'td')
+      td.textContent=cell
+      if(typeof cell==='number'&&cell<4)td.className='low'
+      tr.append(td)
+    }
+  }
+  const files=byId('files')
+  files.onchange=async()=>{
+    files.disabled=true
+    table.replaceChildren()
+    try{
+      const cards=[]
+      for(const file of files.files)cards.push(JSON.parse(await file.text()))
+      const result=score(study,cards)
+      const count=result.reviewers===1?'1 reviewer code':result.reviewers+' reviewer codes'
+      byId('status').textContent=count+' · '+(result.reviewers<5?'Fewer than five reviewers':'Check independence before interpreting the scores')
+      row(['Preset and view',...study.fields],true)
+      for(const {mode,view,values} of result.rows)row([mode.toUpperCase()+' · '+(names[view]||view),...values],false,view==='Overall')
+    }catch(e){byId('status').textContent=e instanceof SyntaxError?'Select valid JSON scorecards.':e.message}
+    finally{files.disabled=false}
+  }
+}
+function rate(){
+  byId('rate').hidden=false
+  const order=study.shots
+  for(let i=order.length-1;i>0;i--){
+    const j=Math.floor(Math.random()*(i+1))
+    const temp=order[i]
+    order[i]=order[j]
+    order[j]=temp
+  }
+  const form=byId('votes'),ratings={}
+  const clip=byId('clip')
+  let current=0
+  for(const [i,field] of study.fields.entries()){
+    const group=document.createElement('fieldset')
+    const legend=document.createElement('legend')
+    legend.textContent=field
+    group.append(legend)
+    for(let value=1;value<=5;value++){
+      const label=document.createElement('label')
+      label.innerHTML='<input type="radio" required name="f'+i+'" value="'+value+'"><span>'+value+'</span>'
+      group.append(label)
+    }
+    byId('choices').append(group)
+  }
+  function show(){
+    const shot=order[current]
+    const picture=byId('picture')
+    const next=byId('next')
+    next.disabled=true
+    const loaded=()=>{
+      if(shot!==order[current])return
+      next.disabled=!(picture.naturalWidth && (!study.clips || clip.readyState>=1) &&
+        (!study.references || byId('photo').naturalWidth))
+    }
+    const failed=()=>{
+      next.disabled=true
+      byId('size').textContent='Could not open this view. Keep Start.html beside all the supplied media.'
+    }
+    for(const asset of [picture,clip,byId('photo')])asset.onerror=failed
+    picture.onload=byId('photo').onload=clip.onloadedmetadata=loaded
+    byId('badge').textContent='Visual review · '+(current+1)+' of '+order.length
+    byId('title').textContent=names[shot.view]
+    picture.alt=names[shot.view]
+    picture.src=byId('original').href=shot.id+'.png'
+    byId('size').textContent=shot.dimensions+' · Open the image for a full-size view'
+    if(study.clips){
+      clip.src=shot.id+'.mp4'
+      clip.hidden=false
+    }
+    if(study.references){
+      byId('photo').src=shot.view+'.png'
+      byId('reference').hidden=false
+    }
+    byId('back').disabled=current===0
+    byId('next').textContent=current===order.length-1?'Download scorecard':'Next view'
+    study.fields.forEach((_,i)=>{
+      const value=ratings[shot.id]?.[i]
+      for(const el of form.elements['f'+i])el.checked=Number(el.value)===value
+    })
+  }
+  form.onchange=()=>{ratings[order[current].id]=study.fields.map((_,i)=>Number(form.elements['f'+i].value))}
+  byId('back').onclick=()=>{if(current){current--;show()}}
+  form.onsubmit=event=>{
+    event.preventDefault()
+    if(byId('next').disabled)return
+    form.onchange()
+    if(current<order.length-1){current++;show();return}
+    const reviewer=byId('code').value.toUpperCase()
+    const file=new Blob([JSON.stringify({study:study.id,reviewer,ratings})],{type:'application/json'})
+    const link=document.createElement('a')
+    link.href=URL.createObjectURL(file)
+    link.download='astra-ratings-'+reviewer+'.json'
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+    byId('hint').textContent='Return the downloaded JSON file to the organizer. Nothing was uploaded.'
+  }
+  show()
+}
+if(study.shots)rate()
+else collect()
+</script>
+</html>

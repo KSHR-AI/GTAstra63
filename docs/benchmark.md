@@ -117,6 +117,23 @@ For a reproducible visual inspection open `/?replay=drive&quality=max&step&captu
 
 To inspect the view over the steering wheel, add `&camera=driver` to the capture URL. Keep the default chase view for comparisons with older reference runs. To supply your own inputs frame by frame use `?record&step&capture`. Press the normal keys while the game has focus, then call `renderFrame` on the canvas to advance. The canvas method `review()` returns the last sampled pose, which may precede the current simulation tick. Both methods exist only in capture mode.
 
+## Blind visual review
+
+Run `node tools/visual-review.mjs captures study d8e0cd81ef0f130a` with your own 16-character game build ID and a new output directory. Under `captures/air` and `captures/max`, put one unlabelled PNG for each view. Match the camera, weather, traffic seed, lighting and buffer size across each pair. Check for identifying text in the pixels and metadata. For the 1280 × 720 daylight study use the following samples with `&step&capture` and the appropriate `&quality=` parameter.
+
+| Image | Route | Seconds |
+| --- | --- | ---: |
+| `curb.png` | `?replay=corner` | 1.7 |
+| `driver.png` | `?replay=drive&camera=driver` | 15 |
+| `hill.png` | `?replay=drive` | 15 |
+| `pier.png` | `?replay=drive` | 44 |
+
+For a full study, include matching licensed photographs with the same four filenames in `captures/reference` and add four corresponding MP4s in each preset folder. Capture the clips during ordinary play. A stills-only study omits motion ratings. Without the photographs, the organizer sees a preliminary review notice.
+
+Give each reviewer a unique code and the **Review** folder containing **Start.html** and its media. Keep **Results.html** private. Each session shuffles the views. Reviewers open the file locally, rate each view from 1 to 5 and return their downloaded JSON. Open **Results.html** locally and select all the returned files together. The page accepts one complete scorecard per code for that study. It displays the per-view medians and each preset’s median of individual reviewers’ medians. Nothing uploads automatically.
+
+Check independence separately. The art target is at least five independent reviewers and a median of 4 or better in every category for each preset. Inspect weak individual views even when the overall median looks good. Keep motion, stills and device performance evidence distinct.
+
 ## District simulation
 
 Run `node --expose-gc tools/soak.mjs` for a 30-minute simulation at each actor density. Each JSON line reports the 60 Hz traffic run at one density, with platform visits, junction coverage, separations, parked-car drift checks and sampled Node memory. The player stands at Russian Hill. The script exercises the same generators and traffic rules as free roam with drawing disabled. It exits unsuccessfully on a detected problem. Use `--density 2` to run just the denser case. Shorten a debugging run with `--seconds 120`. Runs shorter than ten minutes skip the coverage requirements.
