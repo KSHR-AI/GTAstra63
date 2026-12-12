@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Scene,Vector3} from 'three'
+import {jadeAddress} from '../src/jade-layout.js'
 import {buildings} from '../src/buildings.js'
 import {staticView} from '../src/visibility.js'
 
@@ -50,9 +51,11 @@ test('downtown keeps eight shared atlases and varied roof heights within its she
   }
   assert.ok(heights.size>=7)
   assert.ok(Math.max(...heights)-Math.min(...heights)>21)
-  assert.ok(triangles/sites.length<850)
+  const ordinary=sites.filter(({x,z})=>!jadeAddress(x,z))
+  assert.equal(sites.length-ordinary.length,12)
+  assert.ok(triangles/ordinary.length<850)
   const volumes=staticView(scene).walls
-  assert.equal(volumes.length,sites.length)
+  assert.equal(volumes.length,ordinary.length)
   assert.ok(new Set(volumes.map(v=>Math.round(v.max.y*2))).size>28)
 })
 

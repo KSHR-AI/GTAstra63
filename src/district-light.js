@@ -154,6 +154,18 @@ const streetSpill=`
         bounce+=edge*shade*diffuseColor.rgb*vec3(1.,.59,.30);
       }
     #endif
+    // Return from the nearest silk span and display window on the
+    // downhill stretch of Taylor Street. Reuse the shared night fade.
+    vec2 block=abs(districtPoint.xz-vec2(120.,0.));
+    if(block.x<16. && block.y>11. && block.y<50.){
+      float floorY=30.1+.22*districtPoint.z-.095*(districtPoint.x-120.);
+      float rise=districtPoint.y-floorY;
+      float crossStreet=block.y-clamp(19.5+7.*round((block.y-19.5)/7.),19.5,40.5);
+      float wash=(1.-smoothstep(4.,8.,abs(crossStreet)))*(1.-smoothstep(2.6,5.,abs(rise)));
+      vec3 silk=vec3(1.,.175,.067)*(.10+.09*max(0.,surface.y))/(1.+.052*crossStreet*crossStreet);
+      vec3 windowLight=vec3(1.,.60,.30)*(.17+.3*max(0.,sign(districtPoint.x-120.)*surface.x));
+      bounce+=diffuseColor.rgb*wash*(silk+windowLight*smoothstep(7.,14.,block.x));
+    }
     outgoingLight+=afterDark*bounce;
   }
   #include <opaque_fragment>

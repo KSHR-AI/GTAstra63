@@ -59,6 +59,7 @@ import {gardenLawn} from './garden-lawn.js'
 import {focusThroughLeaves} from './planting.js'
 import {sunsetCoffee} from './cafe.js'
 import {atCafe,cafeY} from './cafe-layout.js'
+import {chinatown} from './chinatown.js'
 import {paloma,auditoriumLayer} from './paloma.js'
 import {screening,screeningPanel} from './screening.js'
 import {atPaloma,canWatch,houseX,houseY,houseZ} from './paloma-layout.js'
@@ -113,6 +114,8 @@ const weather=setupWeather(scene,params,scripted||recording)
 syncCharacterWeather(weather)
 const light=atmosphere(scene)
 world(scene)
+await prepare('Fitting storefronts')
+const showChinatown=chinatown(scene)
 scene.userData.updateLawn=gardenLawn(scene,height)
 scene.userData.updateCafe=sunsetCoffee(scene)
 const showPaloma=paloma(scene)
@@ -124,6 +127,9 @@ const spawn=drive?null:params.get('view')
 const views={
  overlook:[287,58,1.38,.075],west:[-287,117,-1.85,.12],ridge:[-1.6,286,Math.PI,.094],
  cafe:[10.32,90,Math.PI/2,-.04],
+ chinatown:[120,70,0,.034],lanterns:[121.6,39,-.087,.053],
+ jade:[131.26,49.3,-.71,-.094],tea:[131.27,34.12,.64,-.084],
+ parade:[124.42,40.7,.545,.076],
  paloma:[11.44,71.44,Math.PI*.75,-.04],theater:[houseX+1.9,houseZ+4.93,Math.PI/2,-.064],
  concessions:[houseX+2.21,houseZ+8.58,-1.21,.18],
  pier:[0,-350,1.06],cutter:[-5.65,-355.5,-1.72,.14],colony:[5.9,-356.2,1.29,.3],
@@ -808,6 +814,7 @@ function drawFrame(){
   return
  }
  if(!replay)player.visible=!tracking.atEye||framing
+ showChinatown(camera,time,settings.reduced)
  scene.userData.updateLawn(camera,time)
  scene.userData.updateCafe(camera,time,pedestrian)
  updateCrowd(!!(framing||ride||transfer||tram.riding),framing)

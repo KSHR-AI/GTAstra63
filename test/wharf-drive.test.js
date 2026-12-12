@@ -66,7 +66,7 @@ function trip(stress) {
   // Exercise the appended parking spaces with the same live street
   // fixtures and traffic as the drive, including a coach alongside Hyde.
   const additions = cars.slice(stress ? 114 : 60)
-  assert.equal(additions.length,19)
+  assert.equal(additions.length,23)
   for (const c of additions) {
     const {x,z} = c.p, s = Math.sin(c.a), k = Math.cos(c.a)
     const coach = {p:{x:tram.p.x,z}}

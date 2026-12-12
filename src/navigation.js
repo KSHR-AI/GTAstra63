@@ -16,7 +16,8 @@ export const landmarks=[
   {name:'Nob Hill',x:0,z:180},
   {name:'Lombard Overlook',x:288,z:60},
   {name:'Greenwich Point',x:-288,z:120},
-  {name:'Hyde Ridge',x:0,z:288}
+  {name:'Hyde Ridge',x:0,z:288},
+  {name:'Chinatown',x:120,z:45}
 ]
 // End on the sidewalk or beside a viewer, never in the shop or the bay.
 function viewpoint(name,stand){
@@ -29,7 +30,9 @@ export const sights=[
   {name:'Rye & Laurel',x:-13.1,z:-133.1,walk:true},
   {name:'Tern Books',x:13.1,z:-226.9,walk:true},
   viewpoint('Sea lion dock',stands[0]),
-  viewpoint('Gull 63',stands[1])
+  viewpoint('Gull 63',stands[1]),
+  // Approach from Lombard along the pavement, clear of the curb hydrant.
+  {name:'Jade Gate',x:131.26,z:49.3,walk:true}
 ]
 const junctions=new Map()
 const nodes=[], links=[]

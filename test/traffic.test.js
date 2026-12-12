@@ -270,7 +270,7 @@ function strollers(seed) {
   return strolls(seed).map(({x,z,dir,alongX,route})=>({...walker(x,z,dir),alongX,route}))
 }
 
-test('seeded waterfront and garden walkers stay on their routes, stop and turn smoothly',()=>{
+test('seeded waterfront, garden and shop walkers stay on their routes, stop and turn smoothly',()=>{
   const crowd = strollers(630)
   assert.deepEqual(strolls(630),strolls(630))
   assert.notDeepEqual(strolls(630),strolls(631))

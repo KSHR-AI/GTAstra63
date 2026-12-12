@@ -1,3 +1,4 @@
+import {isChinatown} from './jade-layout.js'
 import {roads,cross,walkLine} from './navigation.js'
 import {vehicleName} from './vehicle-directory.js'
 const $=s=>document.querySelector(s)
@@ -149,7 +150,7 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
     put('#line b',waiting?.name||(tram.stopped?tram.current:tram.next))
   }
   if(previous!==prompt){$('#prompt').innerHTML=prompt;previous=prompt}
-  put('#location',watch?'Paloma Cinema':p.z<-300?'Hyde Street Pier':p.z<-205?'Fisherman’s Wharf':p.x>125?'Financial District':p.x<-105?'Pacific Heights':p.z>125?'Nob Hill':'Russian Hill')
+  put('#location',watch?'Paloma Cinema':isChinatown(p.x,p.z)?'Chinatown':p.z<-300?'Hyde Street Pier':p.z<-205?'Fisherman’s Wharf':p.x>125?'Financial District':p.x<-105?'Pacific Heights':p.z>125?'Nob Hill':'Russian Hill')
   const x=Math.round(p.x/60),z=Math.round(p.z/60)
   const alongX=Math.abs(p.z-z*60)<Math.abs(p.x-x*60)
   const bends=p.z>-120 && p.z<0 && Math.abs(p.x+30)<14

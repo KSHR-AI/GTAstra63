@@ -1,7 +1,7 @@
 import {ground,wall,clamp,freePosition} from './world.js'
 import {obstaclesNear} from './obstacles.js'
 import {poseWalker} from './walker-pose.js'
-import {routeCenter} from './strolls.js'
+import {displayAhead,routeCenter} from './strolls.js'
 import {localTurn,turnPoint,crossingRoom} from './traffic-turns.js'
 import {blocksTram,blocksTramCar,resetCableLine,stepCableLine} from './cable-line.js'
 export {strolls} from './strolls.js'
@@ -468,7 +468,8 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
     const toward = n.exitSide || nearest || 1
     const home = route ? routeCenter(route,p[axis]) : road + toward*10.85 + n.dir*.45
     const variation = (Math.imul(i+1+(seed|0),2654435761)>>>0)/4294967296
-    const pace = (route ? 1.04 : 1.32) + .36*variation
+    const shopping = route?.kind==='shops'
+    const pace = (route ? 1.04 : 1.32) + .36*variation - (shopping && n.dir>0 ? .1 : 0)
     let target = home, wait = false, oncoming = false, glance = 0
     let limit = Infinity, focus = Infinity
     const crosswalk = route ? Infinity : (street(p[axis])-p[axis])*n.dir
@@ -515,15 +516,25 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
     // scenery on a crossing, in the street or while reacting to traffic.
     n.pauseAt ??= time+(route ? 5 : 18)+variation*14
     if (time>=n.pauseAt) {
-      const clear = route || (Math.abs(crosswalk)>16 && Math.abs(p[side]-road)>9.5)
-      if (clear && remaining>4 && !n.panic && !n.stun) n.resumeAt = time+1.6+1.4*variation
-      n.pauseAt = time+(clear ? 24+variation*19 : 6)
+      // Slow for the display ahead. At a doorway or near a corner
+      // keep the pause pending until the next window.
+      const gap = shopping ? displayAhead(p.z,n.dir) : 0
+      const canRest = remaining>4 && !n.panic && !n.stun
+      if (shopping && (!canRest || Math.abs(gap)>.03)) {
+        if (canRest && gap>0) limit = Math.min(limit,Math.sqrt(4*gap))
+      } else {
+        const clear = route || (Math.abs(crosswalk)>16 && Math.abs(p[side]-road)>9.5)
+        if (clear && canRest) n.resumeAt = time+1.6+1.4*variation
+        n.pauseAt = time+(clear ? 24+variation*19 : 6)
+      }
     }
     if (n.panic || person && distance2(p,person)<7) n.resumeAt = undefined
     let rest = time<n.resumeAt || time<n.turnUntil
+    let bodyTurn = 0
     if (time<n.resumeAt) {
       const look = route?.kind==='promenade' ? -1 : toward
       glance = look*(n.alongX ? -n.dir : n.dir)*Math.sin(Math.PI*(n.resumeAt-time)/(1.6+1.4*variation))
+      if (shopping) bodyTurn = .6*glance
     }
     // The person is at the door during a transfer. Watch the opening on
     // this side of the car, and leave room for the door to swing out.
@@ -668,8 +679,8 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
     if (oncoming && !n.evade && (target-home)*n.dir>=0) {
       target += n.dir
     }
-    const mid = route ? home : road+toward*10.85
-    const span = route ? 1.45 : 2.5
+    const mid = shopping ? route.center : route ? home : road+toward*10.85
+    const span = shopping ? 1 : route ? 1.45 : 2.5
     target = detour(n,axis,side,target,mid-span,mid+span)
     const speed = n.stun || rest ? 0 : Math.min(n.panic ? 4.9 : steppingClear ? 2 : pace,Math.sqrt(4*remaining))
     // Resolve path speed along the local tangent. The steepest winding
@@ -703,7 +714,7 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
     n.look += (glance-n.look)*(1-Math.exp(-(glance ? 13 : 5)*dt))
     // Keep the departing driver's gait in phase with the last step out.
     const clock=n.departedAt===undefined?time+variation*4:time
-    poseWalker(n,dt,clock,dx,dz,heading,n.look,distance2(p,eye))
+    poseWalker(n,dt,clock,dx,dz,heading+bodyTurn,n.look,distance2(p,eye))
   }
 
   function update({dt,time,ride,transfer,p,camera,replay}) {

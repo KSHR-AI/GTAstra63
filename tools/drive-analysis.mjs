@@ -271,9 +271,10 @@ function checkWharf({ poses, vehicles, vehicleCount, actors, start }, result, ex
     return car?.id === id && car.variant === variant && car.auto === 0 && near(car.position,x,z,.1)
   }
   // Keep recordings from before the extra curb spaces and roadster readable.
-  if (![1,2].includes(actors) || !Array.isArray(vehicles) || ![wagon+1,wagon+19,wagon+20].includes(vehicles.length) ||
+  if (![1,2].includes(actors) || !Array.isArray(vehicles) || ![wagon+1,wagon+19,wagon+20,wagon+24].includes(vehicles.length) ||
       (vehicleCount!==undefined && vehicleCount!==vehicles.length) ||
-      (vehicles.length===wagon+20 && !parked(wagon+19,3,6.55,84)) ||
+      (vehicles.length>=wagon+20 && !parked(wagon+19,3,6.55,84)) ||
+      (vehicles.length===wagon+24 && !parked(wagon+20,3,126.55,39.5)) ||
       !parked(0,0,1.1,71.7) || !parked(wagon,2,-6.6,-279)) missing.push('incorrect wharf vehicle roster')
   if (!near(start,-1.6,74,.1) || !near(poses[0].position,-1.6,74,.2)) failures.push('incorrect Russian Hill start')
 

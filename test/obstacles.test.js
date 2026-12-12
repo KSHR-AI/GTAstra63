@@ -2,6 +2,7 @@ import {test,afterEach} from 'node:test'
 import assert from 'node:assert/strict'
 import {Scene,PerspectiveCamera,MeshLambertMaterial} from 'three'
 import {wall,height,freePosition,ground} from '../src/world.js'
+import {directions,sights} from '../src/navigation.js'
 import {cameraPath} from '../src/camera-path.js'
 import {props} from '../src/props.js'
 import {pier} from '../src/pier.js'
@@ -98,6 +99,17 @@ test('generated streets and wharf stay solid in both presets with the drive rout
     assert.ok(!wall(x,z,.38),'downtown camera at '+z)
     if(i)assert.ok(Math.abs(y-lastY)<.045,'camera step at '+z)
     lastY=y
+  }
+  // The last leg ends at the Jade Gate sidewalk. Keep its approach clear
+  // of the hydrant, signal and lions when the street furniture moves.
+  const gate=sights.find(s=>s.name==='Jade Gate')
+  const last=directions(gate,true)({x:120,z:70}).segments.at(-1)
+  assert.ok(last.walk)
+  assert.equal(last.to,gate)
+  for(let i=0;i<=250;i++){
+    const x=last.from.x+(gate.x-last.from.x)*i/250
+    const z=last.from.z+(gate.z-last.from.z)*i/250
+    assert.ok(!wall(x,z,.45),'gate approach at '+x+', '+z)
   }
   // Check every curb lane and every new prop, including seeded tree locations.
   for(let road=-240;road<=240;road+=60)for(const side of [-1,1]){

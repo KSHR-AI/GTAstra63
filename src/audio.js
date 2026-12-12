@@ -5,6 +5,7 @@ import { createCableAudio } from './cable-audio.js'
 import { createVehicleAudio, engineRPM } from './vehicle-audio.js'
 import { createImpactAudio } from './impact-audio.js'
 import { createRainAudio } from './rain-audio.js'
+import { createJadeAudio } from './jade-audio.js'
 import { createCinemaAudio } from './cinema-audio.js'
 import { createCafeAudio } from './cafe-audio.js'
 import { createWaterfrontAudio } from './waterfront-audio.js'
@@ -15,7 +16,7 @@ import { createFootAudio, surfaceAt } from './foot-audio.js'
 let context, output, master, exterior, cabin, vehicle, impacts, footsteps
 let city, wind, surf, level=1, surface='asphalt', pace=0
 let nextTraffic=0, trafficWave, bay, bayGain, street=1
-let fieldTime=-1, launch, cableAudio, waterfront, rainAudio, cafeAudio, cinemaAudio, nightAudio
+let fieldTime=-1, launch, cableAudio, waterfront, rainAudio, cafeAudio, cinemaAudio, jadeAudio, nightAudio
 const variation=seeded(631)
 const samples = new Map()
 const lastPlayed = new Map()
@@ -136,6 +137,7 @@ function start(Context) {
   impacts=createImpactAudio(context,output)
   footsteps=createFootAudio(context,output)
   rainAudio=createRainAudio(context,output,{texture,gain,lowpass,pan,target})
+  jadeAudio=createJadeAudio(context,cabin,{gain,pan,lowpass,target})
   cinemaAudio=createCinemaAudio(context,output,{gain,lowpass,target})
   cafeAudio=createCafeAudio(context,output,{gain,lowpass,pan,target})
   city=noise(cabin,190)
@@ -159,6 +161,7 @@ function start(Context) {
       rainAudio()
       cafeAudio()
       cinemaAudio()
+      jadeAudio()
       nightAudio?.()
       cableAudio()
       waterfront()
@@ -447,6 +450,7 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,ins
     rainAudio()
     cafeAudio()
     cinemaAudio()
+    jadeAudio()
     nightAudio?.()
     fieldTime=time
     return
@@ -470,6 +474,7 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,ins
     target(exterior.gain,tram?.riding ? .78 : 1-.74*room,.17)
     target(cabin.frequency,tram?.riding?7800:17000/(1+17*room*room),.11)
   }
+  jadeAudio(p,yaw,time)
   traffic(p,yaw,ride,cars,now,wet)
   cableAudio(tram,p,yaw,time)
   const airflow=ride?.variant===3&&inside?unit((pace-2)/40)**1.5:0

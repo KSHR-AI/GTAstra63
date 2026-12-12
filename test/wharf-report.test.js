@@ -99,7 +99,7 @@ test('wharf checker validates the correct wagon at each density without grading 
     assert.equal(checked.maxTireGapM,.02)
     assert.ok(checked.diagnostic.includes('wharf round trip'))
     // Earlier captures used the same traffic IDs before parking expanded.
-    for (const count of [wagon+1,wagon+19]) {
+    for (const count of [wagon+1,wagon+19,wagon+20]) {
       const older = checkDrive({...report,vehicleCount:undefined,vehicles:report.vehicles.slice(0,count)})
       assert.deepEqual(older.missing,[])
       assert.deepEqual(older.failures,[])
@@ -127,7 +127,8 @@ test('an empty warning list cannot hide an invalid vehicle change, route or reco
   for (const damage of [
     r=>r.inputs.splice(8,1),
     r=>r.vehicles.pop(),
-    r=>r.vehicles.at(-1).variant=0,
+    r=>r.vehicles[78].variant=0,
+    r=>r.vehicles[79].variant=0,
     r=>r.vehicles[59].variant=0,
     r=>r.poses.find(p=>p.step===4281).step++,
     r=>r.poses.find(p=>p.step===4369).vehicle.id=0,

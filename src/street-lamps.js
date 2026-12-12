@@ -5,6 +5,14 @@ import {night} from './daylight.js'
 // Match the bracket offsets in props.js. Signal poles share the overhead
 // wire supports at some crossings, so bring the light in over the road.
 const reach=1.38
+
+// Move both brackets clear of the Taylor Street gateway and curbside doors.
+// The collision, light grid and luminous glass must move together.
+export function lampZ(x,z,side){
+  if(x===120 && z===0)return side===1?36.7:23.4
+  return z+(side===1?39:21)
+}
+
 function sources(){
   const lights=[]
   for(let x=-240;x<=240;x+=60)for(let z=-240;z<=240;z+=60){
@@ -16,7 +24,7 @@ function sources(){
       corner(s,s)
       if(x===0&&z===60)corner(-s,s)
       if(z===240)continue
-      const u=x+s*8.83,v=z+(s===1?39:21)
+      const u=x+s*8.83,v=lampZ(x,z,s)
       lights.push({x:u-s*2.25,y:height(u,v)+7.05,z:v})
     }
   }

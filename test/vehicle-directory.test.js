@@ -48,25 +48,45 @@ test('the map identifies each model and follows parked cars between blocks',()=>
   }
 })
 
+test('Taylor Street bays keep both traffic rosters clear and preserve the Hyde roadster ID',()=>{
+  for(const stress of [false,true]){
+    const {cars}=district(stress)
+    const first=stress?133:79
+    assert.equal(cars.length,first+4)
+    assert.equal(cars[first-1].variant,3)
+    assert.deepEqual(cars[first-1].p,{x:6.55,z:84})
+    assert.equal(cars[first].variant,3)
+    assert.deepEqual(cars[first].p,{x:126.55,z:39.5})
+    for(const c of cars.slice(first)){
+      assert.equal(c.auto,0)
+      assert.equal(c.a,c.p.x>120?0:Math.PI)
+      for(const other of cars){
+        if(other===c||other.auto||Math.abs(c.p.x-other.p.x)>2.2)continue
+        assert.ok(Math.abs(c.p.z-other.p.z)>7)
+      }
+    }
+  }
+})
+
 for(const size of [55,59])test(size+'-car saves and update restarts leave occupied wharf bays intact',t=>{
   storage(t)
   const state=district()
-  const initial=snapshot(state)
+  const initial=snapshot(state), count=initial.cars.length
   state.cars.length=size
   state.cars[0].p={x:-6.6,z:-279}
   state.ride=state.cars[0]
   assert.ok(writeSave(state))
   const original=localStorage.getItem('astra.free-roam')
   assert.ok(stageRestart(state,'old'))
-  for(const saved of [loadSave(79,initial),resumeRestart(79,'new',initial)]){
-    assert.ok(validSave(saved,79))
+  for(const saved of [loadSave(count,initial),resumeRestart(count,'new',initial)]){
+    assert.ok(validSave(saved,count))
     assert.equal(saved.ride,0)
     assert.deepEqual(saved.cars.slice(0,size),JSON.parse(original).cars)
     const wharf=saved.cars[59]
     assert.equal(wharf.x,-6.6)
     assert.ok(Math.abs(wharf.z+279)>=4.7&&wharf.z<-250)
   }
-  assert.equal(resumeRestart(79,'new',initial),null)
+  assert.equal(resumeRestart(count,'new',initial),null)
   assert.equal(localStorage.getItem('astra.free-roam'),original)
 })
 
@@ -78,15 +98,15 @@ test('only parked IDs can be restored, and the selected cabin survives a manual 
   state.inside=true
   assert.ok(writeSave(state))
   state.recent.reverse()
-  const saved=loadSave(79)
+  const count=state.cars.length, saved=loadSave(count)
   assert.deepEqual(saved.recent,[0,56])
   assert.equal(saved.ride,59)
   assert.equal(saved.inside,true)
   const traffic=state.cars.findIndex(c=>c.auto)
-  for(const recent of [[59],[79],[traffic],[0,0],[-1],[2.1],['0'],false]){
-    assert.equal(validSave({...saved,recent},79),false)
+  for(const recent of [[59],[count],[traffic],[0,0],[-1],[2.1],['0'],false]){
+    assert.equal(validSave({...saved,recent},count),false)
   }
-  assert.equal(validSave({...saved,inside:'yes'},79),false)
+  assert.equal(validSave({...saved,inside:'yes'},count),false)
 })
 
 test('older rosters keep the active estate, parking history and occupied Bay Street spots',t=>{
@@ -114,33 +134,31 @@ test('older rosters keep the active estate, parking history and occupied Bay Str
     assert.equal(relocated.z,state.cars[0].p.z)
     assert.equal(relocated.a,-Math.PI/2)
     assert.ok(Math.abs(relocated.x-state.cars[0].p.x)>4.46)
-    assert.equal(loadSave(stress?79:133,initial),null)
+    assert.equal(loadSave(stress?83:137,initial),null)
   }
 })
 
-test('the roadster finds a free bay if a saved car is already parked there',t=>{
+for(const size of [78,79,132,133])test(size+'-car saves and restarts relocate only the blocked roadster',t=>{
   storage(t)
-  for (const stress of [false,true]) {
-    const state=district(stress)
-    const initial=snapshot(state)
-    const target=state.cars.pop()
-    assert.equal(target.variant,3)
-    state.cars[0].p={...target.p}
-    state.cars[0].a=target.a
-    state.ride=state.cars[0]
-    state.recent=[stress?109:55]
-    const count=initial.cars.length
-    assert.equal(count,stress?133:79)
-    assert.ok(writeSave(state))
-    assert.ok(stageRestart(state,'old'))
-    for(const saved of [loadSave(count,initial),resumeRestart(count,'new',initial)]){
-      assert.ok(validSave(saved,count))
-      assert.deepEqual(saved.cars.slice(0,-1),snapshot(state).cars)
-      assert.deepEqual(saved.recent,state.recent)
-      assert.equal(saved.ride,0)
-      const {x,z}=saved.cars.at(-1)
-      assert.ok(Math.hypot(x-target.p.x,z-target.p.z)>4.6)
-    }
+  const state=district(size>100)
+  const initial=snapshot(state), count=initial.cars.length
+  const target=state.cars[size]
+  assert.equal(target.variant,3)
+  state.cars.length=size
+  state.cars[0].p={...target.p}
+  state.cars[0].a=target.a
+  state.ride=state.cars[0]
+  state.recent=[size-1]
+  assert.ok(writeSave(state))
+  assert.ok(stageRestart(state,'old'))
+  for(const saved of [loadSave(count,initial),resumeRestart(count,'new',initial)]){
+    assert.ok(validSave(saved,count))
+    assert.deepEqual(saved.cars.slice(0,size),snapshot(state).cars)
+    assert.deepEqual(saved.cars.slice(size+1),initial.cars.slice(size+1))
+    assert.deepEqual(saved.recent,state.recent)
+    assert.equal(saved.ride,0)
+    const {x,z}=saved.cars[size]
+    assert.ok(Math.hypot(x-target.p.x,z-target.p.z)>4.6)
   }
 })
 

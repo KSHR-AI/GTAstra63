@@ -28,7 +28,13 @@ const parking=[
   [126.55,83.2,0,2,0xced8d7],
 
   // The roadster on Hyde keeps a lane clear past the starting coupe.
-  [6.55,84,0,3,0x119896]
+  [6.55,84,0,3,0x119896],
+
+  // Taylor Street, starting with the downhill roadster by the gate.
+  [126.55,39.5,0,3,0xb3d6cf],
+  [113.44,32.5,Math.PI,1,0x304765],
+  [113.44,-28.4,Math.PI,2,0x803337],
+  [126.56,-36,0,0,0xda9c37]
 ]
 
 // Keep IDs stable for saved vehicles and deterministic replay comparisons.

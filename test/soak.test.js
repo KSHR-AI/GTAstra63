@@ -12,8 +12,8 @@ test('headless district reaches the first platform with complete traffic and sta
     assert.equal(globalThis.document, original)
     assert.equal(report.ticks,1200)
     assert.deepEqual(report.counts, density === 1
-      ? {cars:79, parked:43, walkers:86}
-      : {cars:133, parked:61, walkers:158})
+      ? {cars:83, parked:47, walkers:98}
+      : {cars:137, parked:65, walkers:170})
     assert.ok(report.fixtures>1000)
     for (const stop of cableStops) assert.ok(obstaclesNear(-8.65,stop.z,.01).length, stop.name)
     assert.equal(report.arrivals['Russian Hill'],1)

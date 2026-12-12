@@ -5,6 +5,8 @@ import {garden} from './garden.js'
 import {marketGate} from './market-gate.js'
 import {record} from './obstacles.js'
 import {streetSigns} from './streetSigns.js'
+import {lampZ} from './street-lamps.js'
+import {gateFootprints} from './jade-layout.js'
 import {signalPhase} from './traffic.js'
 import {weathering} from './street-grit.js'
 
@@ -257,6 +259,7 @@ export function props(scene,height) {
   const {tree,border}=planting({batch,paint,random,height,contact,onSlope})
   garden({batch,paint,height,contact,onSlope})
   marketGate({batch,paint,post,cone,wire,fine,box,contact,height})
+  gateFootprints(contact)
 
   const steel=0x414747,trim=0x77756a
   function lamp(x,z,side) {
@@ -359,7 +362,8 @@ export function props(scene,height) {
       signal(x+s*9.2,z+s*9.2,ix,iz,s)
       if(ix===4&&iz===5)signal(x-s*9.2,z+s*9.2,ix,iz,s,false)
       if(iz<8) {
-        lamp(x+s*8.83,z+(s===1?39:21),s)
+        const gate=x===120&&z===0
+        lamp(x+s*8.83,lampZ(x,z,s),s)
         const tx=x+s*9.28
         if(x===0&&z===0){
           // Stagger crowns above Hyde so the descending road and the
@@ -377,11 +381,11 @@ export function props(scene,height) {
           tree(tx,z+26+random()*7,ix%3===1,.87+random()*.18)
         }
         if((x!==0||z!==0)&&(ix===4 || random()>.26)){
-          const fz=z+(ix===4?44+random()*2:(s===1?15:45))
+          const fz=gate&&s===-1?38.4:z+(ix===4?44+random()*2:(s===1?15:45))
           tree(tx,fz,ix===4,.8+random()*.22)
           if(ix===4||random()<.23)border(tx,fz,6)
         }
-        if(ix===4 || (ix+iz)%2===0)hydrant(x+s*8.81,z+(s===1?47.6:12.4))
+        if(ix===4 || (ix+iz)%2===0)hydrant(x+s*8.81,z+(s===1?(gate?48.65:47.6):12.4))
         if(ix===4 || ix>5 || iz===0)parking(x+s*8.69,z+(s===1?21:36),s)
       }
       if(ix<8) {

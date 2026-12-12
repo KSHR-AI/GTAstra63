@@ -32,6 +32,10 @@ On **Cars**, choose a model by paint, plate and route distance. The list include
 
 For a return trip, start [beside the wood-paneled Marina Estate](http://127.0.0.1:4173/?view=wagon) or walk back through the market from the pier. Drive uphill and switch to the cockpit to see the signed road grade. The estate has slower steering, longer coasting and a different engine sound from the Alta Coupe and Pacific Sedan. Add `&camera=driver` to the wagon link to start in the driver's view after entry. Use `?view=traffic` to see a passing driver near Hyde.
 
+Choose **Chinatown** on the **Places** map or [start above the Jade Gate on a rainy night](http://127.0.0.1:4173/?view=chinatown&light=night&weather=rain). Follow the lanterns down Taylor Street. Turn left before Chestnut to hear the music outside Pearl Garden. The twelve shops have window displays and closed doors. **Sights → Jade Gate** leads to the east sidewalk beside the stone lion.
+
+[Start beside the seafoam Cabrillo at sunset](http://127.0.0.1:4173/?view=parade&light=sunset) and press **E** to drive. Use `?view=jade` for the gate from the sidewalk, `?view=tea` for Jade Dragon and `?view=lanterns` for the view down Taylor from inside the gate. These starts work in both graphics modes and in the local HTML game.
+
 Under **Sights**, choose **Sunset Coffee** to find the café beside Paloma Cinema. You can also [start facing the door](http://127.0.0.1:4173/?view=cafe). Walk up the stone ramp and through the glass door. The view moves to eye height. Approach the counter to see the barista serve a latte. Turn with **Z** or **X** to see the travel posters and the street outside. Walk back through the doorway to return to the usual camera. Add `&weather=rain&quality=air` to try it in the rain on Air.
 
 Select **Paloma Cinema** under **Sights** or [start facing the entrance](http://127.0.0.1:4173/?view=paloma&light=afternoon). Walk through the sliding doors and press **E** to watch *Last Ferry* from the beginning. The house lights dim for a 36-second animated crossing of the bay. Press **C** to switch among two aisle seats and a view from the projection booth. **E** or **Esc** returns you to where you stood. On a controller, use **Y** to sit or stand and **X** to change seats. The film and its stereo score loop locally. The main volume slider controls the score.
@@ -46,7 +50,7 @@ Look for a red **H** at a Hyde Street stop. Press **T** beside the tracks to boa
 
 On board, **C** switches between the open platform and the outside camera. **T** requests the next stop or steps off a stationary car. You can also press **M**, pick a station on **Hyde line** and select **Get off here**. The car serves seven stops between the Wharf and Union, then reverses. Press **T** to cancel a request. On foot, use the same map layer to find the car and set a waypoint to a stop. Saving mid-ride restores the passenger at the nearest clear station with the same view and destination.
 
-There are 43 parked cars in free roam. Saves from earlier versions keep the cars you moved. If a car is already in a new parking spot, the new arrival uses a nearby vacancy.
+There are 47 parked cars in free roam. Saves from earlier versions keep the cars you moved. If a car is already in a new parking spot, the new arrival uses a nearby vacancy.
 
 Start at Russian Hill, take the gold coupe and drive over the crest. Turn left at Chestnut and follow the gold line on the map for the winding garden street. Return to Hyde for the fast descent. Leave the car at the seawall and walk under the Hyde Street Pier sign. The market faces inland and toward the bay. For a quick visit add `?view=garden`, `?view=curb`, `?view=bay`, `?view=turns`, `?view=market`, `?view=wharf`, `?view=pier`, `?view=hyde` or `?view=downtown` to the game address. Use `?light=noon` for midday light.
 

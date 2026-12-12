@@ -166,7 +166,7 @@ export function soak({seconds=1800,density=1}={}) {
     memory.push({second:tick/hz,nodes,heapMiB:rounded(heapUsed/1048576),buffersMiB:rounded(arrayBuffers/1048576)})
   }
 
-  if (cars.length!==25+54*density || crowd.length!==14+72*density || parked.length!==25+18*density) {
+  if (cars.length!==29+54*density || crowd.length!==26+72*density || parked.length!==29+18*density) {
     issue('unexpected district population',0)
   }
   checkpoint(0)
