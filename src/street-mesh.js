@@ -21,7 +21,9 @@ export function streetGeometry(parks,south=false) {
       uv.push(u,v)
       if(i && j) {
         const c=d-1, b=d-stride, a=b-1
-        if(flip?.(xs[i-1],zs[j-1],xs[i],zs[j])) indices.push(a,c,d,a,d,b)
+        const diagonal=flip?.(xs[i-1],zs[j-1],xs[i],zs[j])
+        if(diagonal===null) continue // infilled separately at the returns
+        if(diagonal) indices.push(a,c,d,a,d,b)
         else indices.push(a,c,b,b,c,d)
       }
     }
@@ -49,6 +51,64 @@ export function streetGeometry(parks,south=false) {
     })
   }
 
+  function fan(kind,points,point) {
+    grid(kind,points,[0],point)
+    const {pos,indices}=batches.get(kind)
+    const start=pos.length/3-points.length
+    for(let i=2;i<points.length;i++) indices.push(start,start+i-1,start+i)
+  }
+
+  // Half a return, mirrored at the diagonal crease in sidewalkRise. The
+  // outer edge of the channel crosses the old asphalt boundary at the
+  // penultimate sample. Only the little wedge inside needs new asphalt.
+  const radius=2, width=.42, channel=.004
+  const lip=.24, crest=4-lip/2
+  const crossing=Math.acos(radius/(radius+width))
+  const sweep=Math.PI/8
+  const bend=[0,sweep/3,2*sweep/3,sweep]
+  const arc=[...bend,crossing,Math.PI/4]
+  const panel=[...bend].reverse().concat(-1)
+  function corner(a,b,sx,sz,along){
+    function point(u,v){
+      return [a+sx*(22-(along?v:u)),b+sz*(22-(along?u:v))]
+    }
+    function radial(inset,angle){
+      const r=radius-inset
+      return [radius-r*Math.cos(angle),radius-r*Math.sin(angle)]
+    }
+    function paving([u,v]){
+      const [x,z]=point(u,v)
+      const h=Math.max(channel,pavementRise(x,z,a,b))
+      return [x,z,u===lip && v>=crest ? h+.005 : h]
+    }
+    // Blend the road into the diagonal rise without a sharp ridge in
+    // the pavement. The gutter and the asphalt share this high point.
+    const apex=radial(-width,Math.PI/4)
+    const crown=(paving(apex)[2]+channel)/2
+    grid('gutter',[-width,0],arc,(d,angle)=>{
+      const [x,z,h]=paving(radial(d,angle))
+      const edge=angle===Math.PI/4 ? crown : channel
+      return [x,z,d<0?edge:h,radius*angle,d]
+    })
+    const [,edge]=radial(-width,crossing)
+    fan('asphalt',[[0,0],[0,edge],apex],([u,v])=>[...point(u,v),u===0 ? 0 : crown])
+
+    // Connect the ramp directly to the flared curb. Keep a concrete
+    // shoulder under the signal base between the two recessed panels.
+    grid('tactile',[0,1],panel,(d,angle)=>{
+      const [x,z,h]=paving(angle<0?[d,3]:radial(d,angle))
+      const length=(radius-.5)*sweep // arc at the centre of the panel
+      const u=angle<0 ? 1 : (sweep-angle)*(radius-.5)/(1+length)
+      return [x,z,h,u,d]
+    })
+    fan('sidewalk',[[2,2],[2,3],[1,3],...bend.map(t=>radial(1,t))],paving)
+    fan('sidewalk',[radial(1,sweep),[2,2],radial(0,Math.PI/4),radial(0,crossing),radial(0,sweep)],paving)
+    // Split exactly on the slanted break from the toe to the landing.
+    fan('sidewalk',[[lip,crest],[lip,3],[1,3],[2,3]],paving)
+    const landing=along?[[2,4],[1,4]]:[[2,4]]
+    fan('sidewalk',[[2,3],...landing,[lip,4],[lip,crest]],paving)
+  }
+
   // Road strips end at the actual curb lines. Skip the hidden asphalt
   // under each block and stop at the edge of the waterfront apron.
   if(!south)for(let x=-300;x<=300;x+=60) {
@@ -66,12 +126,12 @@ export function streetGeometry(parks,south=false) {
     const front = Math.max(-286,b-22)
     function seams(cuts,center,lateral) {
       const points = new Set(cuts)
-      for(const sign of [-1,1]) for(const r of [18,18.5,19,20,21]) {
+      for(const sign of [-1,1]) for(const r of (lateral?[18,19,20]:[18,19,20,21])) {
         const p = center+sign*r
         if(p>cuts[0] && p<cuts.at(-1)) points.add(p)
       }
       if(drive) for(const sign of [-1,1]) {
-        for(let r=18;r<=22;r+=.25) points.add(center+sign*r)
+        if(!lateral) for(let r=18;r<=22;r+=.25) points.add(center+sign*r)
         if(lateral) for(const r of [apron,apron+.5,apron+1]) points.add(center+sign*r)
       }
       return [...points].sort((x,y)=>x-y)
@@ -80,39 +140,45 @@ export function streetGeometry(parks,south=false) {
     const zs = seams(rows(front,b+22),b)
     grid('sidewalk',xs,zs,(x,z)=>[x,z,pavementRise(x,z,a,b)],(l,f,r,t)=>{
       const dx=(r+l)/2-a, dz=(f+t)/2-b
-      if(drive && Math.abs(dx)<apron) return dx*dz>0
-      return (dx*dz>0)===(Math.min(Math.abs(dx),Math.abs(dz))>20)
+      // Leave an L-shaped opening for the curved ramp and both flares.
+      if(Math.min(Math.abs(dx),Math.abs(dz))>18 && Math.max(Math.abs(dx),Math.abs(dz))>20) return null
+      return drive && Math.abs(dx)<apron ? dx*dz>0 : dx*dz<=0
     })
-    // Raised tactile strips at the two faces of each corner.
     for(const sx of [-1,1]) for(const sz of [-1,1]) {
       if(b===-270 && sz<0) continue
-      for(const along of [false,true]) {
-        grid('tactile',[.24,.82],[1.24,2.76],(u,v)=>{
-          const x=a+sx*(22-(along?v:u)), z=b+sz*(22-(along?u:v))
-          return [x,z,pavementRise(x,z,a,b)+.005]
-        })
-      }
+      for(const along of [false,true]) corner(a,b,sx,sz,along)
     }
 
     for(const side of [-1,1]) for(const along of [false,true]) {
       if(along && side<0 && b===-270) continue
-      const run = along?xs:zs, center=along?a:b
+      const center=along?a:b
+      const run=(along?xs:zs).filter(t=>Math.abs(t-center)<=20)
       function point(inset,t) {
         return along?[t,b+side*(22-inset)]:[a+side*(22-inset),t]
       }
       // Moulded edge and lip. Drop both to street level at the crossings.
-      for(let i=1;i<run.length;i++) {
-        const start=run[i-1], end=run[i]
-        const middle=(start+end)/2
-        if(!pavementRise(...point(0,middle),a,b)) continue
-        const red=Math.abs(middle-center)>14 && !(b===-270 && middle<center)
-        grid(red?'redCurb':'curb',[0,1,2,3],[start,end],(n,t)=>{
-          const [x,z]=point([0,0,.034,.24][n],t)
+      function finish(middle){
+        if(!pavementRise(...point(0,middle),a,b)) return
+        const distance=Math.abs(middle-center)
+        return distance>14 && distance<18 && !(b===-270 && middle<center) ? 'redCurb' : 'curb'
+      }
+      // Share the profile down each continuous length of cast curb.
+      for(let i=0;i<run.length-1;) {
+        const kind=finish((run[i]+run[i+1])/2)
+        const start=i++
+        while(i<run.length-1 && finish((run[i]+run[i+1])/2)===kind)i++
+        if(!kind) continue
+        const stations=run.slice(start,i+1)
+        if(stations[0]===center-19)stations.splice(1,0,center-22+crest)
+        if(stations.at(-1)===center+19)stations.splice(-1,0,center+22-crest)
+        grid(kind,[0,1,2,3],stations,(n,t)=>{
+          const [x,z]=point([0,0,.034,lip][n],t)
           const y=pavementRise(x,z,a,b)
-          return [x,z,[-.015,y*.8,y+.005,y+.005][n],t,[0,.12,.165,.37][n]]
+          const top=Math.max(channel,y+(Math.abs(t-center)>=19?0:.005))
+          return [x,z,[-.015,y*.8,top,top][n],t,[0,.12,.165,.37][n]]
         })
       }
-      grid('gutter',[-.42,0],run,(inset,t)=>[...point(inset,t),.003,t,inset])
+      grid('gutter',[-width,0],run,(inset,t)=>[...point(inset,t),channel,t,inset])
       const [x,z]=point(-.23,center+side*15)
       rect('drain',x,z,along ? .76 : .38,along ? .38 : .76,.009,true)
     }

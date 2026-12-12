@@ -103,8 +103,17 @@ function roadWear(ctx,size,random){
       gutter.addColorStop(.72,'#342f2622')
       gutter.addColorStop(1,'#29252399')
       ctx.fillStyle=gutter
-      ctx.fillRect(6*sign,-30,2*sign,22)
-      ctx.fillRect(6*sign,8,2*sign,22)
+      ctx.fillRect(6*sign,-30,2*sign,20)
+      ctx.fillRect(6*sign,10,2*sign,20)
+      // Continue the bank around the two-metre return. Each axis
+      // supplies two opposite quadrants of the intersection.
+      const centre=10*sign
+      const turn=ctx.createRadialGradient(centre,centre,2,centre,centre,4)
+      turn.addColorStop(0,'#29252399')
+      turn.addColorStop(.28,'#342f2622')
+      turn.addColorStop(1,'#342f2600')
+      ctx.fillStyle=turn
+      ctx.fillRect(6*sign,6*sign,4*sign,4*sign)
       // Overlapping paths from the same axle. The approach to the stop
       // bar is more burnished than the parts where vehicles turn away.
       for(const track of [2.1,3.75]) {
@@ -643,11 +652,27 @@ function detailMap(kind) {
     fill('#b2a18d',0,2,512,1)
   }
   if(kind==='tactile') {
-    fill('#d79132')
-    for(let x=16;x<512;x+=32)for(let y=16;y<512;y+=32) {
-      disk('#9e5b18',x,y,9)
-      disk('#ffdc80',x,y,7)
-      disk('#efad44',x,y,5)
+    // One metre of sloped concrete across the run. The near tile fans
+    // around the bend, the other follows the straight crosswalk apron.
+    fill('#a19a8e')
+    fill('#7c7469',0,379,512,6)
+    fill('#b9afa1',0,385,512,9)
+    fill('#60554a',0,501,512,11)
+    for(const [left,right,columns] of [[15,189,9],[190,493,16]]){
+      fill('#594d3e',left,62,right-left,318)
+      fill('#887048',left+2,65,right-left-4,310)
+      fill('#c89943',left+4,69,right-left-8,302)
+      fill('#e2b762',left+4,69,right-left-8,3)
+      for(let i=0;i<columns;i++)for(let j=0;j<10;j++){
+        const x=left+6+(i+.5)*(right-left-12)/columns,y=86+j*30
+        for(const [dy,color,r] of [[2,'#775323',5],[0,'#f1d58b',4],[0,'#d5a348',3]]){
+          c.fillStyle=color
+          c.beginPath()
+          c.ellipse(x,y+dy,r,r*1.55,0,0,Math.PI*2)
+          c.fill()
+        }
+      }
+      for(const x of [left+8,right-8])for(const y of [77,220,363])disk('#554a36',x,y,2.4)
     }
   }
   if(kind==='curb'||kind==='redCurb') {
@@ -672,17 +697,24 @@ function detailMap(kind) {
   }
   if(kind==='gutter') {
     const grad=c.createLinearGradient(0,0,0,512)
-    grad.addColorStop(0,'#413a36')
-    grad.addColorStop(.21,'#82766a')
-    grad.addColorStop(.93,'#a69a8f')
-    grad.addColorStop(.94,'#443d39')
-    grad.addColorStop(1,'#423e3a')
+    grad.addColorStop(0,'#403c39')
+    grad.addColorStop(.08,'#655e56')
+    grad.addColorStop(.44,'#888076')
+    grad.addColorStop(.82,'#817971')
+    grad.addColorStop(.95,'#a19a8f')
+    grad.addColorStop(.96,'#504942')
+    grad.addColorStop(1,'#393633')
     c.fillStyle=grad
     c.fillRect(0,0,512,512)
     for(let i=0;i<280;i++) {
       disk(i%3?'#4e3f3444':'#b6955a77',rand()*512,rand()**3*490,rand()*4.5)
     }
-    fill('#312e2b',0,0,2,512)
+    for(let i=0;i<440;i++){
+      const y=512*rand()**3
+      fill(i%4?'#372f2866':'#dfd6be55',rand()*512,y,1+rand()*3,rand()*21)
+    }
+    fill('#312e2b',0,0,3,512)
+    fill('#b2a796',3,0,1,512)
   }
   if(kind==='patch') {
     fill('#302e2d')
@@ -728,7 +760,7 @@ export function streetMaterials(weather) {
   slab.repeat.setScalar(1/8)
   paint.repeat.setScalar(1/7.19)
   gutter.repeat.set(1/2,1/.42)
-  studs.repeat.setScalar(1/.88)
+  studs.wrapS=studs.wrapT=T.ClampToEdgeWrapping
   const grit=aggregate()
   const porous={bumpMap:grit,roughnessMap:grit}
   const worn={...porous,vertexColors:true,bumpScale:.23,alphaTest:.51,alphaMap:paintEdges(),specularIntensity:.33}
@@ -755,7 +787,7 @@ export function streetMaterials(weather) {
     gutter:surface('#ffffff',gutter),
     redCurb:surface('#ffffff',redCurb,{bumpMap:redCurb,bumpScale:.14}),
     curb:surface('#ffffff',curb,{bumpMap:curb,bumpScale:.14}),
-    tactile:surface('#ffffff',studs,{bumpMap:studs,bumpScale:.31}),
+    tactile:surface('#ffffff',studs,{bumpMap:studs,bumpScale:.16}),
     drain:surface('#ffffff',drain,{bumpMap:drain,bumpScale:.42,roughness:.68,metalness:.25,specularIntensity:.67}),
     cover:surface('#ffffff',cover,{bumpMap:cover,bumpScale:.48,roughnessMap:iron,metalnessMap:iron,metalness:.91,specularIntensity:.86,alphaTest:.5}),
     patch,
