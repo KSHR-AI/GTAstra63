@@ -457,6 +457,7 @@ export function buildings(scene, plots, height) {
     const group = add(mesh,material,items.length)
     const near = add(detail,material,items.length)
     mesh.computeBoundingSphere()
+    detail.computeBoundingSphere()
     batches.push({near,group,items})
   }
 
@@ -469,8 +470,10 @@ export function buildings(scene, plots, height) {
   scene.onBeforeRender = function(renderer, scene, camera, ...rest) {
     previous.call(this, renderer, scene, camera, ...rest)
     const {x,z} = camera.position
+    const {detailRadius, detailShadows} = scene.userData.graphics
     frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
     for (const {near,group,items} of batches) {
+      near.castShadow = detailShadows
       let count = 0, detailCount = 0
       for (const matrix of items) {
         const e = matrix.elements
@@ -480,7 +483,13 @@ export function buildings(scene, plots, height) {
           if (!frustum.intersectsSphere(sphere)) continue
         }
         group.setMatrixAt(count++,matrix)
-        if (distanceSq < 50**2) near.setMatrixAt(detailCount++,matrix)
+        if (distanceSq >= detailRadius**2) continue
+        // The shell still casts shadows. Trim that casts none can be culled independently.
+        if (!detailShadows) {
+          sphere.copy(near.geometry.boundingSphere).applyMatrix4(matrix)
+          if (!frustum.intersectsSphere(sphere)) continue
+        }
+        near.setMatrixAt(detailCount++,matrix)
       }
       group.count = count
       group.visible = count > 0

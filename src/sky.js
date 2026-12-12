@@ -43,7 +43,6 @@ export function atmosphere(scene){
  const sun=new T.DirectionalLight(0xffd39b,2.87)
  sun.castShadow=true
  Object.assign(sun.shadow.camera,{left:-55,right:55,top:55,bottom:-55,near:1,far:240})
- sun.shadow.mapSize.set(2048,2048)
  sun.shadow.normalBias=.035;sun.shadow.bias=-.00012
  scene.add(sun,sun.target)
  const sky=new T.Mesh(new T.SphereGeometry(1500,32,24),new T.ShaderMaterial({
@@ -98,6 +97,7 @@ export function atmosphere(scene){
  return (camera,p,time)=>{
   sky.position.copy(camera.position)
   sky.material.uniforms.t.value=time
+  sun.shadow.mapSize.setScalar(scene.userData.graphics.shadowSize)
   const size=110/sun.shadow.mapSize.x
   sun.target.position.copy(p)
   for(const axis of [right,up]){

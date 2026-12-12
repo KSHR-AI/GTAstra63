@@ -5,7 +5,7 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks){
  if(driving!==!!ride){
  driving=!!ride
  const hints=ride?['WASD Drive','Space Brake','E Exit']:['WASD Move','Shift Sprint','Space Jump','RMB Look','LMB Fire']
- $('footer').innerHTML=hints.map(h=>'<span><kbd>'+h.replace(' ','</kbd>')+'</span>').join('')
+ $('#hints').innerHTML=hints.map(h=>'<span><kbd>'+h.replace(' ','</kbd>')+'</span>').join('')
  $('#status svg').style.display=ride?'none':'block'
  $('#unit').textContent=ride?'MPH':'/ ∞'
  }

@@ -7,6 +7,7 @@ import {person} from './person'
 import {car} from './car'
 import {sound,engine} from './audio'
 import {hud} from './hud'
+import {setupGraphics} from './graphics.js'
 
 const $=s=>document.querySelector(s),V=T.Vector3
 const canvas=document.createElement('canvas')
@@ -21,20 +22,16 @@ document.body.append(renderer.domElement)
 renderer.shadowMap.enabled=true
 renderer.shadowMap.type=T.PCFShadowMap
 const scene=new T.Scene(), camera=new T.PerspectiveCamera(60,1,.06,2000)
-function resize(){
- camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()
- renderer.setPixelRatio(replay?1:Math.min(devicePixelRatio,1.5,1920/innerWidth))
- renderer.setSize(innerWidth,innerHeight)
-}
-resize();onresize=resize
+const params=new URLSearchParams(location.search)
+const graphicsButton=setupGraphics(scene,camera,renderer,params,replay)
 if(replay)document.body.classList.add('clean')
 
 const light=atmosphere(scene)
 world(scene)
 const player=person(),cars=[],crowd=[],keys=new Set()
 scene.add(player)
-const touring=new URLSearchParams(location.search).has('tour')
-const spawn=new URLSearchParams(location.search).get('view')
+const touring=params.has('tour')
+const spawn=params.get('view')
 const views={pier:[0,-350],wharf:[0,-282],hyde:[0,60],downtown:[120,80]}
 const [startX,startZ]=Object.hasOwn(views,spawn)?views[spawn]:[-1.6,74]
 player.position.set(startX,ground(startX,startZ),startZ)
@@ -149,6 +146,8 @@ function shoot(){
 const keyCode=e=>e.code||(/^[a-z]$/i.test(e.key)?'Key'+e.key.toUpperCase():e.key==='Shift'?'ShiftLeft':e.key)
 onkeydown=e=>{
  if(e.repeat||replay||touring)return
+ if(e.target===graphicsButton&&keyCode(e)==='Space')return
+ if(keyCode(e)==='KeyG'&&!e.metaKey&&!e.ctrlKey&&!e.altKey)return graphicsButton.click()
  if(keyCode(e)==="KeyH")document.body.classList.toggle("clean")
  sound('unlock');keys.add(keyCode(e))
  if(keyCode(e)==='KeyE')interact()
@@ -280,7 +279,7 @@ let showAim=false,last=performance.now()
 function frame(now){
  let delta=clamp((now-last)/1000,.001,.12);last=now
  while(delta>0){const dt=Math.min(delta,.025);update(dt);delta-=dt}
- if(replay)replayView(now,camera,ground,{width:canvas.width,height:canvas.height})
+ if(replay)replayView(now,camera,ground,{quality:scene.userData.graphics.name,width:canvas.width,height:canvas.height})
  else hud(ride?ride.p:player.position,yaw,ride,speed,ammo,reload,showAim,nearest(),cars,parks)
  light(camera,replay?camera.position:ride?ride.p:player.position,time)
  renderer.render(scene,camera)
@@ -297,7 +296,7 @@ if(touring){
   $('#loading')?.remove()
   requestAnimationFrame(tourFrame)
  }
- if(new URLSearchParams(location.search).has('step')){
+ if(params.has('step')){
   canvas.renderFrame=t=>render(clamp(t,0,23.99999))
   canvas.renderFrame(0)
   $('#loading')?.remove()
