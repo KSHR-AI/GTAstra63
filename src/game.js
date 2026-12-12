@@ -13,7 +13,7 @@ import {car,cullCars} from './car'
 import {sound,mix,onAudioChange,audioSuspended} from './audio'
 import {radioPanel} from './radio-panel.js'
 import {drive,recording,trafficSeed,createRecorder} from './recording.js'
-import {registerOffline,applyUpdate,BUILD_ID} from './offline.js'
+import {registerOffline,refreshOffline,applyUpdate,BUILD_ID} from './offline.js'
 import {snapshot,loadSave,writeSave,stageRestart,resumeRestart} from './saves.js'
 import {createController,setupSettings} from './settings.js'
 import {createTraffic,clearance,restorePositions} from './traffic.js'
@@ -74,11 +74,11 @@ const pack=$('#pack')
 function displayPack(status){
  pack.hidden=status==='development'
  pack.querySelector('output').textContent=({
-  installing:'Downloading…',ready:'Ready for offline play',failed:'Online only',unsupported:'Online only'
+  installing:'Downloading…',checking:'Checking…',ready:'Ready for offline play',
+  failed:'Offline copy unavailable',unsupported:'Online only'
  })[status]??''
 }
-registerOffline().then(displayPack)
-displayPack(window.astraOffline)
+registerOffline(displayPack)
 // Let the browser paint between the expensive, synchronous generators.
 // Hidden tabs can suspend animation frames, so never depend on one to boot.
 function prepare(phase){
@@ -363,7 +363,7 @@ function workshop(){
 const menu=setupSettings({
  workshop,
  enabled:!scripted&&!recording,graphics:graphicsButton,
- onPause:pause,
+ onPause:value=>{if(value)refreshOffline();pause(value)},
  save:()=>transfer||journey.crossing?'Finish boarding or getting out first.':writeSave(state()),
  load:()=>restore(loadSave(cars.length,initial)),hasSave:()=>!!loadSave(cars.length,initial),
  reset:()=>restore(initial)
