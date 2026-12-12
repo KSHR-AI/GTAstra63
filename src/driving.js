@@ -133,7 +133,10 @@ export function stepTransfer(action,player,dt,time){
     player.rotation.set(0,heading,0)
     if(enter)player.quaternion.slerp(action.approach,1-smoothstep(progress,0,.14))
     const turn=smoothstep(progress,Math.max(walk-.26,walk*.45),Math.max(walk-.035,walk*.89))
-    player.quaternion.slerp(rotation.setFromAxisAngle(yAxis,-car.a+side*Math.PI/2),turn)
+    // Leave the final exit heading as pure yaw. Even a zero-weight slerp
+    // rewrites XYZ Euler angles, folding a heading past 90° into half-turns
+    // on X and Z that reverse the next on-foot movement.
+    if(turn>0)player.quaternion.slerp(rotation.setFromAxisAngle(yAxis,-car.a+side*Math.PI/2),turn)
     action.contact.progress=-1
     action.contact.approach=smoothstep(progress,Math.max(.54*walk,walk-.14),walk)
     player.userData.animate(time,(enter?4.6:2.7)*(1-smoothstep(t,.75,1)),false,false,0,0,0,side,action.contact)

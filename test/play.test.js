@@ -61,7 +61,17 @@ test('the player remains visible through both doors, including on a slope',()=>{
    assert.ok(opened)
    assert.equal(Math.abs(door.rotation.y),0)
    assert.ok(player.parent===(enter?c.obj.userData.cabin:scene))
-   if(!enter)assert.ok(player.position.distanceTo(route.outside)<1e-5)
+   if(!enter){
+    assert.ok(player.position.distanceTo(route.outside)<1e-5)
+    // A pitch/roll half-turn can encode the right final pose but reverse
+    // the next movement when the controller replaces just the yaw.
+    for(const yaw of [0,.6,Math.PI,-2.8]){
+     player.rotation.y=yaw
+     const actual=new Vector3(0,0,-1).applyQuaternion(player.quaternion)
+     assert.ok(actual.distanceTo(new Vector3(-Math.sin(yaw),0,-Math.cos(yaw)))<1e-6,
+       'incorrect forward vector after door '+side+' at z='+z)
+    }
+   }
   }
  }
 })

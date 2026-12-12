@@ -110,6 +110,26 @@ const routeWarnings = ['Coupe failed to start', 'Wharf stop missed', 'Pier not r
   'Input event limit reached', 'Return uphill missed', 'Parking or exit missed', 'Collision during circuit',
   'Wagon transfer missed', 'Collision during round trip']
 
+// The scripted walks face their direction of travel. Check the world-space
+// forward axis, not the camera, and allow isolated turns between samples.
+function walksBackwards(poses) {
+  let streak = 0
+  for (let i = 1; i < poses.length; i++) {
+    const a = poses[i-1], b = poses[i]
+    if (a.mode !== 'walk' || b.mode !== 'walk' || b.step-a.step !== 6 || !array(b.playerRotation,4)) {
+      streak = 0
+      continue
+    }
+    const [x,y,z,w] = b.playerRotation
+    const dx = b.position[0]-a.position[0], dz = b.position[2]-a.position[2]
+    const forward = -2*(x*z+w*y)*dx + (2*(x*x+y*y)-1)*dz
+    const distance = Math.hypot(dx,dz)
+    streak = distance > .1 && forward < -.8*distance ? streak+1 : 0
+    if (streak >= 3) return true
+  }
+  return false
+}
+
 function checkRoute(report, result) {
   const { failures, missing } = result
   const { inputs, poses, steps, smoke, route } = report
@@ -141,6 +161,7 @@ function checkRoute(report, result) {
     result.activities = [...new Set(poses.map(p => p.mode))]
     return null
   }
+  if (walksBackwards(poses)) failures.push('player faces away from travel on foot')
   const changes = poses.filter((p, i) => p.mode !== poses[i-1]?.mode)
   const modes = changes.map(p => p.mode)
   const required = smoke ? (corner ? 'walk' : 'walk enter drive') :

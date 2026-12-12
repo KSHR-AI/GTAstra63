@@ -148,7 +148,11 @@ function trip(stress) {
     } else {
       const move = new Vector3(r,0,-f).normalize().applyAxisAngle(new Vector3(0,1,0),-yaw)
       speed = Math.min(1,Math.hypot(r,f))*(keys.has('ShiftLeft') ? 9 : 4.8)
-      if (speed) player.rotation.y = Math.atan2(-move.x,-move.z)
+      if (speed) {
+        player.rotation.y = Math.atan2(-move.x,-move.z)
+        const facing = new Vector3(0,0,-1).applyQuaternion(player.quaternion)
+        assert.ok(facing.dot(move)>.9999, 'player turned away from travel at tick '+tick)
+      }
       for (const axis of ['x','z']) {
         p[axis] += move[axis]*speed*dt
         assert.ok(!wall(p.x,p.z,.4) && !blocksTram(tram,p) && cars.every(c=>clearance(p,c)>=1.28),

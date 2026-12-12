@@ -19,7 +19,9 @@ test('portable release embeds the actual game and rejects mixed builds', async (
   assert.match(page, /connect-src 'none'/)
   assert.match(page, /three\.js authors/)
   assert.match(page, /<script type="module">/)
-  assert.doesNotMatch(page, /<(script|link) [^>]*(src|href)=/)
+  const linked = page.match(/<(?:script|link)\b[^>]*\b(?:src|href)=[^>]*>/gi)
+  assert.equal(linked?.length, 1)
+  assert.match(linked[0], /^<link rel="icon" href="data:image\/svg\+xml,%3Csvg [^"]*%3C\/svg%3E">$/)
   assert.throws(() => portablePage(name => files[name] + (name.endsWith('.css') ? ' ' : '')), /Inconsistent build/)
 })
 

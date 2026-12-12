@@ -99,6 +99,8 @@ The simulation advances at 60 Hz with traffic seed 630. `inputs` lists held cont
 
 `poses` records the first update, movement mode changes, sampled collisions and regular snapshots at 10 Hz during all three drives and short live runs or 2 Hz during 30-minute live runs. Pose step numbers count completed updates. For a collision at zero-based step 120, inspect the pose at step 121. `collisions` counts blocked motion reports and retains the first 512 samples.
 
+For scripted walks, the checker compares the player's world-space forward axis from `playerRotation` with the displacement between samples. It flags three consecutive 100 ms intervals with more than 10 cm of travel each and a normalized forward component below −0.8. This catches a reversed stride after leaving a car. Inspect the individual foot positions for sliding near turns and stops. Live play permits intentional backward movement.
+
 Positions are metres in world XYZ, Y up and negative Z toward the bay. Quaternions use XYZW. Angles are radians except the vertical camera field of view in degrees. Vehicle IDs index the initial `vehicles` list. Wheel arrays use front left, front right, rear left, rear right. `wheelHeights` are local offsets. `gaps` and `soles[].gap` compare rig points against the ground. Review footage to check visible mesh contact, foot sliding and airborne poses.
 
 ## Check downloaded reports

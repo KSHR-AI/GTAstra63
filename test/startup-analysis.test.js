@@ -91,6 +91,18 @@ test('startup measurements opt a drive out of grading even without a warning',()
   assert.ok(checkDrive(r).missing.length)
 })
 
+test('scripted checks catch reversed facing even after a successful car exit',()=>{
+  const r = report(true,true)
+  const segment = r.poses.filter(p=>p.step>=7200+2760 && p.step<=7200+2790)
+  segment.forEach((p,i)=>{
+    p.position = [-2,0,-302-i*.48]
+    p.playerRotation = [0,1,0,0]
+  })
+  assert.ok(checkDrive(r).failures.includes('Loop 2 player faces away from travel on foot'))
+  for (const p of segment.slice(2)) p.playerRotation = [0,0,0,1]
+  assert.deepEqual(checkDrive(r).failures,[])
+})
+
 test('live readiness and byte counters distinguish unavailable values from zero',()=>{
   const r = {...report(),route:'live',firstInputMs:90}
   const data = {...startup(0,true),firstInputMs:90,cache:'cold'}
