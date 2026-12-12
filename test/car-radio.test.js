@@ -7,6 +7,7 @@ const tracks=['First','Second','Third'].map((name,i)=>({name,src:'data:audio/mpe
 function booth(){
   const loads=[],sources=[],labels=[]
   const context={
+    state:'running',
     currentTime:0,
     decodeAudioData(bytes){
       return new Promise((resolve,reject)=>{
@@ -19,7 +20,7 @@ function booth(){
     },
     createBufferSource(){
       const src={connect(out){this.out=out},disconnect(){this.gone=true},
-        start(time,offset){this.offset=offset},stop(time){this.end=time}}
+        start(time,offset){this.startTime=time;this.offset=offset},stop(time){this.end=time}}
       sources.push(src)
       return src
     },
@@ -27,6 +28,31 @@ function booth(){
   const radio=createRadio(tracks,()=>({context}),(...args)=>labels.push(args))
   return {radio,loads,sources,context,labels}
 }
+
+test('a late decode and rapid returns never consume muted time or overlap songs',async()=>{
+  const {radio,context,loads,sources}=booth()
+  radio.update(true,.5)
+  radio.tune()
+  context.state='suspended'
+  await loads[0].finish()
+  assert.equal(sources.length,0)
+  context.state='running'
+  radio.update(true,.5)
+  context.currentTime=4
+  radio.update(false,.5)
+  for(let i=1;i<=3;i++){
+    context.currentTime+=.01
+    radio.update(true,.5)
+    assert.equal(sources[i].offset,4)
+    assert.equal(sources[i].startTime,sources[0].end)
+    if(i<3)radio.update(false,.5)
+    sources[i-1].onended()
+    assert.ok(sources[i-1].gone&&sources[i-1].out.gone)
+  }
+  assert.equal(loads.length,1)
+  assert.equal(sources.length,4)
+  assert.equal(sources[3].end,undefined)
+})
 
 test('radio waits for power, pauses at its position and advances only on natural song endings',async()=>{
   const {radio,loads,sources,context,labels}=booth()

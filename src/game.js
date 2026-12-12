@@ -10,7 +10,7 @@ import * as T from 'three'
 import {world,height,ground,wall,clamp,parks,windingCenter} from './world'
 import {person} from './person'
 import {car,cullCars} from './car'
-import {sound,mix} from './audio'
+import {sound,mix,onAudioChange,audioSuspended} from './audio'
 import {radioPanel} from './radio-panel.js'
 import {drive,recording,trafficSeed,createRecorder} from './recording.js'
 import {registerOffline,applyUpdate,BUILD_ID} from './offline.js'
@@ -459,10 +459,15 @@ const session=createRecorder({renderer,camera,scene,cars,player,build:BUILD_ID,s
  }:undefined
 })
 function updateAudio(focus=document.hasFocus()&&!paused&&!lost&&!document.hidden){
- radio?.update(!!ride&&!transfer,focus,inside,!!pad)
- mix({p:ride?.p??player.position,yaw:scope.active?scope.yaw:yaw,ride,inside,cars,tram,boats:scene.userData.boats,
+ const ready=mix({p:ride?.p??player.position,yaw:scope.active?scope.yaw:yaw,ride,inside,cars,tram,boats:scene.userData.boats,
   firstPerson:street.active,flight:player.userData.flight,
   baristaTime:scene.userData.baristaTime,cinema,speed,time,focus,weather,slide,volume:settings.volume})
+ radio?.update(!!ride&&!transfer,ready,inside,!!pad)
+}
+if(!scripted){
+ const refresh=()=>{if(!window.astraReport)updateAudio()}
+ onAudioChange(refresh)
+ window.addEventListener('focus',refresh)
 }
 
 function nearest(best=5.2){
@@ -667,7 +672,12 @@ function clearInput(){
  updateAudio(false)
 }
 onblur=clearInput
-document.addEventListener('visibilitychange',()=>{if(document.hidden)clearInput();last=performance.now()})
+let returning=false
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden)clearInput()
+ returning=!document.hidden&&!scripted&&!paused&&settings.volume>0
+ last=performance.now()
+})
 oncontextmenu=e=>{if(e.target===canvas)e.preventDefault()}
 onmousedown=e=>{
  if(cinema.active||e.target!==canvas||window.astraReport||scripted||paused||lost||e.button===1)return
@@ -927,6 +937,12 @@ const draw=profile?profile.wrap(drawFrame):drawFrame
 const tick=1/60,accelerated=drive&&params.has('step')
 let showAim=false,last=performance.now(),accumulator=accelerated?0:tick
 function frame(now){
+ // The first foreground draw can block delivery of the audio state change.
+ // Yield once if necessary. Never wait on a permission prompt or resume promise.
+ if(returning){
+  returning=false
+  if(audioSuspended())return requestAnimationFrame(frame)
+ }
  // Keep the projection and music together when the simulation caps a long frame.
  const elapsed=Math.max(0,(now-last)/1000)
  if(!stepped&&!paused&&!lost&&!document.hidden)cinema.advance(elapsed)
