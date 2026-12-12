@@ -1,6 +1,13 @@
 export const BUILD_ID = globalThis.document?.querySelector('meta[name="astra-build"]')?.content || 'development'
 
 let registration, applying = false
+let display, revision = 0
+
+function status(value) {
+  window.astraOffline = value
+  display?.(value)
+  return value
+}
 
 function activated(worker) {
   return new Promise((resolve, reject) => {
@@ -36,6 +43,33 @@ function ask(worker, message) {
 
 const candidate = () => registration?.waiting || registration?.active
 
+// A worker can see a successful write that another context cannot read.
+// Confirm the same scoped pack from the page, without opening or repairing it.
+async function readable(worker, repair) {
+  const result = await ask(worker, { verify: BUILD_ID, repair })
+  if (result?.version !== BUILD_ID || !Array.isArray(result.urls) ||
+      !result.urls.includes(new URL('index.html', registration.scope).href)) return false
+  const cacheName = 'astra-6.3:' + registration.scope + ':' + BUILD_ID
+  const responses = await Promise.all(result.urls.map(url => caches.match(url, { cacheName, ignoreVary: true })))
+  return responses.every(response => response?.status === 200 && response.body)
+}
+
+async function verify(repair) {
+  const id = ++revision
+  const worker = registration.active
+  if (!repair) status('checking')
+  const ready = worker && worker === navigator.serviceWorker.controller &&
+    await readable(worker, repair).catch(() => false)
+  if (id !== revision) return window.astraOffline
+  if (!ready || worker !== registration.active || worker !== navigator.serviceWorker.controller) return status('failed')
+  if (repair) worker.postMessage({ confirmed: BUILD_ID })
+  return status('ready')
+}
+
+export function refreshOffline() {
+  if (registration && window.astraOffline !== 'installing') return verify(false)
+}
+
 // Another tab may have activated the update already. Its controllerchange
 // should refresh our menu without interrupting this player's game.
 async function refreshAvailability() {
@@ -59,12 +93,21 @@ function watchUpdates(reg) {
     }
   }
   reg.addEventListener('updatefound', watchInstall)
-  navigator.serviceWorker.addEventListener('controllerchange', refreshAvailability)
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    refreshOffline()
+    refreshAvailability()
+  })
   watchInstall()
   if (reg.active) check()
-  window.addEventListener('online', check)
-  window.addEventListener('focus', check)
-  window.setInterval(check, 5 * 60 * 1000)
+  function refresh() {
+    if (!document.hidden) refreshOffline()
+    check()
+  }
+  window.addEventListener('offline', refreshOffline)
+  window.addEventListener('online', refresh)
+  window.addEventListener('focus', refresh)
+  window.addEventListener('pageshow', event => { if (event.persisted) refreshOffline() })
+  window.setInterval(refresh, 5 * 60 * 1000)
 }
 
 // Called only after this tab's player has confirmed a restart.
@@ -85,22 +128,22 @@ export async function applyUpdate() {
   }
 }
 
-async function install() {
-  if (BUILD_ID === 'development') return 'development'
-  // The downloadable copy embeds the entire playable pack and never fetches a worker.
-  if (document.querySelector('meta[name="astra-portable"]')) return 'ready'
-  if (!navigator.serviceWorker) return 'unsupported'
-  registration = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
-  const worker = registration.active || registration.installing || registration.waiting
-  watchUpdates(registration)
-  await activated(worker)
-  return await ask(worker, BUILD_ID) ? 'ready' : 'failed'
-}
-
 // Offline storage is optional. Never hold up the first playable frame.
-export async function registerOffline() {
+export async function registerOffline(onStatus) {
+  display = onStatus
   window.astraUpdateAvailable = false
-  window.astraOffline = 'installing'
-  window.astraOffline = await install().catch(() => 'failed')
-  return window.astraOffline
+  if (BUILD_ID === 'development') return status('development')
+  // The downloadable copy embeds the entire playable pack and never fetches a worker.
+  if (document.querySelector('meta[name="astra-portable"]')) return status('ready')
+  status('installing')
+  try {
+    if (!navigator.serviceWorker) return status('unsupported')
+    registration = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+    const worker = registration.active || registration.installing || registration.waiting
+    watchUpdates(registration)
+    await activated(worker)
+    return await verify(true)
+  } catch {
+    return status('failed')
+  }
 }

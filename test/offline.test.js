@@ -5,12 +5,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { runInNewContext } from 'node:vm'
+import { unzipSync } from 'three/addons/libs/fflate.module.js'
 import { build } from 'vite'
 import config from '../vite.config.js'
 import { BUILD_ID } from '../src/offline.js'
-import { portablePage } from '../tools/portable.mjs'
+import { macCheckPage, portablePage } from '../tools/portable.mjs'
+import { releaseArtifacts } from '../tools/release.mjs'
 
-test('portable release embeds the actual game and rejects mixed builds', async () => {
+test('portable release embeds the actual game and rejects mixed builds', async t => {
   const { output } = await build({ ...config, configFile: false, logLevel: 'silent',
     build: { ...config.build, write: false } })
   const files = Object.fromEntries(output.map(file => [file.fileName, file.code ?? file.source]))
@@ -35,6 +37,25 @@ test('portable release embeds the actual game and rejects mixed builds', async (
   for(const ext of ['.css','.mp3']){
     assert.throws(() => portablePage(name => name.endsWith(ext)?'corrupt':files[name]), /Inconsistent build/)
   }
+
+  await t.test('the extracted web ZIP stays readable after a worker restart without the server', async () => {
+    const scope = 'https://example.org/game/'
+    const storage = new Map()
+    const id = page.match(/name="astra-build" content="([a-f0-9]{16})"/)[1]
+    files['Grand Theft Astra 6.3.html'] = page
+    files['Astra Performance.html'] = await macCheckPage(id)
+    const release = await releaseArtifacts(name => files[name])
+    const site = unzipSync(release.files['Grand-Theft-Astra-6.3-web.zip'])
+    const script = Buffer.from(site['sw.js']).toString()
+    await startWorker({ ...site, 'sw.js':script }, scope, storage).emit('install')
+    // Only the installed script and CacheStorage survive. No source to refill from.
+    const cold = startWorker({ 'sw.js':script }, scope, storage)
+    const proof = await cold.message({ verify:id, repair:true })
+    assert.equal(proof.version, id)
+    assert.deepEqual([...proof.urls].sort(), Object.keys(site).filter(n => n !== 'sw.js').map(n => scope + n).sort())
+    assert.ok(await cold.request('?quality=air', 'navigate') === files['index.html'])
+    for (const [,name] of songs) assert.ok(Buffer.from(await cold.request(name)).equals(site[name]))
+  })
 })
 
 async function fixture(t) {
@@ -61,7 +82,10 @@ function startWorker(files, scope, storage) {
   const caches = {
     keys: async () => [...storage.keys()],
     delete: async name => storage.delete(name),
-    match: async (url, { cacheName }) => storage.get(cacheName)?.get(url),
+    async match(url, { cacheName }) {
+      const body = storage.get(cacheName)?.get(url)
+      if (body !== undefined) return new Response(body)
+    },
     async open(name) {
       if (!storage.has(name)) storage.set(name, new Map())
       const entries = storage.get(name)
@@ -92,14 +116,82 @@ function startWorker(files, scope, storage) {
     return result
   }
   function request(path, mode = 'cors', method = 'GET') {
-    return emit('fetch', { request: { url: new URL(path, scope).href, mode, method, headers: new Headers() } })
+    const response = emit('fetch', { request: { url: new URL(path, scope).href, mode, method, headers: new Headers() } })
+    return response?.then(value => {
+      if (!(value instanceof Response)) return value
+      return path.endsWith('.mp3') ? value.arrayBuffer() : value.text()
+    })
   }
   async function message(data, source) {
     let result
     await emit('message', { data, source, ports: [{ postMessage: value => { result = value } }] })
     return result
   }
-  return { emit, request, message, self }
+  return { emit, request, message, self, caches }
+}
+
+test('acknowledged writes and visible keys cannot substitute for readable responses', async t => {
+  const compile = await fixture(t)
+  const scope = 'https://example.org/astra/'
+  const storage = new Map()
+  const original = startWorker(await compile('original'), scope, storage)
+  await original.emit('install')
+  storage.set('astra-6.3:' + scope + ':unrelated', new Map())
+  const from = await original.message('astra-version')
+  const files = await compile('new')
+  const next = startWorker(files, scope, storage)
+  const version = await next.message('astra-version')
+  const cacheName = 'astra-6.3:' + scope + ':' + version
+  const probe = { verify: version, repair: false }
+  const open = next.caches.open
+  next.caches.open = async name => ({ ...await open(name), addAll: async () => {} })
+  await assert.rejects(next.emit('install'), /unavailable/)
+  assert.equal(await next.message(version), false)
+  let switches = 0
+  next.self.skipWaiting = async () => { switches++ }
+  assert.equal(await next.message({ applyUpdateFrom: from }), false)
+  next.caches.open = open
+  await next.emit('install')
+  assert.equal((await next.message(probe)).version, version)
+  assert.equal(await next.message(from), false)
+  assert.equal(await next.message({ verify: from }), false)
+  const match = next.caches.match
+  next.caches.match = async () => undefined
+  assert.equal(await next.message(probe), false)
+  assert.equal(await next.message({ applyUpdateFrom: from }), false)
+  assert.equal(switches, 0)
+  await next.emit('activate')
+  assert.equal(storage.size, 3)
+  next.caches.match = async () => { throw Error('storage blocked') }
+  assert.equal(await next.message(probe), false)
+  assert.equal(await next.request('', 'navigate'), 'network')
+  next.caches.match = match
+  const cache = storage.get(cacheName)
+  const page = scope + 'index.html'
+  cache.set(page, await original.request('', 'navigate'))
+  assert.equal(await next.message(probe), false)
+  cache.set(page, files['index.html'])
+  const asset = [...cache.keys()].find(url => url.endsWith('.css'))
+  cache.delete(asset)
+  assert.equal(await next.message(probe), false)
+  assert.equal(cache.has(asset), false) // Pause must not fetch or use the old copy.
+  assert.equal((await next.message({ ...probe, repair: true })).version, version)
+  assert.ok(cache.has(asset))
+  assert.equal(storage.size, 3)
+  await next.message({ confirmed: version })
+  assert.equal(storage.size, 2)
+  assert.ok(storage.has('astra-6.3:' + scope + ':unrelated'))
+  storage.delete(cacheName)
+  assert.equal(await next.message(probe), false)
+  assert.equal(storage.has(cacheName), false)
+})
+
+function pageStorage(t) {
+  const scope = 'https://example.org/game/'
+  const urls = [scope + 'index.html', scope + 'assets/audio.mp3']
+  globalThis.caches = { match: async () => new Response('ok') }
+  t.after(() => { delete globalThis.caches })
+  return { scope, urls }
 }
 
 test('offline build caches lazy imports and serves only game navigations and exact assets', async t => {
@@ -177,23 +269,54 @@ test('offline status waits for activation and a confirmed pack, and installation
     delete globalThis.document
     delete navigator.serviceWorker
   })
-  const { registerOffline } = await import('../src/offline.js?status')
+  const { registerOffline, refreshOffline } = await import('../src/offline.js?status')
+  const { scope, urls } = pageStorage(t)
   assert.equal(await registerOffline(), 'unsupported')
   const worker = new EventTarget()
   worker.state = 'installing'
   navigator.serviceWorker = new EventTarget()
-  navigator.serviceWorker.register = async () => Object.assign(new EventTarget(), { installing: worker })
-  worker.postMessage = (version, [port]) => {
-    port.postMessage(version === 'test-version')
+  const reg = Object.assign(new EventTarget(), { scope, installing: worker })
+  navigator.serviceWorker.register = async () => reg
+  let answer = { version: 'test-version', urls }
+  worker.postMessage = (query, [port] = []) => {
+    if (!port) return
+    port.postMessage(query.verify === 'test-version' ? answer : false)
     port.close()
   }
   const pending = registerOffline()
   assert.equal(window.astraOffline, 'installing')
   await new Promise(resolve => setImmediate(resolve))
+  reg.active = navigator.serviceWorker.controller = worker
   worker.state = 'activated'
   worker.dispatchEvent(new Event('statechange'))
   assert.equal(await pending, 'ready')
   assert.equal(window.astraOffline, 'ready')
+  for (answer of [true, { version:'old', urls }, { version:'test-version', urls:[] }]) {
+    assert.equal(await refreshOffline(), 'failed')
+  }
+  answer = { version:'test-version', urls }
+  const delayed = Promise.withResolvers()
+  const reading = Promise.withResolvers()
+  caches.match = async (url, options) => {
+    assert.equal(options.cacheName, 'astra-6.3:' + scope + ':test-version')
+    if (url === urls[1]) { reading.resolve(); return delayed.promise }
+    return new Response('ok')
+  }
+  const stale = refreshOffline()
+  assert.equal(window.astraOffline, 'checking')
+  await reading.promise
+  caches.match = async () => undefined
+  assert.equal(await refreshOffline(), 'failed')
+  delayed.resolve(new Response('ok'))
+  await stale
+  assert.equal(window.astraOffline, 'failed')
+  caches.match = async () => { throw Error('blocked') }
+  assert.equal(await refreshOffline(), 'failed')
+  caches.match = async () => new Response('ok')
+  assert.equal(await refreshOffline(), 'ready')
+  reg.active = navigator.serviceWorker.controller = null
+  navigator.serviceWorker.dispatchEvent(new Event('controllerchange'))
+  assert.equal(window.astraOffline, 'failed')
   worker.state = 'redundant'
   assert.equal(await registerOffline(), 'failed')
   navigator.serviceWorker.register = async () => { throw new Error('storage blocked') }
@@ -259,13 +382,17 @@ test('background updates are offered after install and reload only on successful
   window.location = { reload: () => { reloads++ } }
   navigator.serviceWorker = new EventTarget()
   const reg = new EventTarget()
+  const {scope, urls} = pageStorage(t)
+  reg.scope = scope
   navigator.serviceWorker.register = async () => reg
   reg.update = async () => { checks++; throw new Error('offline') }
   function worker(version, state) {
     const result = new EventTarget()
     result.state = state
-    result.postMessage = (query, [port]) => {
-      const answer = query === 'astra-version' ? version : query?.applyUpdateFrom ? complete : version === query
+    result.postMessage = (query, [port] = []) => {
+      if (!port) return
+      const answer = query === 'astra-version' ? version : query?.applyUpdateFrom ? complete :
+        query.verify === version && {version, urls}
       port.postMessage(answer)
       port.close()
     }
