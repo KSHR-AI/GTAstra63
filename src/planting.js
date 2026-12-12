@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {record} from './obstacles.js'
 import {frondMesh,palmMesh,sprayMesh} from './treeMesh.js'
 import {leaflets,palmBark,broadleaf,bark} from './treeTextures.js'
 
@@ -181,6 +182,7 @@ export function planting({batch,paint,random,height,contact,onSlope}) {
     shrub(tip[0],tip[1]+size*1.23,tip[2],1.49*size,color)
   }
   function tree(x,z,palm,size=1,park=false,crownHeight) {
+    record(x,z,(palm ? .36 : .28)*size)
     const y=height(x,z)+.15
     contact(x,z,park?3.4:2.65,park ? .018 : 0)
     if(!park)onSlope(well,x,z,1.32,.012)

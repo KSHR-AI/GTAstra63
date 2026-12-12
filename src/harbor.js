@@ -1,0 +1,275 @@
+import * as T from 'three'
+
+// One instanced batch per rig. All measurements are in metres, with
+// the waterline at y=0 and the bow facing +X. Narrow rods share the hull draw.
+function vessel(type) {
+  const positions=[], colors=[], cloth=[]
+  const ivory=0xe5dcc7, brass=0xad8851, timber=0x8b5531, steel=0x69757a, glass=0x213743
+  const launch=type==='launch', cutter=type==='cutter'
+  const paint=launch?0x9d3420:cutter?0x215255:0x243f5c
+  const rgb=new T.Color()
+  function face(a,b,c,color,shade=0){
+    positions.push(...a,...b,...c)
+    rgb.set(color)
+    for(let k=0;k<3;k++){
+      colors.push(rgb.r,rgb.g,rgb.b)
+      cloth.push(shade)
+    }
+  }
+  function panel(a,b,c,d,color,shade){
+    face(a,b,c,color,shade)
+    face(a,c,d,color,shade)
+  }
+  function rod(a,b,width,color){
+    const d=new T.Vector3(...b).sub(new T.Vector3(...a)).normalize()
+    const u=new T.Vector3().crossVectors(d,Math.abs(d.y)>.9?new T.Vector3(0,0,1):new T.Vector3(0,1,0)).normalize()
+    const v=new T.Vector3().crossVectors(d,u)
+    for(const axis of [u,v]){
+      const offset=(p,s)=>new T.Vector3(...p).addScaledVector(axis,s*width*.5).toArray()
+      panel(offset(a,1),offset(b,1),offset(b,-1),offset(a,-1),color)
+    }
+  }
+  function cabin(x,y,length,width,height,color,taper=1){
+    const corner=(a,b,h)=>[x+a*length*.5*(h?taper:1),y+h*height,b*width*.5*(h?taper:1)]
+    for(const side of [-1,1]){
+      panel(corner(side,-1,0),corner(side,1,0),corner(side,1,1),corner(side,-1,1),color)
+      panel(corner(-1,side,0),corner(1,side,0),corner(1,side,1),corner(-1,side,1),color)
+    }
+    panel(corner(1,1,1),corner(1,-1,1),corner(-1,-1,1),corner(-1,1,1),color)
+  }
+  // A rising sheer line, flared bow, recessed waterline and teak cap rail.
+  const sections=[[-6,1.07,1.23],[-5.4,1.47,1.16],[-3.7,1.8,1.08],[-1.6,1.94,1.04],
+    [.7,1.9,1.07],[2.6,1.62,1.14],[4.5,1,1.32],[5.9,.37,1.49],[6.65,0,1.62]]
+  const edge=([x,w,h],side,y=1,width=1)=>[x,y*h,w*side*width]
+  for(let i=1;i<sections.length;i++){
+    const a=sections[i-1],b=sections[i]
+    panel(edge(a,-1),edge(b,-1),edge(b,1),edge(a,1),timber)
+    for(const side of [-1,1]){
+      function strake(lo,hi,w,v,color){
+        panel(edge(a,side,lo,w),edge(a,side,hi,v),edge(b,side,hi,v),edge(b,side,lo,w),color)
+      }
+      strake(-.8,.13,.43,.81,0x352e2e)
+      strake(.13,.25,.81,.87,ivory)
+      strake(.25,.79,.87,.99,paint)
+      strake(.79,.94,.99,1,cutter?brass:ivory)
+      strake(.94,1,1,1,0x35281e)
+      const high=s=>{const p=edge(s,side);p[1]+=.57;return p}
+      rod(high(a),high(b),.038,steel)
+      rod(edge(a,side),high(a),.047,steel)
+    }
+  }
+  const stern=sections[0]
+  panel(edge(stern,-1),edge(stern,1),edge(stern,1,-.6,.61),edge(stern,-1,-.6,.61),paint)
+  cabin(-.15,1,5.9,2.75,.52,ivory,.89)
+  cabin(-.15,1.5,5.2,2.52,.43,glass,.88)
+  cabin(-.15,1.92,4.96,2.5,.11,ivory)
+  for(const s of [-1,1]){
+    for(let k=-2;k<=2;k++)rod([k,1.5,s*1.265],[k*.88,1.94,s*1.12],.1,ivory)
+    rod([-5.88,1.2,s],[-5.88,1.93,s],.085,steel)
+    for(let k=-2;k<=2;k+=2)rod([k,1.05,1.91*s],[k,.55,1.91*s],.19,0xb7bab4)
+  }
+  if(launch){
+    cabin(.7,2,2.9,2.2,.38,paint)
+    cabin(.7,2.38,2.8,2.2,.94,glass,.9)
+    cabin(.7,3.32,3.1,2.36,.16,ivory)
+    for(const s of [-1,1]){
+      for(const x of [-.67,.46,1.15,2.07])rod([x,2.36,s*1.11],[x*.9+.07,3.34,s],.124,ivory)
+      rod([-4.3,1.1,s*1.4],[-3.3,2.4,s*1.4],.12,steel)
+    }
+    rod([0,3.4,0],[0,5.9,0],.14,steel)
+    rod([-.72,4.25,0],[.72,4.25,0],.18,ivory)
+    rod([-1.7,2,0],[-2,3.54,0],.42,0x433d3b)
+    rod([-2,3.54,0],[-2.1,3.91,0],.45,paint)
+  }else{
+    const mast=cutter?1.3:.68,top=cutter?14.6:16.4
+    rod([mast,1,0],[mast,top,0],.16,cutter?timber:steel)
+    rod([mast,2.32,0],[cutter?-3.08:-4.81,2.25,.36],.17,timber)
+    rod([-5.81,1.27,0],[mast,top,0],.043,steel)
+    rod([6.6,1.59,0],[mast,top-.65,0],.048,steel)
+    for(const s of [-1,1]){
+      rod([mast,top*.57,0],[mast,top*.57,1.29*s],.08,steel)
+      rod([-.65,1.1,s*1.9],[mast,top*.57,s*1.29],.043,steel)
+      rod([mast,top*.57,s*1.29],[mast,top,0],.045,steel)
+    }
+    face([mast,top,0],[mast,top-.54,0],[mast-1.39,top-.34,.17],0xb52e1b)
+    // Different camber and twist on each tack. Broad cloth panels and seams
+    // transmit part of the back light, with the leech and foot reinforced.
+    function sail(base,span,foot,peak,belly){
+      const point=(u,v)=>[base+span*(1-v)*u*(1+.24*v),foot+(peak-foot)*v+(.31*u-.24*Math.sin(Math.PI*u))*(1-v),
+        (1-v)*(Math.sin(u*3.142)*belly+u*(.35+v*.86))]
+      for(let i=0;i<7;i++)for(let j=0;j<9;j++){
+        const u=i/7,v=j/9,b=(i+1)/7,d=(j+1)/9
+        const shade=.16+.19*(1-u)+.09*v
+        const tone=cutter?(j===5||j===6?0x994123:0xd8b387):j===6?0x697d87:0xf0eadc
+        if(d===1)face(point(u,v),point(b,v),point(b,d),tone,shade)
+        else panel(point(u,v),point(b,v),point(b,d),point(u,d),tone,shade)
+        if(j%2===0)rod(point(u,v),point(b,v),j===0?.083:.036,0xac9e83)
+      }
+      rod(point(1,0),point(1,1),.062,0x8b7357)
+    }
+    sail(mast-.12,cutter?-4.24:-5.69,2.46,top-.65,1.22)
+    sail(mast+.23,5.18,1.9,top-1.24,-.78)
+    if(cutter){
+      rod([-3.55,1.06,0],[-3.55,8.54,0],.135,timber)
+      sail(-3.68,-2.29,2.35,8.31,.46)
+    }
+  }
+  const g=new T.BufferGeometry()
+  g.setAttribute('position',new T.Float32BufferAttribute(positions,3))
+  g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+  g.setAttribute('cloth',new T.Float32BufferAttribute(cloth,1))
+  g.computeVertexNormals()
+  return g
+}
+
+// Constant-speed racetrack with rounded turns, offshore of every mooring.
+function sailRoute(boat,seconds){
+  const r=30, leg=468, turn=Math.PI*r
+  let d=(boat.start+seconds*boat.speed)%(2*(leg+turn))
+  const returning=d>=leg+turn
+  if(returning)d-=leg+turn
+  const sign=returning?-1:1
+  const angle=Math.max(0,d-leg)/r
+  boat.x=sign*(Math.min(d,leg)-leg/2+r*Math.sin(angle))
+  boat.z=-451+sign*r*Math.cos(angle)
+  boat.heading=angle+(returning?Math.PI:0)
+}
+
+export function harbor(scene,random,waves) {
+  const moorings=[[-27,-352],[46,-332],[-81,-385],[110,-391]]
+  for(let i=0;i<32;i++){
+    const x=random()*610-305,z=i<21?-320-random()*75:330+random()*76
+    if(Math.abs(x)>35 && moorings.every(([a,b])=>Math.hypot(a-x,b-z)>34))moorings.push([x,z])
+  }
+  moorings.push([-52,-517,.61],[-22,-574,.67],[-36,-509,.56],[36,-524,.55],[82,-514,.71])
+  const boats=moorings.map(([x,z,size],i)=>({
+    x,z,size:size??.72+random()*.51,heading:random()*2-1,phase:random()*6.28,
+    type:size?'sloop':['cutter','launch','sloop','sloop','launch'][i%5], speed:0
+  }))
+  boats.push({type:'sloop',start:170,speed:4.6,size:1,phase:.73},
+             {type:'launch',start:655,speed:4.6,size:1.16,phase:4.7})
+  scene.userData.boats=boats
+  const fabric=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
+  fabric.onBeforeCompile = shader => {
+    shader.vertexShader='attribute float cloth; varying float canvasLight;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\n canvasLight = cloth;')
+    shader.fragmentShader='varying float canvasLight;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', `
+      float distanceFill = .32 * smoothstep(120.,420.,length(vViewPosition));
+      outgoingLight += diffuseColor.rgb * vec3(1.,.9,.74) * (canvasLight + distanceFill*step(.01,canvasLight));
+      #include <opaque_fragment>
+    `)
+  }
+  const hulls = ['sloop','cutter','launch'].map(type=>{
+    const group=boats.filter(b=>b.type===type)
+    const mesh=new T.InstancedMesh(vessel(type),fabric,group.length)
+    mesh.name=type==='sloop'?'Bay sailboats':'Bay '+type
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    scene.add(mesh)
+    return {group,mesh}
+  })
+  const wakes=waterline(scene,boats,waves)
+  const pose=new T.Object3D()
+  let last
+  function bob(){
+    const t=scene.userData.skyClock?.value ?? scene.userData.seconds ?? 0
+    if(last===t)return
+    last=t
+    for(const {group,mesh} of hulls) group.forEach((boat,i)=>{
+      if(boat.speed)sailRoute(boat,t)
+      const {x,z,size,heading,phase}=boat
+      const swell=t*1.36+phase
+      const yaw=heading+(boat.speed?0:.086*Math.sin(t*.26+phase))
+      pose.position.set(x,-1,z)
+      pose.rotation.set(0,yaw,0,'YXZ')
+      pose.scale.setScalar(size)
+      pose.updateMatrix()
+      wakes.setMatrixAt(boat.index,pose.matrix)
+      pose.position.y+=Math.sin(swell)*.128
+      pose.rotation.x=.059*Math.sin(swell)
+      pose.rotation.z=.028*Math.cos(swell)
+      pose.updateMatrix()
+      mesh.setMatrixAt(i,pose.matrix)
+    })
+    for(const {mesh} of hulls)mesh.instanceMatrix.needsUpdate=true
+    wakes.instanceMatrix.needsUpdate=true
+  }
+  bob()
+  for(const {mesh} of hulls){
+    // Allow the two underway boats to cross the full channel.
+    mesh.boundingSphere=new T.Sphere(new T.Vector3(),740)
+  }
+  // Update before Three uploads instance matrices, including on the first
+  // frame following an arbitrary seek in the camera tour.
+  const previous=scene.onBeforeRender
+  scene.onBeforeRender=function(...args){
+    previous.apply(this,args)
+    bob()
+  }
+}
+
+// Each local patch samples the same wind waves as the bay. Intersect the
+// reflected sightline with a simplified hull and sail profile, then add
+// broken foam from the bow and the trailing wake of vessels under way.
+function waterline(scene,boats,waves){
+  const g=new T.PlaneGeometry(54,54).rotateX(-Math.PI/2)
+  const craft=[]
+  boats.forEach((b,i)=>{
+    b.index=i
+    craft.push(b.type==='launch'?3.5:b.type==='cutter'?14:16,b.speed/4.6)
+  })
+  g.setAttribute('craft',new T.InstancedBufferAttribute(new Float32Array(craft),2))
+  const mat=new T.ShaderMaterial({
+    transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,
+    uniforms:{wind:{value:waves},clock:scene.userData.skyClock??{value:0}},
+    vertexShader:`
+      attribute vec2 craft;
+      varying vec2 p, water, details;
+      varying vec3 eye;
+      void main(){
+        p=position.xz;
+        details=craft;
+        vec4 world=instanceMatrix*vec4(position,1.);
+        water=world.xz;
+        vec3 delta=cameraPosition-instanceMatrix[3].xyz;
+        eye=(delta*mat3(instanceMatrix))/dot(instanceMatrix[0].xyz,instanceMatrix[0].xyz);
+        gl_Position=projectionMatrix*viewMatrix*world;
+      }`,
+    fragmentShader:`
+      uniform float clock;
+      uniform sampler2D wind;
+      varying vec2 p, water, details;
+      varying vec3 eye;
+      void main(){
+        vec2 a=texture2D(wind,water*.049-vec2(.02,.031)*clock,-.7).rg-.502;
+        vec2 b=texture2D(wind,water*.14+vec2(.01,-.067)*clock,-.7).rg-.502;
+        vec2 ray=normalize(p-eye.xz);
+        float dist=length(p-eye.xz);
+        float t=-dot(p,ray);
+        float width=abs(ray.y)*4.7+1.46;
+        float dx=abs(dot(p,vec2(-ray.y,ray.x))+(a.x+b.y)*min(t,5.));
+        float h=t*(eye.y/max(.1,dist)+.23*a.y+.16*b.x);
+        float sail=1.-smoothstep(.68,1.,dx/width+max(0.,h-2.)/details.x);
+        float hull=1.-smoothstep(.74,1.14,dx/width);
+        vec3 image=mix(vec3(.024,.042,.06),vec3(.56,.49,.4),smoothstep(.5,2.2,h));
+        float reflection=mix(hull,sail,smoothstep(.8,2.2,h))*step(0.,t)*smoothstep(-.65,.3,h);
+        float shade=1.-smoothstep(.57,1.17,length((p+a*.65)/vec2(7.,3.2)));
+        float lag=6.3-p.x;
+        float crest=abs(p.y)+.84*a.x+.28*b.y;
+        float wake=(1.-smoothstep(.08,.68,abs(crest-.43*lag)))*(1.-smoothstep(4.,29.,lag));
+        wake+=.28*(1.-smoothstep(.8,3.4,crest))*smoothstep(9.,14.,lag);
+        float foam=wake*details.y*smoothstep(-.17,.32,a.y+b.y);
+        vec3 c=mix(image,vec3(.009,.032,.04),shade);
+        c=mix(c,vec3(.67,.80,.8),smoothstep(.02,.27,foam));
+        float alpha=max(.62*shade+.36*reflection,.73*foam);
+        alpha*=1.-smoothstep(15.,26.,length(p));
+        gl_FragColor=vec4(c,alpha);
+        #include <colorspace_fragment>
+      }`
+  })
+  const mesh=new T.InstancedMesh(g,mat,boats.length)
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  mesh.name='Hull reflections and wakes'
+  mesh.boundingSphere=new T.Sphere(new T.Vector3(),740)
+  scene.add(mesh)
+  return mesh
+}

@@ -1,7 +1,10 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {clearance,createTraffic,parkedZ,signalPhase} from '../src/traffic.js'
-import {ground} from '../src/world.js'
+import {clearance,createTraffic,parkedZ,signalPhase,strolls} from '../src/traffic.js'
+import {ground,wall,pathCenter} from '../src/world.js'
+import {record,resetObstacles} from '../src/obstacles.js'
+import {person} from '../src/person.js'
+import {Vector3} from 'three'
 
 const dt = 1/60
 const car = (x,z,a=0,auto=0) => ({p:{x,z},a,auto,obj:{userData:{drive(){}}}})
@@ -261,4 +264,108 @@ test('walkers crossing paths at a corner take turns and both resume',()=>{
     assert.ok(Math.hypot(south.p.x-west.p.x,south.p.z-west.p.z)>.68)
   }
   assert.ok(south.p.z< -8 && west.p.x< -8)
+})
+
+function strollers(seed) {
+  return strolls(seed).map(({x,z,dir,alongX,route})=>({...walker(x,z,dir),alongX,route}))
+}
+
+test('seeded waterfront and garden walkers stay on their routes, stop and turn smoothly',()=>{
+  const crowd = strollers(630)
+  assert.deepEqual(strolls(630),strolls(630))
+  assert.notDeepEqual(strolls(630),strolls(631))
+  assert.equal(crowd.filter(n=>n.route.kind==='pier').length,2)
+  assert.equal(crowd.filter(n=>n.route.kind==='garden').length,2)
+  const sim = city([],crowd)
+  const reversed = new Set(), paused = new Set()
+  for (let i=0; i<78*60; i++) {
+    const before = crowd.map(n=>({yaw:n.facing,dir:n.dir,...n.p}))
+    sim.step()
+    for (const [index,n] of crowd.entries()) {
+      const {x,z,dir,yaw} = before[index]
+      if (n.dir!==dir) reversed.add(n)
+      if (n.resumeAt>(i+1)*dt && x===n.p.x && z===n.p.z) paused.add(n)
+      if (yaw!==undefined) assert.ok(Math.abs(n.facing-yaw)<.08)
+      assert.ok(Math.hypot(x-n.p.x,z-n.p.z)<1.5*dt)
+      assert.ok(!wall(n.p.x,n.p.z,.36))
+      const along = n.alongX ? n.p.x : n.p.z
+      assert.ok(along>=n.route.low && along<=n.route.high)
+      if (n.route.kind==='garden') assert.ok(Math.abs(n.p.x-pathCenter(30,n.p.z-n.route.center))<.1)
+      if (n.route.kind==='pier') assert.ok(Math.abs(n.p.x)>2 && Math.abs(n.p.x)<5)
+    }
+  }
+  assert.equal(paused.size,crowd.length)
+  assert.equal(reversed.size,crowd.length)
+})
+
+test('restoring a stroll resets its pause, turn and facing with the original position',()=>{
+  const [n] = strollers(630)
+  const start = {...n.p}, dir = n.dir
+  const sim = city([],[n])
+  sim.step()
+  const frame = {p:{...n.p},yaw:n.facing}
+  sim.run(72)
+  assert.notEqual(n.dir,dir)
+  Object.assign(n.p,start)
+  n.dir = dir
+  sim.rebuild()
+  sim.step()
+  assert.deepEqual({p:n.p,yaw:n.facing},frame)
+})
+
+test('walkers detour around a tree and a bench on a downtown sidewalk',t=>{
+  t.after(resetObstacles)
+  record(130.4,96,.37)
+  record(130.4,87,.31,.72)
+  const n = walker(130.7,104,-1)
+  const sim = city([],[n])
+  let widest = 0
+  for (let i=0; i<17*60; i++) {
+    sim.step()
+    assert.ok(!wall(n.p.x,n.p.z,.36))
+    widest = Math.max(widest,Math.abs(n.p.x-130.4))
+  }
+  assert.ok(widest>.85)
+  assert.ok(n.p.z<82)
+  assert.ok(Math.abs(n.p.x-130.4)<.05)
+})
+
+test('a pedestrian checks both ways and yields to approaching cross traffic even on green',()=>{
+  const obj = person(2)
+  const n = {p:obj.position.set(10.4,0,11),dir:-1,obj}
+  const ride = car(-22,3.2,Math.PI/2)
+  const sim = city([ride],[n])
+  const head = obj.getObjectByName('head')
+  let left = 0, right = 0
+  for (let i=0; i<126; i++) {
+    ride.p.x += 10*dt
+    sim.step({p:ride.p,ride})
+    left = Math.min(left,head.rotation.y)
+    right = Math.max(right,head.rotation.y)
+    assert.ok(n.p.z>8.4)
+  }
+  assert.ok(left<-.4 && right>.4)
+  for (let i=0; i<150; i++) {
+    ride.p.x += 10*dt
+    sim.step({p:ride.p,ride})
+  }
+  assert.ok(n.p.z<8)
+})
+
+test('pedestrian shoe contact follows the hill and curb ramp',()=>{
+  const obj = person(3)
+  const n = {p:obj.position.set(10.4,0,25),dir:-1,obj}
+  const sim = city([],[n],29)
+  const feet = [-1,1].map(s=>obj.getObjectByName('foot'+s))
+  const sole = new Vector3()
+  for (let i=0; i<900; i++) {
+    sim.step({p:{x:8,z:n.p.z+7}})
+    let gap = Infinity
+    for (const foot of feet) {
+      foot.localToWorld(sole.set(0,-.086,-.05))
+      gap = Math.min(gap,sole.y-ground(sole.x,sole.z))
+    }
+    assert.ok(gap>=0 && gap<.012)
+  }
+  assert.ok(n.p.z<8)
 })

@@ -41,8 +41,7 @@ test('portable release refuses to leave a lazy chunk online', async t => {
   assert.throws(() => portablePage(name => files[name]), /Unpacked assets/)
 })
 
-// Run the exact emitted worker against a small in-memory CacheStorage. No
-// skipWaiting implementation, so an attempt to displace live tabs fails here.
+// Run the exact emitted worker against a small in-memory CacheStorage.
 function startWorker(files, scope, storage) {
   const listeners = {}
   const caches = {
@@ -68,7 +67,7 @@ function startWorker(files, scope, storage) {
   }
   const self = {
     registration: { scope },
-    clients: { claim() {} },
+    clients: { windows: [], async claim() {}, async matchAll() { return this.windows } },
     addEventListener: (type, listener) => { listeners[type] = listener },
   }
   runInNewContext(files['sw.js'], { self, caches, URL, Request, fetch: () => 'network' })
@@ -81,7 +80,12 @@ function startWorker(files, scope, storage) {
   function request(path, mode = 'cors', method = 'GET') {
     return emit('fetch', { request: { url: new URL(path, scope).href, mode, method, headers: new Headers() } })
   }
-  return { emit, request }
+  async function message(data, source) {
+    let result
+    await emit('message', { data, source, ports: [{ postMessage: value => { result = value } }] })
+    return result
+  }
+  return { emit, request, message, self }
 }
 
 test('offline build caches lazy imports and serves only game navigations and exact assets', async t => {
@@ -151,7 +155,8 @@ test('a broken update leaves the original playable and activation cleans up only
 
 test('offline status waits for activation and a confirmed pack, and installation errors stay optional', async t => {
   globalThis.navigator ??= {}
-  globalThis.window = {}
+  globalThis.window = new EventTarget()
+  window.setInterval = () => {}
   globalThis.document = { querySelector: selector => selector.includes('astra-build') ? { content: 'test-version' } : null }
   t.after(() => {
     delete globalThis.window
@@ -162,7 +167,8 @@ test('offline status waits for activation and a confirmed pack, and installation
   assert.equal(await registerOffline(), 'unsupported')
   const worker = new EventTarget()
   worker.state = 'installing'
-  navigator.serviceWorker = { register: async () => ({ installing: worker }) }
+  navigator.serviceWorker = new EventTarget()
+  navigator.serviceWorker.register = async () => Object.assign(new EventTarget(), { installing: worker })
   worker.postMessage = (version, [port]) => {
     port.postMessage(version === 'test-version')
     port.close()
@@ -180,4 +186,130 @@ test('offline status waits for activation and a confirmed pack, and installation
   assert.equal(await registerOffline(), 'failed')
   document.querySelector = selector => selector.includes('astra-portable') ? { content: '1' } : null
   assert.equal(await registerOffline(), 'ready')
+})
+
+test('confirmed activation rechecks the waiting pack and retains lazy chunks for other tabs', async t => {
+  const compile = await fixture(t)
+  const first = await compile('original')
+  const second = await compile('updated')
+  const storage = new Map()
+  const scope = 'https://example.org/'
+  const original = startWorker(first, scope, storage)
+  await original.emit('install')
+  await original.emit('activate')
+  const previous = await original.message('astra-version')
+  const next = startWorker(second, scope, storage)
+  let activations = 0
+  next.self.skipWaiting = async () => { activations++ }
+  await next.emit('install')
+  const current = await next.message('astra-version')
+  assert.notEqual(previous, current)
+  assert.equal(activations, 0)
+
+  const page = second['index.html']
+  const waitingCache = [...storage.values()][1]
+  waitingCache.delete(scope + 'index.html')
+  second['index.html'] = 'interrupted'
+  assert.equal(await next.message({ applyUpdateFrom: previous }), false)
+  assert.equal(activations, 0)
+  assert.equal(await original.request('', 'navigate'), first['index.html'])
+  second['index.html'] = page
+  assert.equal(await next.message({ applyUpdateFrom: previous }), true)
+  assert.equal(activations, 1)
+
+  const client = { id: 'restarted' }
+  next.self.clients.windows = [client, { id: 'still-playing' }]
+  await next.emit('activate')
+  assert.equal(await next.message(current, client), true)
+  assert.equal(await next.request('?quality=air', 'navigate'), page)
+  const lazy = Object.keys(first).find(path => path.startsWith('assets/lazy-'))
+  assert.ok(!second[lazy])
+  assert.equal(await next.request(lazy), first[lazy])
+  next.self.clients.windows = [client]
+  await next.message(current, client)
+  assert.equal(storage.size, 1)
+})
+
+test('background updates are offered after install and reload only on successful confirmation', { timeout: 3000 }, async t => {
+  globalThis.navigator ??= {}
+  globalThis.window = new EventTarget()
+  window.setInterval = () => {}
+  globalThis.document = { querySelector: selector => selector.includes('astra-build') ? { content: 'old' } : null }
+  t.after(() => {
+    delete globalThis.window
+    delete globalThis.document
+    delete navigator.serviceWorker
+  })
+  const { registerOffline, applyUpdate } = await import('../src/offline.js?updates')
+  let checks = 0, reloads = 0, complete = false
+  window.location = { reload: () => { reloads++ } }
+  navigator.serviceWorker = new EventTarget()
+  const reg = new EventTarget()
+  navigator.serviceWorker.register = async () => reg
+  reg.update = async () => { checks++; throw new Error('offline') }
+  function worker(version, state) {
+    const result = new EventTarget()
+    result.state = state
+    result.postMessage = (query, [port]) => {
+      const answer = query === 'astra-version' ? version : query?.applyUpdateFrom ? complete : version === query
+      port.postMessage(answer)
+      port.close()
+    }
+    return result
+  }
+  const active = reg.active = navigator.serviceWorker.controller = worker('old', 'activated')
+  assert.equal(await registerOffline(), 'ready')
+  window.dispatchEvent(new Event('focus'))
+  assert.equal(checks, 2)
+  assert.equal(await applyUpdate(), false)
+
+  const next = reg.installing = worker('new', 'installing')
+  reg.dispatchEvent(new Event('updatefound'))
+  assert.equal(window.astraUpdateAvailable, false)
+  const offered = new Promise(resolve => window.addEventListener('astra-update', e => resolve(e.detail), { once: true }))
+  reg.installing = null
+  reg.waiting = next
+  next.state = 'installed'
+  next.dispatchEvent(new Event('statechange'))
+  assert.equal(await offered, true)
+  assert.equal(await applyUpdate(), false)
+  assert.equal(navigator.serviceWorker.controller, active)
+  assert.equal(reloads, 0)
+
+  // A different tab confirms first. This tab must remain live.
+  complete = true
+  reg.waiting = null
+  next.state = 'activated'
+  reg.active = navigator.serviceWorker.controller = next
+  navigator.serviceWorker.dispatchEvent(new Event('controllerchange'))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(window.astraUpdateAvailable, true)
+  assert.equal(reloads, 0)
+  assert.equal(await applyUpdate(), true)
+  assert.equal(reloads, 1)
+
+  // Simulate a further update. Confirmation must wait for this exact worker
+  // to take control, even if the acknowledgement arrives first.
+  const newest = reg.waiting = worker('newest', 'installed')
+  const restart = applyUpdate()
+  assert.equal(await applyUpdate(), false)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(reloads, 1)
+  reg.waiting = null
+  reg.active = navigator.serviceWorker.controller = newest
+  newest.state = 'activated'
+  newest.dispatchEvent(new Event('statechange'))
+  assert.equal(await restart, true)
+  assert.equal(reloads, 2)
+})
+
+test('the optional drive checker embeds its analysis and opens the adjacent game file',async()=>{
+  const {macCheckPage}=await import('../tools/portable.mjs')
+  const checker=await macCheckPage('0123456789abcdef')
+  assert.ok(checker.includes('Build 0123456789abcdef'))
+  for(const name of ['air','max']){
+    assert.ok(checker.includes('Grand Theft Astra 6.3.html?replay=drive&amp;reference&amp;quality='+name))
+  }
+  assert.doesNotMatch(checker,/__SCRIPT__|__BUILD__|<script[^>]+src=/)
+  await assert.rejects(macCheckPage('invalid'),/release ID/)
 })

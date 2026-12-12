@@ -45,7 +45,7 @@ export function createPanel(route, seconds) {
           <label style="grid-column:1/-1">Run notes<input name="notes" placeholder="Cache state, defects, power mode…"></label>
         </fieldset>
         <p>Details are optional. The report stays on this device.</p>
-        <button id="astra-export">Download JSON</button><a href="">Repeat</a><a href="./">Free roam</a>`
+        <button id="astra-export">Download JSON</button><a href="">Repeat</a><a href="?quality=${report.quality}">Free roam</a>`
       const { quality, width, height, medianFps, p95ms, p99ms, smoke, accelerated, warnings, sustained } = report
       dialog.querySelector('h2').textContent = `${title} · ${seconds} s`
       const timing = accelerated || smoke || !medianFps ? 'Functional check only' :

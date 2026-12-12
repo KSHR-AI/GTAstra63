@@ -1,10 +1,13 @@
 // All samples are synthesized locally. No AudioContext exists before a gesture.
-import { block, parks, wall } from './world.js'
+import { block, parks } from './world.js'
+import { exposure, bayExposure, streetExposure, seeded } from './acoustics.js'
 import { driveHalfWidth, isDrive, pathCenter, windingCenter } from './street-surface.js'
 
-let context, output, master, exterior, cabin, motor, throttle, filter, tires
+let context, output, master, exterior, cabin, motor, throttle, filter, tires, intake
 let city, wind, surf, level=1, load=0, foot=.1, surface='step', pace=0
-let nextBell=4, nextHorn=7, nextTraffic=0
+let nextTraffic=0, gear=0, bay, bayGain, street=1
+let fieldTime=-1, launch
+const variation=seeded(631)
 const samples = new Map()
 const lastPlayed = new Map()
 const targets = new WeakMap()
@@ -27,14 +30,20 @@ const layers = {
   grass: [[.1,.046,84,57,.56], [.21,.046,1190,285,1,.028], [.064,.025,3200,830,1,.062]],
   plank: [[.18,.091,137,128,.23], [.12,.047,364,311,.33,.009], [.06,.055,1330,580,1,.025]],
   seam: [[.13,.069,131,59,.43], [.065,.043,1340,620,.87,.014], [.18,.023,597,573,.19,.02]],
+  bird: [[.118,.029,2480,3990,.012], [.096,.018,3680,2620,.018,.116], [.16,.027,2890,3890,.014,.27]],
+  cricket: [[.053,.012,4170,4110,.063], [.05,.011,4160,4110,.053,.042], [.04,.009,4150,4100,.082,.083]],
+  halyard: [[.26,.095,526,513,.095], [.135,.064,1408,1397,.044], [.065,.093,2250,1430,.9], [.31,.049,859,845,.075,.132]],
+  lap: [[.3,.095,163,73,.74], [.15,.09,640,199,.95,.036], [.24,.06,1730,420,1,.105]],
 }
 
+const originalEffects=event=>event==='shoot'||event==='reload'
 function sample(event) {
   if (samples.has(event)) return samples.get(event)
   const rate = context.sampleRate
   const length = Math.max(...layers[event].map(([duration,,,,,delay=0]) => duration+delay))
   const buffer = context.createBuffer(1,Math.ceil(length*rate),rate)
   const data = buffer.getChannelData(0)
+  const random=originalEffects(event)?Math.random:seeded(buffer.length)
   for (const [duration,gain,start,end,noise,delay=0] of layers[event]) {
     let phase=0, hiss=0
     const offset=Math.floor(delay*rate)
@@ -42,7 +51,7 @@ function sample(event) {
       const t=i/(duration*rate)
       const frequency=start+(end-start)*Math.sqrt(t)
       const alpha=1-Math.exp(-Math.PI*4*frequency/rate)
-      hiss+=alpha*(Math.random()*2-1-hiss)
+      hiss+=alpha*(random()*2-1-hiss)
       phase+=2*Math.PI*frequency/rate
       const envelope=Math.min(1,i/(rate*.002))*(1-t)**3
       data[i+offset]+=gain*envelope*(Math.sin(phase)*(1-noise)+noise*hiss*2.4)
@@ -88,13 +97,15 @@ function start(Context) {
   output.connect(master)
   exterior=gain(output,1)
   cabin=lowpass(exterior,17000)
+  bayGain=gain(cabin,1)
+  bay=lowpass(bayGain,16000)
 
   const wave=context.createPeriodicWave(
     new Float32Array(9), new Float32Array([0,.91,.26,.17,.34,.1,.14,.04,.09])
   )
-  function engineTone(bus) {
+  function engineTone(bus,timbre=wave) {
     const source=context.createOscillator()
-    source.setPeriodicWave(wave)
+    source.setPeriodicWave(timbre)
     source.frequency.value=41
     source.connect(bus)
     source.start()
@@ -103,15 +114,17 @@ function start(Context) {
   // Reuse one mono noise buffer at independent loop offsets and rates.
   const texture=context.createBuffer(1,context.sampleRate*4,context.sampleRate)
   const data=texture.getChannelData(0)
-  for(let i=0;i<data.length;i++)data[i]=2*Math.random()-1
-  function noise(bus,hz) {
+  const random=seeded(630)
+  for(let i=0;i<data.length;i++)data[i]=2*random()-1
+  function noise(bus,hz,type='lowpass') {
     const volume=gain(bus), tone=lowpass(volume,hz)
+    tone.type=type
     const source=context.createBufferSource()
     source.buffer=texture
     source.loop=true
-    source.playbackRate.value=.8+Math.random()*.4
+    source.playbackRate.value=.8+random()*.4
     source.connect(tone)
-    source.start(0,Math.random()*texture.duration)
+    source.start(0,random()*texture.duration)
     return {gain:volume.gain,hz:tone.frequency}
   }
   const body=context.createBiquadFilter()
@@ -121,11 +134,15 @@ function start(Context) {
   body.connect(output)
   throttle=gain(body)
   filter=lowpass(throttle,230)
-  motor=engineTone(filter)
+  // Alternate firing pulses differ slightly in strength. Preserve the
+  // main firing frequency on the second harmonic of this longer cycle.
+  motor=engineTone(filter,context.createPeriodicWave(new Float32Array(17),
+    new Float32Array([0,.16,.91,.13,.36,.061,.17,.08,.28,.05,.11,.03,.14,.03,.04,.04,.09])))
+  intake=noise(body,370,'bandpass')
   tires=noise(body,570)
   city=noise(cabin,190)
   wind=[noise(pan(cabin,-.77),460),noise(pan(cabin,.77),460)]
-  surf=[noise(pan(cabin,-.6),1360),noise(pan(cabin,.6),1360)]
+  surf=[noise(pan(bay,-.6),1360),noise(pan(bay,.6),1360)]
   for(let i=0;i<4;i++){
     const position=pan(cabin), volume=gain(position), tone=lowpass(volume,900)
     voices.push({id:-1,pan:position.pan,gain:volume.gain,hz:tone.frequency,
@@ -172,7 +189,7 @@ export function sound(event) {
   const now=context.currentTime
   if(now-lastPlayed.get(event)<(event==='crash' ? .3 : .04))return
   lastPlayed.set(event,now)
-  const rate=.92+Math.random()*.16
+  const rate=.92+(originalEffects(event)?Math.random():variation())*.16
   if(event==='step'||event==='land'){
     foot=-foot
     if(event==='land')play(surface,output,rate*.8,1.75)
@@ -180,16 +197,27 @@ export function sound(event) {
   }else play(event,output,rate)
 }
 
-export function engine(speed) {
+const cuts=[0,10,19,31]
+export function engine(speed,time=context?.currentTime) {
   if(!context)return
+  if(speed<0){
+    gear=0
+    target(throttle.gain,0)
+    target(intake.gain,0)
+    target(tires.gain,0)
+    return
+  }
   const v=Math.max(0,Math.min(speed,54))
-  // Step down the pitch at each upshift and let the motor coast into idle.
-  const gear=v<10?0:v<19?1:v<31?2:3
-  const hz=[41,79,87,93][gear]+(v-[0,10,19,31][gear])*[10,7,5,3][gear]
-  target(motor.frequency,hz+load*5,.095)
+  // Hysteresis prevents gear hunting on the hills.
+  while(gear<3&&v>=cuts[gear+1])gear++
+  while(gear>0&&v<cuts[gear]-1.5)gear--
+  const hz=[41,79,87,93][gear]+(v-cuts[gear])*[10,7,5,3][gear]
+  const rumble=Math.sin(time*8.4)+.31*Math.sin(time*18.9)
+  target(motor.frequency,(hz+load*5+rumble*.65)/2,.095)
   target(filter.frequency,230+v*15+load*650,.14)
-  target(throttle.gain,speed<0?0:.05+Math.min(.042,v*.002)+load*.039)
-  if(speed<0)target(tires.gain,0)
+  target(throttle.gain,.05+Math.min(.042,v*.002)+load*.039)
+  target(intake.hz,260+v*9+load*470,.09)
+  target(intake.gain,.018+load*.134)
 }
 
 function material(x,z) {
@@ -274,14 +302,11 @@ function traffic(p,yaw,ride,cars,now) {
     const x=car.p.x-p.x, z=car.p.z-p.z, d=Math.max(.5,Math.hypot(x,z))
     const closing=v.distance?(v.distance-d)/dt:0
     v.distance=d
-    let blocked=false
-    for(let n=5;n<d;n+=5){
-      if(wall(p.x+x*n/d,p.z+z*n/d)){blocked=true;break}
-    }
+    const clear=exposure(p,car.p.x,car.p.z)
     const attenuation=unit((55-d)/24)/(1+(d/8)**1.7)
-    target(v.gain,attenuation*(blocked ? .26 : 1))
+    target(v.gain,attenuation*(.19+.81*clear))
     target(v.pan,.88*(x*rightX+z*rightZ)/d,.04)
-    target(v.hz,blocked?350:1950-d*20)
+    target(v.hz,280+clear*(1670-d*20))
     target(v.rpm,(40+v.id%7*2+speed*5)*(1+Math.max(-.13,Math.min(.13,closing/343))))
     target(v.tires.gain,.23*unit(speed/10))
   }
@@ -291,8 +316,8 @@ function traffic(p,yaw,ride,cars,now) {
 // has its own decay, leaving the fundamental audible after the strike.
 const bell=[[727,.044,1.75],[1079,.02,1.24],[1926,.011,.85],[2567,.018,.07]]
 const horn=[[145,.045,2.4],[218,.024,2],[290,.012,1.7]]
-function ring(partials,when,side,level,attack) {
-  const position=pan(cabin,side)
+function ring(partials,when,side,level,attack,bus=cabin) {
+  const position=pan(bus,side)
   for(const [hz,volume,length] of partials){
     const voice=context.createOscillator()
     const envelope=gain(position)
@@ -306,36 +331,105 @@ function ring(partials,when,side,level,attack) {
   }
 }
 
-function ambience(p,yaw,now) {
-  const coast=unit((-p.z-187)/115), hill=unit(p.y/51)
-  const gust=.75+.16*Math.sin(now*.47)+.09*Math.cos(now*1.3)
-  target(city.gain,(.14+(p.x>90 ? .05 : 0))*(1-.84*coast),.65)
-  for(let i=0;i<2;i++){
-    const swell=.63+.27*Math.sin(now*1.15+i*.76)+.1*Math.sin(now*2.57-i)
-    target(wind[i].gain,(.035+.048*hill+.04*coast)*gust,.4)
-    target(wind[i].hz,230+390*gust+i*50,.4)
-    target(surf[i].gain,.117*coast**2*swell,.2)
-    target(surf[i].hz,650+1100*swell,.3)
+const gardens=Array.from(parks,key=>{
+  const [x,z]=key.split(',').map(Number)
+  return {x,z}
+})
+
+function passingLaunch(boat,p,rightX,rightZ,time) {
+  const d=boat?Math.hypot(boat.x-p.x,boat.z-p.z):Infinity
+  if(d>=180){
+    if(launch)target(launch.gain,0,.3)
+    return
   }
-  if(now>=nextBell&&Math.abs(p.x)<90&&p.z<155&&coast<.8){
+  // There is one motor launch under way. Start a single quiet, low
+  // propeller note only if the listener comes within earshot of its run.
+  if(!launch){
+    const position=pan(bay), volume=gain(position)
+    const voice=context.createOscillator()
+    voice.type='triangle'
+    voice.connect(volume)
+    voice.start()
+    launch={gain:volume.gain,hz:voice.frequency,pan:position.pan}
+  }
+  target(launch.hz,51+boat.speed*5+.9*Math.sin(8*time))
+  target(launch.pan,.86*((boat.x-p.x)*rightX+(boat.z-p.z)*rightZ)/Math.max(1,d))
+  target(launch.gain,.032*(1-d/180),.25)
+}
+
+function localSounds(p,yaw,time,boats) {
+  // Trigger once as the simulation passes each phase. Don't replay missed
+  // cues after a restore, paused tab or long break between frames.
+  const before=fieldTime<0||time-fieldTime>.5||time<fieldTime ? time-.05 : fieldTime
+  const crossed=(period,offset)=>Math.floor((time+offset)/period)!==Math.floor((before+offset)/period)
+  const rightX=Math.cos(yaw), rightZ=Math.sin(yaw)
+  function emit(name,x,z,radius,gain,rate) {
+    const dx=x-p.x, dz=z-p.z
+    const d=Math.hypot(dx,dz)
+    if(d>=radius)return
+    const amount=gain*unit(1-d/radius)**1.4*exposure(p,x,z)
+    if(amount>.026)play(name,cabin,rate,amount,.87*(dx*rightX+dz*rightZ)/Math.max(d,3))
+  }
+  for(const {x,z} of gardens){
+    if(Math.abs(x-p.x)>51||Math.abs(z-p.z)>51)continue
+    // Two trees on opposite edges of the flower beds.
+    const offset=x*.041+z*.017
+    if(crossed(5.7,offset))emit('bird',x-13*Math.sign(x),z+9,42,1.1,.82+.15*Math.sin(offset+time*.3))
+    if(crossed(1.17,offset))emit('cricket',x+14*Math.sign(x),z-5,27,.79,1+.08*Math.cos(offset))
+  }
+  let underway
+  if(p.z< -225)for(const boat of boats){
+    const {x,z,phase,size,type}=boat
+    if(type==='launch'&&boat.speed>0)underway=boat
+    // Synchronized to the hull roll. A slack halyard strikes the mast at
+    // one extreme and water slaps the hull half a cycle later.
+    const period=2*Math.PI/1.36, offset=phase/1.36
+    if(type!=='launch'&&crossed(period,offset))emit('halyard',x,z,79,.94,1.08/Math.sqrt(size))
+    if(crossed(period,offset+period/2))emit('lap',x,z,69,1.35,1/Math.sqrt(size))
+  }
+  passingLaunch(underway,p,rightX,rightZ,time)
+  const now=context.currentTime
+  if(crossed(27.3,-4)&&Math.abs(p.x)<90&&p.z<155&&p.z> -280){
     const side=-.7*Math.sin(yaw+Math.atan2(p.x,42))
-    const amount=.93-.62*Math.abs(p.x)/90
+    const amount=(.93-.62*Math.abs(p.x)/90)*(.2+.8*exposure(p,0,p.z-42))
     ring(bell,now,side,amount,.002)
     ring(bell,now+.34,side,amount*.73,.002)
-    nextBell=now+18+Math.random()*22
   }
-  if(now>=nextHorn&&coast>.55){
-    ring(horn,now,-.74*Math.sin(yaw+.43),coast,.36)
-    nextHorn=now+26+Math.random()*29
+  if(crossed(41.2,-7)&&p.z< -160){
+    ring(horn,now,-.74*Math.sin(yaw+.43),unit((-p.z-105)/192),.36,bay)
+  }
+  fieldTime=time
+}
+
+function ambience(p,yaw,time,boats) {
+  const coast=unit((-p.z-105)/192), hill=unit(p.y/51)
+  // Probe buildings at 10 Hz. Smooth the result with the audio clock.
+  if(fieldTime<0||time<fieldTime||time-fieldTime>=.099){
+    street=streetExposure(p)
+    const sea=coast>0?bayExposure(p):1
+    target(bayGain.gain,.15+.85*sea,.18)
+    target(bay.frequency,275+sea**2*15725,.14)
+    target(city.hz,160+street*240,.2)
+    target(city.gain,(.14+(p.x>90 ? .05 : 0))*(1-.87*coast)*(.34+.66*street),.3)
+    localSounds(p,yaw,time,boats)
+  }
+  const gust=.75+.16*Math.sin(time*.47)+.09*Math.cos(time*1.3)
+  for(let i=0;i<2;i++){
+    const swell=.63+.27*Math.sin(time*1.15+i*.76)+.1*Math.sin(time*2.57-i)
+    target(wind[i].gain,(.026+.048*hill+.04*coast)*gust*(.68+.32*street),.4)
+    target(wind[i].hz,230+390*gust+i*50,.4)
+    target(surf[i].gain,.117*coast**1.5*swell,.2)
+    target(surf[i].hz,650+1100*swell,.3)
   }
 }
 
-export function mix({p,yaw,ride,cars,speed,time,focus,volume=1}) {
+export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[]}) {
   level=focus&&!globalThis.document?.hidden?unit(volume):0
   if(!context)return
   if(!level||context.state!=='running'){
     target(master.gain,0,.012)
     last.ride=null
+    fieldTime=time
     return
   }
   const now=context.currentTime
@@ -346,9 +440,9 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1}) {
   surface=material(p.x,p.z)
   if(ride)road(p,ride,time)
   else load=0
-  engine(ride?pace:-1)
+  engine(ride?pace:-1,time)
   traffic(p,yaw,ride,cars,now)
-  ambience(p,yaw,now)
+  ambience(p,yaw,time,boats)
   last.x=p.x
   last.y=p.y
   last.z=p.z

@@ -4,11 +4,18 @@ Open the production game over HTTPS or on localhost in a regular browser tab. Op
 
 The game starts while the pack downloads. A status of `installing` means the check is still running. With `failed` or `unsupported`, online play can continue. Check site storage permissions, available space and network access, then reload online. Browsers can evict stored files or clear them when leaving private browsing. Reopen online to restore the pack.
 
+## Update during play
+
+The hosted game checks for changes at launch, when the tab regains focus or reconnects, and every five minutes while visible. An update appears in **Pause** once the browser has installed the new pack. Choose **Update game** and then **Restart and update**, or select **Later** to keep playing. Finish entering or leaving a vehicle before restarting. The game keeps a one-use copy of your position and cars in tab storage for up to three minutes. You resume at rest with the manual save untouched. Save manually before closing the tab. A confirmed restart reloads only that tab. Other tabs keep running their current game until you restart them or close them.
+
+The browser rechecks the downloaded files before switching. If any are missing and cannot be recovered, the current game stays open. Reconnect and retry. Closing all game tabs also lets a fully installed update take over for your next visit. Use this method once if you have an older version without the update option. The standalone HTML download is a fixed build and never checks for updates.
+
 ## Test a production build locally
 
 1. Run `npm run build` and `npm run serve`. Keep this origin separate from Vite development on port 5173. Development reports `development` and skips registration.
 2. Open `http://127.0.0.1:4173/`, wait for `ready`, and drive. Stop the server, close the tab and reopen `http://127.0.0.1:4173/?quality=air` in the same profile. Check movement, entering a car, driving, audio and changing graphics quality.
-3. Restart the server on the same port. To test an upgrade, deploy a changed build and revisit the game online. The browser may serve the previous build while it downloads the update. Once the new worker is waiting, close all game tabs and reopen. Compare the `astra-build` meta tag in the page head before and after.
+3. Restart the server on the same port and open a second game tab. Leave both open, serve a changed build at that address and bring the first tab back into focus. Wait for `window.astraUpdateAvailable` to become true. Open **Pause**, decline the update once and verify you can resume.
+4. Confirm the restart in the first tab. Compare the `astra-build` meta tag in each page head. The first tab should show the new build. The second should still play on the prior build, including while disconnected. Restart it separately when ready.
 
 ## Hosting
 
@@ -28,10 +35,10 @@ To roll back, stop the server and restart it on the same origin with the two dir
 DIST_DIR=dist-previous PREVIOUS_DIST_DIR=dist npm run serve
 ```
 
-Only missing Vite assets with hashed filenames come from the secondary directory. The selected release always supplies the page and service worker together. The browser installs a rollback like any other update, so follow step 3 above to verify the change.
+Only missing Vite assets with hashed filenames come from the secondary directory. The selected release always supplies the page and service worker together. The browser installs a rollback like any other update, so follow steps 3 and 4 above to verify the change.
 
 ### Other static hosts
 
 Publish the contents of `dist/` together at a dedicated directory URL ending in a slash. Keep `sw.js` and `index.html` revalidatable. Serve the emitted files unchanged with their proper MIME types. HTTP compression is fine. Rewriting HTML, injecting scripts, or returning an HTML fallback for missing chunks will fail integrity checks. Preserve prior hashed assets during rollout for tabs that need to recover missing files.
 
-The production build generates a content ID and a service worker with SHA-256 digests for the page and Vite bundle, including lazy imports. Import new runtime assets through Vite so they join the pack. Files copied directly from `public/`, source maps and external requests are outside this list. The worker checks the pack on each launch. An interrupted installation leaves the current build active. Each completed update removes older packs for its own scope after old tabs close.
+The production build generates a content ID and a service worker with SHA-256 digests for the page and Vite bundle, including lazy imports. Import new runtime assets through Vite so they join the pack. Files copied directly from `public/`, source maps and external requests are outside this list. The worker checks the pack on each launch. An interrupted installation leaves the current build active. Old packs stay available for other tabs' lazy imports. The worker cleans up its own older packs on a launch with no other controlled tabs or pending installs.

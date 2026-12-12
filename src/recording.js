@@ -12,7 +12,7 @@ export const trafficSeed = 630
 const controls = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight',
   'ShiftLeft', 'ShiftRight', 'KeyZ', 'KeyX', 'KeyE', 'Space', 'Aim', 'Fire',
-  'KeyF', 'KeyR', 'KeyH', 'KeyG'
+  'KeyF', 'KeyR', 'KeyH', 'KeyG', 'KeyC'
 ])
 const round = value => Math.round(value * 1e5) / 1e5
 const vector = v => v.toArray().map(round)
@@ -179,6 +179,7 @@ export function createRecorder({ renderer, camera, scene, cars, player, build, c
     const { poses } = session.trace
     const reference = referenceSettings(quality)
     const warnings = []
+    if (drive && params.get('camera') === 'driver') warnings.push('Driver camera')
     if (hidden) warnings.push('Tab hidden')
     if (lostContext) warnings.push('WebGL context lost')
     if (settings.length > 1) warnings.push('Profile, resolution or window size changed')

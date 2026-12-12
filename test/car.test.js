@@ -106,3 +106,43 @@ test('distant traffic has one draw per car and shares body geometry across paint
   a.update(camera)
   assert.equal(a.userData.cabin.parent.visible,true)
 })
+
+test('registrations follow vehicle IDs without duplicating the body mesh',()=>{
+  const coupe=car(0xf0a222,0,0)
+  assert.equal(coupe.userData.plate,'BAY63')
+  const models=[coupe,car(0xffffff,1,1),car(0xffffff,2,2)]
+  const plates=new Set()
+  for(let id=1;id<=128;id++) {
+    const variant=id%3
+    const obj=car(0x346991,variant,id)
+    const {plate,cabin}=obj.userData
+    assert.match(plate,/^[A-Z]{3}[0-9]{3}$/)
+    assert.equal(cabin.geometry,models[variant].userData.cabin.geometry)
+    assert.equal(obj.levels[1].object.geometry,models[variant].levels[1].object.geometry)
+    const shader={...T.ShaderLib.standard,uniforms:{}}
+    cabin.material.onBeforeCompile(shader)
+    assert.ok(shader.uniforms.registration.value.every(bits=>bits>0))
+    plates.add(plate)
+  }
+  assert.equal(plates.size,128)
+  assert.equal(car(0x91542f,1,1).userData.plate,models[1].userData.plate)
+})
+
+test('sedan and wagon retain their profiles in one distant draw within the vehicle budget',()=>{
+  for(const variant of [1,2]) {
+    const [near,far]=car(0xffffff,variant).levels.map(level=>level.object)
+    let triangles=0
+    near.traverse(node=>{
+      if(node.isMesh)triangles+=node.geometry.index.count/3*(node.isInstancedMesh?node.count:1)
+    })
+    assert.ok(triangles<25000)
+    assert.ok(far.isMesh && far.geometry.index.count/3<3000)
+    const roofHeight=object=>new T.Box3().setFromObject(object,true).max.y
+    const roof=roofHeight(near)
+    assert.ok(Math.abs(roof-roofHeight(far))<.02)
+    assert.ok(variant===2 ? roof>1.62 : roof>1.47 && roof<1.53)
+    const rearGlass=near.getObjectByName('Cabin').children.find(m=>m.material.transparent)
+    const rear=new T.Box3().setFromObject(rearGlass,true).max.z
+    assert.ok(variant===2 ? rear>1.95 : rear<1.7)
+  }
+})

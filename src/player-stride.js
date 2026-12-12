@@ -6,18 +6,21 @@ const { clamp,lerp,smoothstep }=MathUtils
 // while scripted previews may animate in place with just a nominal speed.
 export function strideTracker(root,limbs){
   let x,z,yaw, moving=false, tracked=false, elapsed=1
-  let facing=0, sin=0, cos=1, start=false, distance=0
+  let facing=0, sin=0, cos=1, start=false, distance=0, reset=false
   function advance(dt,requested,enabled){
     const p=root.position
     const first=x===undefined || !dt
     const travel=first?0:Math.hypot(p.x-x,p.z-z)
-    const reset=!enabled || first || travel>12*dt
+    reset=!enabled || first || travel>12*dt
     if(reset) tracked=false
     else if(travel>1e-6 || root.userData.ground) tracked=true
     const speed=tracked?travel/dt:requested
     // The controller can turn instantly. Let the hips finish the turn
     // after the shoulders, always taking the shortest path through +/-pi.
-    const angle=root.rotation.y
+    // Project the forward vector. Euler yaw can fold at +/-90 degrees
+    // while the body is interpolating into a sloping vehicle.
+    const q=root.quaternion
+    const angle=Math.atan2(2*(q.x*q.z+q.w*q.y),1-2*(q.x*q.x+q.y*q.y))
     if(reset) facing=angle
     const error=facing-angle
     const turn=Math.atan2(Math.sin(error),Math.cos(error))*Math.exp(-dt*15)
@@ -82,5 +85,5 @@ export function strideTracker(root,limbs){
     leg.ankle=center-root.position.y+.086*Math.hypot(1,slope,across)+leg.lift+.003
     leg.solePitch=Math.atan(slope)+leg.pitch
   }
-  return {advance,settle,place,get turn(){return yaw},get departing(){return start}}
+  return {advance,settle,place,get turn(){return yaw},get departing(){return start},get reset(){return reset}}
 }

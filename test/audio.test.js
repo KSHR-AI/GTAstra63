@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mix, sound, engine } from '../src/audio.js'
+import { exposure, bayExposure, streetExposure } from '../src/acoustics.js'
 
 // Observe the graph and scheduled values without a browser or audio device.
 function param(){
@@ -10,7 +11,7 @@ function param(){
   }
   return {setValueAtTime:set, setTargetAtTime:set, linearRampToValueAtTime:set}
 }
-const node=props=>({connect(to){to.input=this},...props})
+const node=props=>({connect(to){to.input=this;this.output=to},...props})
 class Audio {
   state='suspended'
   sampleRate=48000
@@ -20,6 +21,7 @@ class Audio {
   samples=[]
   oscillators=[]
   filters=[]
+  sources=[]
   async suspend(){this.state='suspended'}
   async resume(){this.state='running'}
   createGain(){return node({gain:param()})}
@@ -44,6 +46,7 @@ class Audio {
     const source=node({playbackRate:param(),start:()=>{
       if(!source.loop)this.samples.push(source.buffer)
     }})
+    this.sources.push(source)
     return source
   }
   createBuffer(channels,length,rate){
@@ -52,13 +55,18 @@ class Audio {
   }
 }
 
-test('local audio follows the listener, wheel contacts and tab lifecycle',t=>{
-  let audio, visibility
+function device(t){
+  const mock={}
   globalThis.document={hidden:false,addEventListener(name,fn){
-    if(name==='visibilitychange')visibility=fn
+    if(name==='visibilitychange')mock.visibility=fn
   }}
-  globalThis.AudioContext=class extends Audio {constructor(){super(); audio=this}}
+  globalThis.AudioContext=class extends Audio {constructor(){super(); mock.audio=this}}
   t.after(()=>{delete globalThis.AudioContext; delete globalThis.document})
+  return mock
+}
+
+test('local audio follows the listener, wheel contacts and tab lifecycle',t=>{
+  const mock=device(t)
   const p={x:0,z:74,y:51}, ride={p,a:0}
   const cars=Array.from({length:20},(_,i)=>({auto:8,p:{x:4+i,z:74}}))
   const state={p,cars,ride:null,yaw:0,speed:0,time:0,focus:true,volume:.65}
@@ -70,8 +78,9 @@ test('local audio follows the listener, wheel contacts and tab lifecycle',t=>{
   mix(state)
   engine(-1)
   sound('step')
-  assert.equal(audio,undefined)
+  assert.equal(mock.audio,undefined)
   sound('unlock')
+  const {audio,visibility}=mock
   tick(0)
   const master=audio.destination.input.gain
   assert.equal(master.value,.65)
@@ -129,4 +138,108 @@ test('local audio follows the listener, wheel contacts and tab lifecycle',t=>{
   const muted=audio.samples.length
   sound('step')
   assert.equal(audio.samples.length,muted)
+})
+
+test('building edges soften sound, while garden walls and pier barriers stay open',()=>{
+  const bay=x=>bayExposure({x,z:-240})
+  assert.equal(bay(30),0)
+  assert.ok(bay(30)<bay(15)&&bay(15)<bay(0))
+  assert.equal(bayExposure({x:0,z:-350}),1)
+  assert.ok(streetExposure({x:0,z:60})>streetExposure({x:0,z:30}))
+  assert.equal(exposure({x:5,z:32},34,3),0)
+  assert.equal(exposure({x:5,z:32},5,-9),1)
+  assert.equal(exposure({x:17,z:-10},17,-50),1)
+  assert.equal(exposure({x:0,z:-350},-27,-352),1)
+})
+
+test('street, garden and pier playback follow the simulation clock and actual vessel data',async t=>{
+  const mock=device(t)
+  const mixer=await import('../src/audio.js?local')
+  mixer.sound('unlock')
+  const {audio}=mock
+  const p={x:5,z:32,y:0}, car={auto:8,p:{x:34,z:3}}
+  const state={p,cars:[car],ride:null,yaw:0,speed:0,focus:true}
+  const tick=time=>{
+    audio.currentTime=time
+    mixer.mix({...state,time})
+  }
+  tick(0)
+  const muffled=audio.filters.findLast(f=>f.value===280)
+  assert.ok(muffled)
+  car.p={x:5,z:-9}
+  tick(.15)
+  assert.ok(muffled.value>1000)
+  p.x=30
+  p.z=-240
+  tick(.3)
+  const bay=audio.filters.find(f=>f.value===275)
+  assert.ok(bay)
+  p.x=0
+  tick(.45)
+  assert.ok(bay.value>10000)
+
+  p.x=-30
+  p.z=-30
+  for(let i=6;i<=29;i++)tick(i/10)
+  const garden=new Set(audio.samples)
+  assert.equal(garden.size,2)
+  const count=audio.samples.length
+  p.x=0
+  p.z=-350
+  const cutter={x:-27,z:-352,size:1,type:'cutter',speed:0,phase:0}
+  state.boats=[cutter]
+  for(let i=30;i<=47;i++)tick(i/10)
+  assert.equal(audio.samples.length,count+1)
+  assert.ok(!garden.has(audio.samples.at(-1)))
+  const clink=audio.sources.at(-1)
+  assert.ok(clink.output.output.pan.value<-.8)
+  state.focus=false
+  tick(4.71)
+  state.focus=true
+  tick(4.72)
+  assert.equal(audio.samples.length,count+1)
+  state.yaw=Math.PI
+  for(let i=48;i<=93;i++)tick(i/10)
+  assert.equal(audio.samples.length,count+3)
+  assert.notEqual(audio.samples.at(-2),clink.buffer)
+  assert.equal(audio.samples.at(-1),clink.buffer)
+  assert.ok(audio.sources.at(-1).output.output.pan.value>.8)
+  cutter.x=-240
+  for(let i=94;i<=141;i++)tick(i/10)
+  assert.equal(audio.samples.length,count+3)
+
+  cutter.x=-27
+  cutter.type='launch'
+  cutter.speed=4.6
+  tick(14.3)
+  const propeller=audio.oscillators.at(-1)
+  assert.ok(propeller.output.gain.value>0)
+  cutter.speed=0
+  tick(14.5)
+  assert.equal(propeller.output.gain.value,0)
+})
+
+test('local samples repeat across loads, and small speed changes hold the higher gear',async t=>{
+  const mock=device(t)
+  async function run(id){
+    const mixer=await import('../src/audio.js?run='+id)
+    mixer.sound('unlock')
+    const {audio}=mock
+    const pitch=speed=>{
+      mixer.engine(speed)
+      return audio.oscillators[0].frequency.value
+    }
+    const low=pitch(9.95), high=pitch(10)
+    assert.ok(high<low)
+    assert.ok(Math.abs(pitch(9.95)-high)<1)
+    assert.ok(pitch(8.4)>high)
+    mixer.sound('step')
+    const source=audio.sources.at(-1)
+    return {
+      noise:audio.sources[0].buffer.getChannelData(0).slice(0,256),
+      step:source.buffer.getChannelData(0),
+      rate:source.playbackRate.value
+    }
+  }
+  assert.deepEqual(await run(1),await run(2))
 })

@@ -55,3 +55,27 @@ export function writeSave(state){
   if(!validSave(data,state.cars.length))return false
   try{localStorage.setItem(key,JSON.stringify(data));return true}catch{return false}
 }
+
+// Keep a one-use, tab-local resume point for an explicitly requested update.
+// A failed installation, duplicate tab or ordinary visit must not replace a save.
+const resumeKey='astra.updating'
+export function stageRestart(state,build){
+  const save=snapshot(state)
+  if(!validSave(save,state.cars.length))return false
+  try{
+    sessionStorage.setItem(resumeKey,JSON.stringify({build,save}))
+    return true
+  }catch{return false}
+}
+
+export function resumeRestart(count,build){
+  try{
+    const item=sessionStorage.getItem(resumeKey)
+    if(!item)return null
+    sessionStorage.removeItem(resumeKey)
+    const entry=JSON.parse(item)
+    if(entry.build===build||!validSave(entry.save,count))return null
+    const age=Date.now()-entry.save.savedAt
+    return age>=0&&age<180000?entry.save:null
+  }catch{return null}
+}

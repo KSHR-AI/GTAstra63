@@ -2,7 +2,7 @@ import { Vector3, Quaternion, MathUtils } from 'three'
 import { ground, height, wall } from './world.js'
 
 import { track, axle } from './car-model.js'
-const {clamp,smoothstep}=MathUtils
+const {clamp,smoothstep,lerp}=MathUtils
 const contactPoints=[
   new Vector3(-track,0,-axle), new Vector3(track,0,-axle),
   new Vector3(-track,0,axle), new Vector3(track,0,axle)
@@ -67,6 +67,8 @@ export function passage(car,from,cars,clearance){
 
 const yAxis=new Vector3(0,1,0)
 const localSeat=new Vector3()
+const rotation=new Quaternion()
+const up=new Quaternion()
 export function sitInCar(player,car,t){
   const {seat,cabin}=car.obj.userData
   cabin.add(player)
@@ -100,7 +102,10 @@ export function beginTransfer(car,player,route,enter){
   }
   const walk=dist/(enter?4.6:2.7)
   const approach=player.quaternion.clone()
-  return {car,side,enter,atDoor,walk,approach,segments,elapsed:0,duration:walk+1.35}
+  const cabin=car.obj.userData.cabin
+  const panel=cabin.getObjectByName(side<0?'Left door':'Right door')
+  const contact={cabin,panel,ground,progress:0}
+  return {car,side,enter,atDoor,walk,approach,segments,contact,elapsed:0,duration:walk+1.35}
 }
 
 export function stepTransfer(action,player,dt,time){
@@ -110,34 +115,52 @@ export function stepTransfer(action,player,dt,time){
   const progress=enter?action.elapsed:duration-action.elapsed
   const s=clamp((progress-walk)/1.35,0,1)
   const lift=smoothstep(s,.12,.38)
-  const close=smoothstep(s,.77,1)
+  // Start pulling the passenger door shut before sliding across the console.
+  const close=side>0?smoothstep(s,.682,.872):smoothstep(s,.77,1)
   const sit=smoothstep(s,.35,.8)
   door(side,lift-close)
   if(progress<walk && segments.length){
-    const meters=progress/walk*(segments.at(-1).start+segments.at(-1).len)
+    const t=progress/walk
+    // Ease through the last quarter of the approach. Preserve the route
+    // length and duration so the same recorded inputs still reach the car.
+    const u=t<.75?t/.875:1-(1-t)**2/.4375
+    const meters=u*(segments.at(-1).start+segments.at(-1).len)
     const line=segments.find(seg=>meters<=seg.start+seg.len)||segments.at(-1)
     player.position.lerpVectors(line.a,line.b,clamp((meters-line.start)/line.len,0,1))
     player.position.y=ground(player.position.x,player.position.z)+.02
-    const heading=Math.atan2(line.a.x-line.b.x,line.a.z-line.b.z)
+    const heading=Math.atan2(line.a.x-line.b.x,line.a.z-line.b.z)+(enter?0:Math.PI)
     player.rotation.set(0,heading,0)
     if(enter)player.quaternion.slerp(action.approach,1-smoothstep(progress,0,.14))
-    player.quaternion.slerp(new Quaternion().setFromAxisAngle(yAxis,-car.a+side*Math.PI/2),smoothstep(progress/walk,.55,1))
-    player.userData.animate(time,enter?4.6:2.7,false,false)
+    const turn=smoothstep(progress,Math.max(walk-.26,walk*.45),Math.max(walk-.035,walk*.89))
+    player.quaternion.slerp(rotation.setFromAxisAngle(yAxis,-car.a+side*Math.PI/2),turn)
+    action.contact.progress=-1
+    action.contact.approach=smoothstep(progress,Math.max(.54*walk,walk-.14),walk)
+    player.userData.animate(time,(enter?4.6:2.7)*(1-smoothstep(t,.75,1)),false,false,0,0,0,side,action.contact)
   }else{
+    const contact=action.contact
+    contact.progress=s
+    // The hinge, shoulders and feet share cabin coordinates during the pull.
+    // Step behind the trailing edge before pivoting to face the windshield.
+    const pull=smoothstep(s,.12,.244)
+    const pivot=smoothstep(s,.235,.405)
+    const slide=smoothstep(s,.37,.78)
+    const cross=smoothstep(s,.764,.969)
+    contact.cross=cross
+    contact.close=close
+    const outward=1.384+.335*pull-.461*pivot
+    const rear=.79+.114*pull-.588*pivot
     localSeat.copy(seat(side))
-    localSeat.x+=(seat(-1).x-localSeat.x)*smoothstep(s,.68,.93)
-    localSeat.y-=.48
+    localSeat.x=lerp(side*outward,lerp(localSeat.x,seat(-1).x,cross),slide)
+    localSeat.z=lerp(rear,localSeat.z,smoothstep(s,.36,.58))
+    localSeat.y=lerp(.02,localSeat.y-.48,sit)-.086*Math.sin(Math.PI*sit)
     cabin.localToWorld(localSeat)
-    player.position.lerpVectors(atDoor,localSeat,sit)
-    // Step back with the door and then duck beneath the roof edge.
-    const away=Math.sin(Math.PI*lift)*.34 + lift*(1-sit)*.19
-    player.position.x+=side*Math.cos(car.a)*away
-    player.position.z+=side*Math.sin(car.a)*away
-    player.position.y-=.115*Math.sin(Math.PI*sit)
+    player.position.lerpVectors(atDoor,localSeat,smoothstep(s,0,.09))
     player.rotation.set(0,-car.a+side*Math.PI/2,0)
-    player.quaternion.slerp(cabin.getWorldQuaternion(new Quaternion()),smoothstep(s,.38,.76))
-    const reach=smoothstep(s,0,.12)*(1-smoothstep(s,.34,.6))
-    player.userData.animate(time,0,false,false,0,sit,reach,side)
+    const yaw=side*Math.PI/2*(1-pivot*.84-.16*smoothstep(s,.405,.61))
+    rotation.setFromAxisAngle(yAxis,yaw)
+    player.quaternion.slerp(cabin.getWorldQuaternion(up).multiply(rotation),smoothstep(s,0,.1))
+    const reach=smoothstep(s,0,.115)*(1-smoothstep(s,.245,.419))
+    player.userData.animate(time,0,false,false,0,sit,reach,side,contact)
   }
   if(action.elapsed===duration){
     door(side,0)

@@ -18,22 +18,46 @@ async function fillCache() {
 
 self.addEventListener('install', event => event.waitUntil(fillCache()))
 
-// Let the browser wait for all tabs on the old build to close before cleanup.
 self.addEventListener('activate', event => {
-  event.waitUntil((async () => {
-    await self.clients.claim()
-    const names = await caches.keys()
-    await Promise.all(names.filter(name => name.startsWith(prefix) && name !== cacheName)
-      .map(name => caches.delete(name)))
-  })())
+  event.waitUntil(self.clients.claim().then(() => cleanUp()))
 })
 
-// The browser can evict cache entries between visits. Recheck the entire
-// pack on startup so a missing lazy chunk is repaired even before first use.
+async function olderPacks() {
+  return (await caches.keys()).filter(name => name.startsWith(prefix) && name !== cacheName)
+}
+
+// A confirmed restart in one tab can leave other tabs running older scripts.
+// Keep their lazy chunks until a launch with no other controlled windows.
+async function cleanUp(current) {
+  const older = await olderPacks()
+  if (!older.length || self.registration.installing || self.registration.waiting) return
+  const windows = await self.clients.matchAll({ type: 'window' })
+  if (windows.some(client => client.id !== current?.id)) return
+  await Promise.all(older.map(name => caches.delete(name)))
+}
+
+async function previousAsset(key) {
+  for (const name of await olderPacks()) {
+    const response = await caches.match(key, { cacheName: name, ignoreVary: true })
+    if (response) return response
+  }
+}
+
+// Check the entire pack at startup and again before an explicit switch. If
+// storage was evicted and the download fails, leave the current worker active.
 self.addEventListener('message', event => {
-  if (event.data !== pack.version || !event.ports[0]) return
-  const reply = ready => event.ports[0].postMessage(ready)
-  event.waitUntil(fillCache().then(() => reply(true), () => reply(false)))
+  if (!event.ports[0]) return
+  const reply = value => event.ports[0].postMessage(value)
+  if (event.data === 'astra-version') return reply(pack.version)
+  const from = event.data?.applyUpdateFrom
+  if (from && from !== pack.version) {
+    event.waitUntil(fillCache().then(() => self.skipWaiting()).then(() => reply(true), () => reply(false)))
+  } else if (event.data === pack.version) {
+    event.waitUntil(fillCache().then(() => {
+      reply(true)
+      return cleanUp(event.source)
+    }, () => reply(false)))
+  } else reply(false)
 })
 
 self.addEventListener('fetch', event => {
@@ -46,9 +70,12 @@ self.addEventListener('fetch', event => {
     url.hash = ''
     if (url.href !== scope && url.href !== page) return
     key = page
-  } else if (!urls.has(key) || key === page) return
+  } else if (key === page) return
 
-  event.respondWith(caches.match(key, { cacheName, ignoreVary: true })
+  const current = urls.has(key)
+  if (!current && !(key.startsWith(scope + 'assets/') && /-[\w-]{8}\.\w+$/.test(key))) return
+  const lookup = current ? caches.match(key, { cacheName, ignoreVary: true }) : previousAsset(key)
+  event.respondWith(lookup
     .catch(() => undefined)
     .then(response => response || fetch(request)))
 })

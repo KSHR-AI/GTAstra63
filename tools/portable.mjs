@@ -37,4 +37,24 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const target = 'dist/Grand Theft Astra 6.3.html'
   writeFileSync(target, page)
   console.log(target, Buffer.byteLength(page), 'bytes')
+  const version=page.match(/name="astra-build" content="([a-f0-9]{16})"/)[1]
+  const check=await macCheckPage(version)
+  writeFileSync('dist/Astra Performance.html',check)
+  console.log('dist/Astra Performance.html',Buffer.byteLength(check),'bytes')
+}
+
+// Keep benchmark tooling outside the game. The checker and CLI share the
+// same route and timing validation and both work without a network connection.
+export async function macCheckPage(version) {
+  if (!/^[0-9a-f]{16}$/.test(version)) throw Error('Missing release ID')
+  const {build} = await import('vite')
+  const bundles = await build({
+    configFile:false, logLevel:'error', publicDir:false,
+    build:{write:false,lib:{entry:'tools/mac-check.mjs',formats:['es']}}
+  })
+  const output=[bundles].flat().flatMap(bundle=>bundle.output)
+  const script=output[0]?.code
+  if(output.length!==1 || !script || /<\/script/i.test(script))throw Error('Invalid offline checker')
+  return readFileSync('tools/mac-check.html','utf8').replaceAll('__BUILD__',version)
+    .replace('__SCRIPT__',()=>script)
 }

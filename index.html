@@ -7,9 +7,37 @@
 </header>
 <button id="pause" title="Pause and settings (Esc)" aria-label="Pause and settings" aria-keyshortcuts="Escape"><svg width="18" height="18" viewBox="0 0 18 18"><path stroke="currentColor" stroke-width="3" d="M5 2v14M13 2v14"/></svg></button>
 <div id="status"><svg viewBox="0 0 64 32"><path fill="currentColor" d="M3 4h56v9H35l-3 8H21l-3 10H5l5-18H3zM22 13l-1 6h9l2-6z" fill-rule="evenodd"/></svg><b id="ammo">12</b><small id="unit">/ ∞</small></div>
-<section><canvas id="map" width="360" height="360"></canvas><div><h2 id="location"></h2><span id="street"></span></div></section>
+<section>
+  <button id="openAtlas" aria-label="Open city map" title="City map (M)" aria-keyshortcuts="M">
+    <canvas id="map" aria-hidden="true" width="360" height="360"></canvas>
+    <span id="mapKey">M</span>
+  </button>
+  <div><h2 id="location"></h2><span id="street"></span></div>
+  <div id="guidance" hidden><b aria-hidden="true"></b><div><span></span><small></small></div></div>
+</section>
 <div id="prompt"></div><div id="cross"></div>
 <footer><div id="hints"></div><button id="graphics" type="button" aria-keyshortcuts="G"><kbd aria-hidden="true">G</kbd>Graphics <b></b></button></footer>
+<dialog id="atlas" aria-labelledby="atlasTitle">
+ <div class="atlas-layout">
+  <div class="atlas-menu">
+   <div class="eyebrow">City map <span>/</span> Paused</div>
+   <h1 id="atlasTitle">San Francisco</h1>
+   <div id="destinations" role="group" aria-label="Places"></div>
+   <div id="routeInfo" aria-live="polite">
+    <b>Set a waypoint</b><span>Choose a place or click a street.</span>
+   </div>
+   <div class="atlas-buttons">
+    <button id="setRoute" disabled>Set waypoint</button>
+    <button id="clearRoute" hidden>Clear</button>
+   </div>
+  </div>
+  <div class="chart">
+   <svg id="cityChart" viewBox="-342 -408 684 738" aria-label="Street map. Select a marker or a street."></svg>
+   <button id="closeAtlas" autofocus>Back <kbd>Esc</kbd></button>
+   <div id="legend"><span>You</span><span>Road</span><span>Footpath</span></div>
+  </div>
+ </div>
+</dialog>
 <dialog id="settings" aria-labelledby="where">
   <div class="eyebrow">San Francisco <span>/</span> Paused</div>
   <h1 id="where">Russian Hill</h1>
@@ -20,6 +48,13 @@
     <button id="recover" title="Return on foot with the original traffic and cars">Restart at Russian Hill</button>
   </div>
   <div id="notice" role="status" aria-live="polite"></div>
+  <div id="upgrade" hidden>
+    <div id="updateReady">New version ready <button id="updateGame">Update game</button></div>
+    <div id="updateConfirm" hidden>
+      <p>Restart this tab at your current location? Your manual save will stay intact.</p>
+      <div class="actions"><button id="restartGame">Restart and update</button><button id="later">Later</button></div>
+    </div>
+  </div>
   <div class="preferences">
     <div id="pack" hidden>Local copy <output aria-live="polite"></output></div>
     <div>Graphics <button id="quality">Max</button></div>
@@ -30,7 +65,7 @@
   <details><summary>Keyboard and controller</summary>
     <div id="bindings"></div>
     <button id="defaults">Reset keys</button>
-    <p>Use the left stick to move and steer, right stick to look, triggers to drive or reverse, A to jump or brake, B to sprint and Y to enter or exit. Press Menu to pause.</p>
+    <p>Use the left stick to move and steer, right stick to look, triggers to drive or reverse, A to jump or brake, B to sprint, Y to enter or exit and X to switch the car camera. Press Menu to pause. Select opens the map. Choose a place with the directional pad and press A to follow the route or B to go back.</p>
   </details>
 </dialog>
 <div id="loading" role="status"><strong><i></i>Grand Theft Astra <em>6.3</em></strong><span>Loading San Francisco</span></div>

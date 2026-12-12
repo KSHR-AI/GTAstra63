@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { harbor } from './harbor.js'
+import { headlands } from './headlands.js'
 
 // The open channel lies just west of the street's sightline. Project the
 // reflected span in the same coordinate frame as the steelwork.
@@ -30,35 +32,11 @@ function windRipples() {
   return map
 }
 
-// The moorings stay fixed as the hulls roll. Bake their waterline occlusion
-// once into two narrow strips, one for each side of the peninsula.
-function mooringShade(boats) {
-  const w = 1024, h = 512, pixels = new Uint8Array(w*h)
-  for (const {x,z,size,heading} of boats) {
-    const u = w*(.5+x/640), v = h*(.5+(z-Math.sign(z)*300)/720)
-    const cs = Math.cos(heading)/size, sn = Math.sin(heading)/size
-    for(let j=-20;j<=20;j++) for(let i=-20;i<=20;i++){
-      const a = Math.floor(u+i), b = Math.floor(v+j)
-      if(a<0 || b<0 || a>=w || b>=h) continue
-      const dx = (a+.5-u)*640/w, dz = (b+.5-v)*720/h
-      const along = (dx*cs-dz*sn)/7.4, across = (dx*sn+dz*cs)/3.1
-      const t = 1-T.MathUtils.smoothstep(along*along+across*across,.12,1.4)
-      pixels[a+b*w] = Math.max(pixels[a+b*w],Math.round(255*t))
-    }
-  }
-  const map = new T.DataTexture(pixels,w,h,T.RedFormat)
-  map.minFilter=T.LinearMipmapLinearFilter
-  map.magFilter=T.LinearFilter
-  map.generateMipmaps=true
-  map.needsUpdate=true
-  return map
-}
-
-function ocean(scene, boats) {
+function ocean(scene, waves) {
   const material = new T.ShaderMaterial({
     uniforms: {
-      clock: scene.userData.skyClock ?? {value:0}, waves: {value:windRipples()},
-      moorings: {value:mooringShade(boats)},
+      clock: scene.userData.skyClock ?? {value:0}, waves: {value:waves},
+      clouds: {value:scene.userData.cloudField ?? waves},
       sun: {value:scene.userData.sunDirection ?? new T.Vector3(0,1,0)},
       bridgeCenter: {value:bridgeCenter},
       bridgeScale: {value:bridgeScale},
@@ -75,23 +53,38 @@ function ocean(scene, boats) {
       varying vec3 world;
       uniform float clock,day;
       uniform vec3 sun,bridgeCenter,bridgeScale;
-      uniform sampler2D waves,moorings;
-      vec2 slopes(vec2 p) { return texture2D(waves,p).rg - .502; }
+      uniform sampler2D waves,clouds;
+      // Grazing rays cover many metres of water along their length. Bound
+      // the filter footprint so small ripples survive across their width.
+      vec2 slopes(vec2 p,float lod) { return textureLod(waves,p,lod).rg - .502; }
       void main() {
-        vec3 ray = normalize(world - cameraPosition);
+        float distanceToEye=length(world-cameraPosition);
+        vec3 ray = (world-cameraPosition)/distanceToEye;
         vec2 p = world.xz;
-        vec2 swell = slopes(p*.013 + vec2(.012,.007)*clock);
-        vec2 ripple = slopes(p*.049 - vec2(.02,.031)*clock + .08*swell);
-        vec2 chop = slopes(p.yx*.14 + vec2(.01,-.067)*clock + .05*ripple);
-        vec2 tilt = swell*.21 + ripple*.26 + chop*.17;
+        float lod=log2(max(.1,distanceToEye*.026));
+        vec2 swell = slopes(p*.013 + vec2(.012,.007)*clock,lod-2.1);
+        vec2 ripple = slopes(p*.049 - vec2(.02,.031)*clock + .08*swell,lod-.35);
+        vec2 chop = slopes(p.yx*.14 + vec2(.01,-.067)*clock + .05*ripple,lod+1.);
+        vec2 tilt = swell*.16 + ripple*.21 + chop*.16;
+        if(distanceToEye<40.) {
+          vec2 fine = slopes(p*.78+vec2(.099,.111)*clock+.15*chop,lod+3.2);
+          tilt += .086*fine*(1.-smoothstep(12.,40.,distanceToEye));
+        }
         vec3 n = normalize(vec3(tilt.x,1.,tilt.y));
         vec3 r = reflect(ray,n);
-        float sky = pow(1. - clamp(-dot(ray,n),0.,1.), 5.);
+        float sky = pow(1. - clamp(-dot(ray,n),0.,1.), 4.);
         float towardSun = max(dot(sun,r),0.);
-        vec3 blue = mix(vec3(.006,.055,.084),vec3(.023,.166,.217),.5+swell.y);
-        vec3 haze = mix(vec3(.063,.174,.362),vec3(.32,.423,.55),exp(-3.*max(r.y,0.)));
+        vec3 blue = mix(vec3(.006,.045,.067),vec3(.018,.137,.167),.5+swell.y);
+        // A low ridge breaks up the surface reflection below the cloud layer.
+        vec2 cloudUv=r.xz/(abs(r.y)+.12)*vec2(.28,.18)+vec2(.5+clock*.00072,.34);
+        float veilCloud=smoothstep(.49,.73,textureLod(clouds,cloudUv,2.6).r);
+        float horizon=.072+.039*sin(13.*r.x+4.*r.z)+.021*sin(25.*r.x-19.*r.z);
+        float aboveHills=smoothstep(horizon-.025,horizon+.09,r.y);
+        vec3 skyLight=mix(vec3(.036,.145,.337),vec3(.42,.53,.68),exp(-3.*max(r.y,0.)));
+        skyLight=mix(skyLight,vec3(.74,.74,.73),veilCloud*.5);
+        vec3 haze=mix(vec3(.075,.118,.152),skyLight,aboveHills);
         vec3 warmth = mix(vec3(1.,.7,.4),vec3(1.,.93,.81),day);
-        haze += .21*warmth*pow(towardSun,10.);
+        haze += .24*warmth*pow(towardSun,10.)*aboveHills;
         vec3 color = mix(blue,haze,.046+.91*sky);
 
         // Intersect a rippled reflection ray with a silhouette of the span.
@@ -110,8 +103,8 @@ function ocean(scene, boats) {
         vec2 facets = texture2D(waves,p*vec2(.062,.017)+clock*vec2(.011,.027)+swell*.21,-1.).rg-.502;
         float glint = smoothstep(.26,.43,abs(facets.x+.43*facets.y+.28*ripple.y));
         float path = pow(max(dot(normalize(sun.xz), normalize(ray.xz)),0.),8.);
-        float radiance = pow(towardSun,96.)*.29 + 7.*pow(towardSun,1500.);
-        color += warmth*(radiance + glint*glint*(.18+1.3*path*(1.-day)));
+        float radiance = pow(towardSun,130.)*.22 + 5.*pow(towardSun,1350.);
+        color += warmth*(radiance + glint*glint*(.065+.8*path*(1.-day)));
         color += vec3(.39,.48,.49)*smoothstep(.4,.58,ripple.y+.32*chop.x);
 
         // Tide wash along the seawall and beneath the boardwalk.
@@ -120,12 +113,9 @@ function ocean(scene, boats) {
         float edge = min(shore,pier) + ripple.y*.7 + .35*sin(clock+p.x*.36);
         color *= mix(.46,1.,smoothstep(-.5,3.,edge));
         color += vec3(.55,.74,.75)*(1.-smoothstep(.05,1.4,abs(edge)))*smoothstep(-.28,.2,chop.y);
-        vec2 mooring = vec2(p.x,p.y-sign(p.y)*300.);
-        float hull = texture2D(moorings,.5+(mooring+ripple*1.4)/vec2(640.,720.)).r;
-        color *= 1.-.74*hull;
         // A low horizontal sightline passes through less mist over the water
         // than the stock scene fog assumes. Preserve the channel's blue.
-        float veil = smoothstep(80.,1390.,length(world-cameraPosition));
+        float veil = smoothstep(80.,1390.,distanceToEye);
         color = mix(color,mix(vec3(.68,.71,.764),vec3(.56,.69,.80),day),veil);
         gl_FragColor=vec4(color,1.);
         #include <tonemapping_fragment>
@@ -146,6 +136,7 @@ function marineHaze(scene, options) {
   const {cloudField, skyClock, noon} = scene.userData
   if (!cloudField) return material
   material.fog = false
+  if (options?.vertexColors) material.defines = {HEADLANDS:1}
   material.onBeforeCompile = shader => {
     shader.uniforms.marineField = {value:cloudField}
     shader.uniforms.marineTime = skyClock
@@ -156,6 +147,19 @@ function marineHaze(scene, options) {
     ` + shader.fragmentShader.replace('#include <opaque_fragment>', `
       vec3 coast = cameraPosition - vViewPosition * mat3(viewMatrix);
       float rangeToCoast = length(vViewPosition);
+      #ifdef HEADLANDS
+        // Fine world-space bands reveal bedrock at the tide line and groves
+        // of dark chaparral on the upper slopes, without a second texture.
+        vec2 slope=coast.xz+coast.y*vec2(.31,.83);
+        float brush=texture2D(marineField,slope*.0051).r;
+        float grain=texture2D(marineField,slope*.029).r;
+        float scrub=smoothstep(.36,.68,brush+.59*(grain-.5));
+        outgoingLight*=mix(vec3(.52,.65,.54),vec3(1.32,1.26,1.12),scrub);
+        outgoingLight*=.55+.94*grain;
+        outgoingLight+=vec3(.032,.049,.011)*smoothstep(.34,.75,grain);
+        float tideline=1.-smoothstep(1.,7.,coast.y+14.*(brush-.5));
+        outgoingLight=mix(outgoingLight,vec3(.155,.135,.119)*(.14+1.5*grain),tideline);
+      #endif
       vec2 marineUV = vec2(coast.x+.43*coast.z+marineTime*1.25, coast.y*4.)*.0013;
       float density = texture2D(marineField,marineUV).r;
       float streak = texture2D(marineField,marineUV*2.9+vec2(0.,.16)).r;
@@ -163,9 +167,15 @@ function marineHaze(scene, options) {
       float plume = 1.-smoothstep(12.,62.,altitude);
       float bank = plume * smoothstep(.28,.73,density+.29*(streak-.5));
       float air = 1.-exp(-max(0.,rangeToCoast-70.)*mix(.00095,.0007,marineNoon));
+      #ifdef HEADLANDS
+        air*=mix(.74,1.,smoothstep(440.,900.,rangeToCoast));
+      #endif
       vec3 scatter = mix(vec3(.48,.55,.665),vec3(.39,.54,.69),marineNoon);
       outgoingLight = mix(outgoingLight, scatter, air);
-      float groundFog = (.15*plume+.61*bank)*smoothstep(145.,690.,rangeToCoast);
+      float groundFog = (.1*plume+.56*bank)*smoothstep(200.,690.,rangeToCoast);
+      #ifdef HEADLANDS
+        groundFog*=mix(.35,1.,smoothstep(425.,830.,rangeToCoast));
+      #endif
       outgoingLight = mix(outgoingLight, vec3(.767,.766,.79),groundFog*mix(1.,.55,marineNoon));
       #include <opaque_fragment>
     `)
@@ -174,7 +184,7 @@ function marineHaze(scene, options) {
 }
 
 export function bay(scene) {
-  let seed = 7881
+  let seed = 870534708
   const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296)
   const boxes = [], up = new T.Vector3(0,1,0)
   function box(x,y,z,w,h,d,color,rotation = new T.Quaternion()) {
@@ -235,59 +245,6 @@ export function bay(scene) {
 
   const bridgeParts = boxes.length
 
-  // Layered headlands with rounded ridges and exposed stone at the tideline.
-  const vertices=[], colors=[]
-  function triangle(a,b,c,color) {
-    vertices.push(...a,...b,...c)
-    const rgb = new T.Color(color).toArray()
-    colors.push(...rgb,...rgb,...rgb)
-  }
-  function hill(x,z,rx,rz,height) {
-    let last
-    const n=72
-    for(let i=0;i<=12;i++) {
-      const r=i/12, ring=[]
-      for(let j=0;j<n;j++) {
-        const a=j*2*Math.PI/n
-        const ridge = .17*Math.cos(a*4+r) + .14*Math.sin(a*9) + .072*Math.cos(a*19-r)
-        const east=x+rx*r*Math.cos(a), north=z+rz*r*Math.sin(a)
-        const folds=.073*Math.sin(.03*east+.012*north)+.062*Math.sin(.065*east-.035*north)
-          +.028*Math.sin(.143*east+.084*north)
-        const y=height*(1-r**1.55)*(1+folds+r*(ridge+random()*.08))-4
-        ring.push([east,y,north])
-      }
-      if(last) for(let j=0;j<n;j++) {
-        const k=(j+1)%n
-        const brush = Math.sin(j*.9+i*.3) + Math.cos(j*.3-i*.09) + random()*.31
-        const color=i>=11 ? (brush>.45 ? 0x967654 : 0x665846)
-          : height>160 ? 0x485f59 : brush>.7 ? 0x928b5b : brush<-.5 ? 0x41563f : 0x64704c
-        if(i<11 && brush<-.48 && random()>.3) {
-          for(let count=0;count<5;count++) {
-            const t=random(), [x,y,z]=ring[j].map((c,d)=>c*t+(1-t)*ring[k][d])
-            const h=2+random()*5, w=h*.43
-            const tip=[x,y+h,z]
-            triangle([x-w,y-3,z],[x+w,y-3,z],tip,0x243b2c)
-            triangle([x,y-3,z-w],[x,y-3,z+w],tip,0x3f4a28)
-          }
-        }
-        triangle(last[j],last[k],ring[j],color)
-        triangle(last[k],ring[k],ring[j],color)
-      }
-      last=ring
-    }
-  }
-  hill(-502,-956,620,220,94)
-  hill(183,-985,560,230,91)
-  hill(-645,-615,241,195,115)
-  hill(645,-485,294,154,108)
-  hill(-770,112,300,476,181)
-  hill(20,820,900,370,184)
-  hill(574,502,315,230,111)
-  // Keep the original waterfront seed independent of the eastern anchorage.
-  const districtSeed=seed
-  hill(195,-720,230,158,54)
-  seed=districtSeed
-
   // Downtown peninsula. Stagger parapets and façades to break up the horizon.
   box(595,0,0,490,5,650,0xb6a992)
   for(let i=0;i<8;i++) for(let j=-6;j<=6;j++) {
@@ -316,13 +273,39 @@ export function bay(scene) {
   crown.position.set(480,227,100)
   scene.add(crown)
 
-  const boats = sailboats(scene,random)
-  scene.add(ocean(scene,boats))
-  const geo = new T.BufferGeometry()
-  geo.setAttribute('position', new T.Float32BufferAttribute(vertices,3))
-  geo.setAttribute('color', new T.Float32BufferAttribute(colors,3))
-  geo.computeVertexNormals()
-  scene.add(new T.Mesh(geo,marineHaze(scene,{vertexColors:true,side:T.DoubleSide})))
+  const waves=windRipples()
+  harbor(scene,random,waves)
+  scene.add(ocean(scene,waves))
+  const land = new T.Mesh(headlands(box),marineHaze(scene,{vertexColors:true,side:T.DoubleSide}))
+  land.name='Bay headlands'
+  scene.add(land)
+  // Projecting waterfront sheds step down from the office blocks to the
+  // tide. Both exposed faces have a battered timber sea wall at their foot.
+  box(550,.3,-326,456,5,65,0x4e4b42)
+  box(550,3,-325,456,1,65,0xbaa78e)
+  box(342,.1,-4,39,5,647,0x5a5046)
+  box(342,2.8,-4,39,1.2,647,0xb9ae96)
+  for(let i=0;i<27;i++){
+    const west=i<15
+    const x=west?341:364+(i-15)*36, z=west?-308+i*42:-337
+    const w=west?20:28, d=west?31:21, h=7+random()*7
+    const paint=[0xab6242,0xe2cfb2,0x829797,0xb1ada0][i%4]
+    box(x,3+h/2,z,w,h,d,paint)
+    box(x,3+h,z,w+1.2,.7,d+1.2,0x44494a)
+    box(x,4+h,z,w*.74,1.8,d*.78,0x666763)
+    if(i%3===0)box(x,6+h,z,2.6,5,2.6,0x804836)
+    for(const k of [-1,0,1]){
+      box(x-w/2,2+h,z+k*7,.34,1.9,4.8,0x293543)
+      box(x+k*6,2+h,z-d/2,4.5,1.9,.34,0x293543)
+    }
+  }
+  for(let x=324;x<778;x+=6)box(x,1,-359,1.5,6,1.4,0x35291e)
+  for(let z=-355;z<319;z+=6)box(322,1,z,1.4,6,1.5,0x35291e)
+  for(const x of [338,417,512,553]){
+    box(x,2.1,-369,16,1.5,26,0x5e5447)
+    for(let j=0;j<4;j++)for(const side of [-1,1])
+      box(x+7*side,.1,-361-6*j,1.5,5.3,1.5,0x292825)
+  }
   function batch(parts,material) {
     const structures = new T.InstancedMesh(new T.BoxGeometry(),material,parts.length)
     parts.forEach(([matrix,color],index)=>{
@@ -337,96 +320,4 @@ export function bay(scene) {
   bridge.position.copy(bridgeCenter)
   bridge.scale.copy(bridgeScale)
   batch(boxes.slice(bridgeParts),new T.MeshLambertMaterial())
-}
-
-// One shared sloop model. Each mooring has its own heave, pitch and roll.
-function sailboats(scene,random) {
-  const vertices=[], colors=[]
-  const ivory=0xfff5dc, shade=0xe5ded1, red=0xd63713, navy=0x14384c, wood=0x935936
-  function face(a,b,c,color) {
-    vertices.push(...a,...b,...c)
-    const rgb=new T.Color(color).toArray()
-    colors.push(...rgb,...rgb,...rgb)
-  }
-  function panel(a,b,c,d,color) {
-    face(a,b,c,color)
-    face(c,d,a,color)
-  }
-  function block(x,y,z,w,h,d,color) {
-    const l=x-w/2, r=x+w/2, f=z-d/2, b=z+d/2
-    panel([l,y,f],[r,y,f],[r,y,b],[l,y,b],color)
-    for(const k of [f,b]) panel([l,y-h,k],[r,y-h,k],[r,y,k],[l,y,k],color)
-    for(const k of [l,r]) panel([k,y-h,f],[k,y-h,b],[k,y,b],[k,y,f],color)
-  }
-  const sections=[[-6,1.18],[-3,1.74],[0,1.9],[3,1.46],[5,.75],[6.65,0]]
-  for(let i=1;i<sections.length;i++) {
-    const [a,w]=sections[i-1], [b,v]=sections[i]
-    panel([a,1,-w],[a,1,w],[b,1,v],[b,1,-v],wood)
-    for(const s of [-1,1]) {
-      const side=(low,high,factor,color)=>panel(
-        [a,low,w*s*factor],[a,high,w*s],[b,high,v*s],[b,low,v*s*factor],color)
-      side(-.9,.52,.67,ivory)
-      side(.52,.81,1,navy)
-      side(.81,1,1,ivory)
-    }
-  }
-  panel([-6,1,-1.18],[-6,1,1.18],[-6,-.9,.8],[-6,-.9,-.8],ivory)
-  block(-.5,1.65,0,5,.65,2.35,ivory)
-  block(-.5,1.58,0,4.9,.37,2.38,navy)
-  block(-.5,1.77,0,5.25,.13,2.5,ivory)
-  block(.8,17,0,.16,16,.16,0x585557)
-  block(-2,2.2,0,5.7,.16,.16,navy)
-  face([.8,17,0],[.8,16.32,0],[-1.3,16.55,0],red)
-  // Curved panels catch the low sunlight. A single livery stripe wraps each sail.
-  for(const s of [-1,1]) {
-    const point=(u,v)=>[
-      .8+s*(.13+u*(1-v)*5.45),
-      (s>0?1.2:2.2)+v*(s>0?12.9:13.8),
-      (1-v)*Math.sin(u*Math.PI)*1.05
-    ]
-    for(let i=0;i<8;i++) for(let j=0;j<12;j++) {
-      const a=i/8,b=(i+1)/8,c=j/12,d=(j+1)/12
-      panel(point(a,c),point(b,c),point(b,d),point(a,d),j===8?red:j===7?navy:i===7?shade:ivory)
-    }
-  }
-  const geometry=new T.BufferGeometry()
-  geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
-  geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3))
-  geometry.computeVertexNormals()
-  const moorings=[[-27,-352],[46,-332],[-81,-385],[110,-391],[21,-410]]
-  for(let i=0;i<32;i++) {
-    const x=random()*610-305, z=i<21?-320-random()*110:330+random()*76
-    if(Math.abs(x)<35 || (z<0 && Math.abs(Math.abs(x)-160)<32)) continue
-    if(moorings.every(([a,b])=>Math.hypot(a-x,b-z)>34)) moorings.push([x,z])
-  }
-  // Smaller sails beyond the end of the wharf break up the channel's open water.
-  moorings.push([-52,-517,.61],[-22,-574,.67],[-36,-485,.56],[36,-524,.55],[82,-481,.71])
-  const fabric=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
-  fabric.onBeforeCompile = shader => {
-    // Thin ivory sailcloth transmits sunlight on its shaded side.
-    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
-      vec3 throughCloth = vec3(.89,.81,.70)*smoothstep(.69,.88,diffuseColor.g);
-      outgoingLight = max(outgoingLight,throughCloth*diffuseColor.rgb);
-      #include <opaque_fragment>
-    `)
-  }
-  const fleet=new T.InstancedMesh(geometry,fabric,moorings.length)
-  fleet.name = 'Bay sailboats'
-  const boat = new T.Object3D()
-  const boats=moorings.map(([x,z,size])=>({x,z,size:size??.65+random()*.65,heading:random()*2-1,phase:random()*6.28}))
-  function bob(time) {
-    boats.forEach(({x,z,size,heading,phase},i)=>{
-      const swell=time*1.36+phase
-      boat.position.set(x,-1+Math.sin(swell)*.17,z)
-      boat.rotation.set(.065*Math.sin(swell),heading+.1*Math.sin(time*.26+phase),.033*Math.cos(swell),'YXZ')
-      boat.scale.setScalar(size)
-      boat.updateMatrix()
-      fleet.setMatrixAt(i,boat.matrix)
-    })
-    fleet.instanceMatrix.needsUpdate=true
-  }
-  bob(0)
-  fleet.onBeforeRender=()=>bob(scene.userData.skyClock?.value ?? scene.userData.seconds ?? performance.now()/1000)
-  scene.add(fleet)
-  return boats
 }

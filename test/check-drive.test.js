@@ -86,3 +86,11 @@ test('the CLI surfaces malformed files without treating them as failed benchmark
   assert.equal(run.status, 2)
   assert.equal(JSON.parse(run.stdout).status, 'INCOMPLETE')
 })
+
+test('compare each key and reject unknown control fields in exported JSON',()=>{
+  for(const change of [e=>e.keys=[e.keys.join(',')],e=>e.extra=true,e=>e.step=1]){
+    const report=fixture()
+    change(report.inputs[0])
+    assert.equal(checkDrive(report).status,'FAIL')
+  }
+})

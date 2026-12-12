@@ -7,6 +7,7 @@ import {height,pathCenter,windingCenter,driveHalfWidth,isDrive,pavementRise,driv
 import {streetGeometry} from './street-mesh.js'
 import {cullStreets} from './visibility.js'
 import {streetMaterials} from './street-materials.js'
+import {hitsObstacle,resetObstacles} from './obstacles.js'
 export {height,pathCenter,windingCenter}
 
 export const clamp=T.MathUtils.clamp
@@ -32,11 +33,16 @@ export function ground(x,z){
   return h
 }
 
-export function wall(x,z,r=0){
+export function wall(x,z,r=0,heading=0){
   if(Math.abs(x)>294-r||z>294-r)return true
+  // Zero-radius probes sample structural walls only. Cars stop at the
+  // promenade before the benches and other fixtures on the boardwalk.
+  if(z< -286 && r>1)return true
+  if(r>0 && hitsObstacle(x,z,r,heading))return true
   if(z< -286){
-    if(r>1)return true
-    return z< -369+r || (z< -297.5+r && Math.abs(x)>6.1-r)
+    // The shore curb begins at -299.42. Walkers can reach its lamps
+    // and pass between fixtures up to the timber rails on the pier.
+    return z< -369+r || (z< -299.42+r && Math.abs(x)>7.3-r)
   }
   const a=block(x),b=block(z)
   if(Math.abs(a)===30 && (b===-30 || b===-90)){
@@ -47,7 +53,24 @@ export function wall(x,z,r=0){
   return Math.abs(x-a)<16+r&&Math.abs(z-b)<16+r&&!parks.has(a+','+b)
 }
 
+// A save made before props were solid may put an actor inside a post.
+// Preserve every other saved pose, including its exact parking position.
+export function freePosition(p,r,heading=0,occupied=()=>false){
+  if(!hitsObstacle(p.x,p.z,r,heading))return p
+  for(let distance=.125;distance<=8;distance+=.125){
+    const steps=Math.max(16,Math.ceil(distance*16))
+    for(let i=0;i<steps;i++){
+      const angle=heading+i*2*Math.PI/steps
+      const x=p.x+distance*Math.cos(angle), z=p.z+distance*Math.sin(angle)
+      if(!wall(x,z,r,heading)&&!occupied(x,z))return {x,z}
+    }
+  }
+  // A fully occupied neighbourhood is safer left intact than teleported.
+  return p
+}
+
 export function world(scene){
+  resetObstacles()
   bay(scene)
   const materials=streetMaterials()
   pier(scene,materials.sidewalk)

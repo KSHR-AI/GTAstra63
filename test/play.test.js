@@ -118,7 +118,7 @@ test('standard pad maps axes, analog triggers and button edges without repeats',
  try{
   Object.defineProperty(globalThis,'navigator',{configurable:true,value:{getGamepads:()=>pads}})
   const poll=createController()
-  buttons[3].pressed=buttons[9].pressed=true
+  buttons[2].pressed=buttons[3].pressed=buttons[8].pressed=buttons[9].pressed=true
   buttons[7].value=.75
   buttons[6].value=.25
   const input=poll()
@@ -126,8 +126,9 @@ test('standard pad maps axes, analog triggers and button edges without repeats',
   assert.equal(input.x,0)
   assert.equal(input.y,-1)
   assert.equal(input.ry,0)
-  assert.ok(input.use&&input.pause)
-  assert.ok(!poll().use&&!poll().pause)
+  assert.ok(input.use&&input.pause&&input.map&&input.camera)
+  const held=poll()
+  assert.ok(!held.use&&!held.pause&&!held.map&&!held.camera)
   pads.pop()
   assert.equal(poll(),null)
   pads.push(pad)
@@ -160,4 +161,42 @@ test('a 55-car save keeps its ride and occupied parking spaces after the street 
   data.cars[55]=spots[0]
   assert.equal(loadSave(59,initial),null)
  }finally{globalThis.localStorage=old}
+})
+
+test('an update resumes in the same car exactly once without touching the manual slot',async()=>{
+ const {stageRestart,resumeRestart}=await import('../src/saves.js')
+ const vehicle=coupe(1.1,71.7)
+ const state={cars:[vehicle],ride:vehicle,player:person(),time:156,yaw:.68,pitch:.12}
+ const old=globalThis.sessionStorage
+ const values=new Map()
+ try{
+  globalThis.sessionStorage={setItem:(k,v)=>values.set(k,v),getItem:k=>values.get(k),removeItem:k=>values.delete(k)}
+  assert.ok(stageRestart(state,'first'))
+  assert.equal(resumeRestart(1,'first'),null)
+  assert.equal(values.size,0)
+  assert.ok(stageRestart(state,'first'))
+  const saved=resumeRestart(1,'second')
+  assert.equal(saved.ride,0)
+  assert.equal(saved.player.z,71.7)
+  assert.equal(saved.yaw,.68)
+  assert.equal(resumeRestart(1,'second'),null)
+  assert.ok(stageRestart(state,'second'))
+  assert.equal(resumeRestart(2,'third'),null)
+  globalThis.sessionStorage={setItem(){throw Error()},getItem(){throw Error()}}
+  assert.equal(stageRestart(state,'second'),false)
+  assert.equal(resumeRestart(1,'third'),null)
+ }finally{globalThis.sessionStorage=old}
+})
+
+test('adding the map and cockpit shortcuts preserves previous custom bindings',()=>{
+ const old=preferences().mapping
+ delete old.KeyM
+ delete old.KeyC
+ old.KeyA='KeyM'
+ old.KeyD='KeyC'
+ old.KeyE='KeyV'
+ const settings=preferences({mapping:old})
+ for(const [key,value] of Object.entries(old))assert.equal(settings.mapping[key],value)
+ assert.equal(new Set(Object.values(settings.mapping)).size,11)
+ assert.deepEqual(preferences(settings),settings)
 })

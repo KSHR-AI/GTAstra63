@@ -1,0 +1,168 @@
+// A small street graph shared by the full map and the moving radar. Sample
+// bends from the same centre lines that place the bricks and garden walls.
+import {windingCenter,pathCenter,height} from './street-surface.js'
+
+export const roads=['Van Ness Ave','Polk St','Larkin St','Leavenworth St','Hyde St','Jones St','Taylor St','Mason St','Powell St']
+export const cross=['Bay St','North Point St','Beach St','Francisco St','Chestnut St','Lombard St','Greenwich St','Filbert St','Union St']
+export const landmarks=[
+  {name:'Russian Hill',x:0,z:74},
+  {name:'Lombard turns',x:-30,z:-30},
+  {name:'Terrace gardens',x:30,z:-90},
+  {name:'Wharf market',x:-60,z:-291},
+  {name:'Hyde Street Pier',x:0,z:-351},
+  {name:'Financial District',x:180,z:0},
+  {name:'Nob Hill',x:0,z:180}
+]
+const junctions=new Map()
+const nodes=[], links=[]
+function junction(x,z){
+  const key=x+','+z
+  if(!junctions.has(key)){
+    const node={x,z,id:nodes.length,edges:[]}
+    junctions.set(key,node)
+    nodes.push(node)
+  }
+  return junctions.get(key)
+}
+
+const length=(a,b)=>Math.hypot(b.x-a.x,b.z-a.z,height(a.x,a.z)-height(b.x,b.z))
+function street(name,points,walk=false){
+  let a
+  for(const [x,z] of points){
+    const b=junction(x,z)
+    if(a){
+      const edge={a,b,walk,name,d:length(a,b)}
+      links.push(edge)
+      a.edges.push(edge)
+      b.edges.push(edge)
+    }
+    a=b
+  }
+}
+
+const grid=roads.map((_,i)=>(i-4)*60)
+for(const [i,v] of grid.entries()){
+  const lanes=[-288,...grid,288]
+  if(v===0||v===-60||v===-120)lanes.splice(5,1,-30,0,30)
+  street(cross[i],lanes.map(x=>[x,v]))
+  street(roads[i],[-281,...grid,288].map(z=>[v,z]))
+  street('Promenade',[[v,-281],[v,-291]],true)
+}
+street('Promenade',[-288,...grid,288].map(x=>[x,-291]),true)
+street('Hyde Street Pier',[[0,-291],[0,-364]],true)
+export const driveLine=[],walkLine=[]
+for(let z=0;z>=-120;z--){
+  driveLine.push([windingCenter(z),z])
+  const dz=z+(z>=-60?30:90)
+  walkLine.push([Math.abs(dz)>=18?30:pathCenter(30,dz),z])
+}
+street('Lombard turns',driveLine)
+street('Terrace gardens',walkLine,true)
+
+function nearest(p,inCar){
+  let best,dist=Infinity
+  for(const edge of links){
+    if(inCar&&edge.walk)continue
+    const {a,b}=edge
+    const dx=b.x-a.x,dz=b.z-a.z
+    const t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.z-a.z)*dz)/(dx*dx+dz*dz)))
+    const x=a.x+t*dx,z=a.z+t*dz
+    const d=(x-p.x)**2+(z-p.z)**2
+    if(d<dist){
+      best={x,z,t,edge}
+      dist=d
+    }
+  }
+  return best
+}
+
+export function waypoint(p){
+  const {x,z,edge}=nearest(p,false)
+  return {x,z,name:edge.name}
+}
+
+// Build the shortest paths back from the destination once. While the
+// player moves, project onto the nearest street and follow the cheaper end.
+// In a car prefer the last legal parking point before a pedestrian path.
+export function directions(destination,inCar){
+  const goal=nearest(destination,false)
+  const costs=new Float64Array(nodes.length).fill(Infinity)
+  const next=[],queue=[]
+  const weight=e=>inCar&&e.walk?5:1
+  function relax(at,to,edge,cost){
+    if(cost>=costs[at.id])return
+    costs[at.id]=cost
+    next[at.id]={to,edge}
+    queue.push(at)
+  }
+  const finish=goal.edge.d*weight(goal.edge)
+  relax(goal.edge.a,goal,goal.edge,goal.t*finish)
+  relax(goal.edge.b,goal,goal.edge,(1-goal.t)*finish)
+  for(let i=0;i<queue.length;i++){
+    const node=queue[i]
+    for(const e of node.edges){
+      const other=e.a===node?e.b:e.a
+      relax(other,node,e,costs[node.id]+e.d*weight(e))
+    }
+  }
+  return p=>{
+    const start=nearest(p,inCar)
+    const {a,b,d}=start.edge
+    const price=d*weight(start.edge)
+    const towardsA=costs[a.id]+start.t*price<=costs[b.id]+(1-start.t)*price
+    let cursor=start
+    let step={to:start.edge===goal.edge?goal:towardsA?a:b,edge:start.edge}
+    const segments=[]
+    let distance=0
+    while(cursor!==goal){
+      const {to,edge}=step
+      const meters=length(cursor,to)
+      if(meters>.0001){
+        segments.push({from:cursor,to,name:edge.name,walk:edge.walk,meters})
+        distance+=meters
+      }
+      cursor=to
+      step=next[cursor.id]
+    }
+    const gap=length(p,start)
+    // When a player is crossing a square or garden, reconnect to the street.
+    if(gap>5){
+      segments.unshift({from:p,to:start,name:'Join route',walk:false,meters:gap})
+      distance+=gap
+    }
+    const offset=length(goal,destination)
+    if(offset>.5){
+      segments.push({from:goal,to:destination,name:destination.name,walk:goal.edge.walk,meters:offset})
+      distance+=offset
+    }
+    return {segments,distance,goal:destination,inCar}
+  }
+}
+
+export function instruction(route,yaw){
+  const {segments,inCar,goal,distance}=route
+  let meters=0,previous
+  const ahead=segments[0]
+  if(ahead?.walk&&inCar)return {symbol:'P',text:'Continue on foot',meters:distance}
+  if(ahead && ahead.name!=='Join route'){
+    const x=ahead.to.x-ahead.from.x,z=ahead.to.z-ahead.from.z
+    if(x*Math.sin(yaw)-z*Math.cos(yaw)<-.69*Math.hypot(x,z)){
+      return {symbol:'↶',text:'Turn around',meters:distance}
+    }
+  }
+  for(const leg of segments){
+    if(inCar&&leg.walk)return meters>45
+      ? {symbol:'↑',text:goal.name,meters:distance}
+      : {symbol:'P',text:'Park and walk',meters}
+    if(previous&&leg.name!==previous.name&&previous.name!=='Join route'){
+      const x=previous.to.x-previous.from.x,z=previous.to.z-previous.from.z
+      const cross=x*(leg.to.z-leg.from.z)-z*(leg.to.x-leg.from.x)
+      if(Math.abs(cross)>.32*leg.meters*previous.meters){
+        return {symbol:cross>0?'↱':'↰',text:leg.name,meters}
+      }
+    }
+    previous=leg
+    meters+=leg.meters
+  }
+  return {symbol:'↑',text:goal.name,meters:distance}
+}

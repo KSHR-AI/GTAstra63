@@ -6,8 +6,8 @@ export const radius = .342, track = .829, axle = 1.38
 export const hinge = .89, doorFront = -.8, doorRear = .76
 export const seat = side => ({ x: side*.40, y: .44, z: .18 })
 
-// Per-vertex finish channels are roughness, metalness and emission. Two tags
-// reserve the paint and stop lenses for live changes without re-batching.
+// Per-vertex finish channels are roughness, metalness and emission. Negative
+// emission tags paint, two lamp styles, raised type and the registration face.
 function finish(color, roughness=.68, metalness=0, emission=0) {
   return [...new T.Color(color).toArray(),roughness,metalness,emission]
 }
@@ -19,7 +19,10 @@ const leather = finish(0x463733,.6), saddle = finish(0x805743,.68), piping = fin
 const red = finish(0xd51912,.15,.12,-2), ruby = finish(0x5a0711,.19,.16,.06)
 const reflector = finish(0xcc121a,.25,.15,.18)
 const amber = finish(0xe65e0c,.28,.13,.36), lamp = finish(0xfff4d2,.19,.32,.66)
-const white = finish(0xf0e9cf), blue = finish(0x152534), glass = finish(0x1a2e3c,.12,.15)
+const white = finish(0xf0e9cf,.68,0,-5), blue = finish(0x152534,.68,0,-4)
+const glass = finish(0x1a2e3c,.12,.15), led = finish(0xf21529,.15,.11,-3)
+const running = finish(0xddeeff,.16,.15,.87)
+const grille = finish(0x10131b,.42,.31)
 const pi = Math.PI, mix = T.MathUtils.lerp, clamp = T.MathUtils.clamp
 const steps = (n,fn) => Array.from({length:n+1},(_,i) => fn(i/n,i))
 const same = (a,b)=>a[0]===b[0] && a[1]===b[1] && a[2]===b[2]
@@ -94,11 +97,12 @@ class Part {
   }
 }
 
-function wheel(part,x,y,z,s,detail) {
+function wheel(part,x,y,z,s,detail,variant) {
+  const wagon=variant===2
   const lathe=(profile,n=40) => part.lathe(x,y,z,profile.map(([d,r,m])=>[d*s,r,m]),n)
   if(!detail) {
-    lathe([[-.106,0],[-.106,radius,tire],[.108,radius,tread],[.12,.226,tire],[.12,0,alloy]],12)
-    lathe([[.121,.172],[.122,0,graphite]],10)
+    lathe([[-.106,0],[-.106,radius,tire],[.108,radius,tread],[.12,wagon ? .202 : .226,tire],[.12,0,alloy]],12)
+    lathe([[.121,variant===1 ? .098 : .172],[.122,0,graphite]],10)
     return
   }
   lathe([
@@ -108,14 +112,27 @@ function wheel(part,x,y,z,s,detail) {
     [.044,radius,tread],[.048,.335,rubber],[.054,.335,black],[.058,radius,rubber],
     [.084,radius,tread],[.099,.339,tread],[.113,.329,tire],[.121,.311,tire],[.125,.29,tire],
     [.126,.283,tread],[.125,.278,tire],[.122,.25,tire],[.12,.246,rubber],[.12,.231,tire],
-    [.127,.227,chrome],[.131,.221,chrome],[.127,.215,alloy],[.108,.207,chrome],
+    [.127,.227,wagon?tire:chrome],[.131,.221,wagon?tire:chrome],[.127,.215,alloy],[.108,.207,chrome],
     [.082,.206,graphite],[.06,.191,black],[.059,0,black]
   ])
   lathe([[.06,.178],[.069,.171,alloy],[.07,.098,graphite],[.073,0,black]],28)
-  for(let i=0;i<5;i++) {
-    const angle=i*2*pi/5
+  const count=wagon?8:5
+  for(let i=0;i<count;i++) {
+    const angle=i*2*pi/count
     const point=(r,a,depth)=>[depth,r*Math.sin(angle+a),r*Math.cos(angle+a)]
-    for(const d of [-1,1]) {
+    if(variant) {
+      // Wide swept silver blades on the commuter, short straight graphite
+      // spokes and a machined lip on the trail wheels.
+      const face=(r,a,w,d)=>[point(r,a-w,.091),point(r,a-w,d-.008),point(r,a,d),
+        point(r,a+w,d-.008),point(r,a+w,.091)]
+      part.patch(wagon?graphite:alloy,[
+        face(.047,0,wagon ? .31 : .57,.112),
+        face(.139,wagon?0:.21,wagon ? .17 : .35,.126),
+        face(.212,wagon?0:.39,wagon ? .136 : .253,.116)
+      ])
+      if(wagon)part.quad(alloy,point(.174,-.078,.124),point(.201,-.062,.119),
+        point(.201,.062,.119),point(.174,.078,.124))
+    } else for(const d of [-1,1]) {
       const inner=point(.055,.045*d,.099), outer=point(.208,.165*d,.115)
       const hub=point(.06,.42*d,.105), edge=point(.208,.29*d,.118)
       // A convex face and raised edge catch separate streaks of sky as the
@@ -134,9 +151,9 @@ function wheel(part,x,y,z,s,detail) {
   lathe([[.093,.071],[.106,.061,alloy],[.107,.031,alloy],[.114,.029,chrome],[.115,0,trim]],20)
 }
 
-export function wheelGeometry() {
+export function wheelGeometry(variant=0) {
   const part = new Part()
-  wheel(part,0,0,0,1,true)
+  wheel(part,0,0,0,1,true,variant)
   return part.geometry()
 }
 
@@ -148,16 +165,32 @@ function width(z) {
   return .94 + .024*Math.exp(-(((Math.abs(z)-axle)/.46)**2))
     - .105*(clamp((Math.abs(z)-1.76)/.425,0,1)**2)
 }
-function shoulder(z) {
-  return .825 + .018*z - .08*(clamp((-z-1.61)/.58,0,1)**2)
+// The wheel centres and cabin hard points stay fixed. Derive every panel
+// meeting the beltline from one continuous profile for each body style.
+function profile(variant) {
+  const coupe=variant===0,wagon=variant===2
+  const [rear,roofStart,roofEnd,top,post,taper] = coupe
+    ? [1.53,-.174,.623,1.316,.511,.135]
+    : wagon ? [2.004,-.296,1.698,1.462,.692,.083]
+            : [1.682,-.115,.96,1.366,.633,.158]
+  function shoulder(z) {
+    const drop = clamp((-z-1.61)/.58,0,1)**2
+    if(coupe)return .825+.018*z-.08*drop
+    if(wagon)return .898+.012*z-.042*drop
+    return .85+.043*z-.095*drop-.033*clamp((z-1.72)/.46,0,1)**2
+  }
+  function sideX(z,y) {
+    const archDistance = Math.hypot(Math.abs(z)-axle,Math.max(0,y-radius))
+    const flare = .013*(1-T.MathUtils.smoothstep(archDistance,arch,.50))
+    const waist = .009*Math.exp(-(((y-.723)/.098)**2))
+    if(wagon)return width(z) + flare - .032*((y-.645)/.486)**2
+    const crease = coupe ? 0 : .017*Math.exp(-(((y-.52-.049*z)/.116)**2))
+    return width(z) - .063*((y-.656)/.472)**2 + flare + waist - crease
+  }
+  return {coupe,wagon,rear,roofStart,roofEnd,top,post,taper,shoulder,sideX}
 }
-function sideX(z,y) {
-  const archDistance = Math.hypot(Math.abs(z)-axle,Math.max(0,y-radius))
-  const flare = .013*(1-T.MathUtils.smoothstep(archDistance,arch,.50))
-  const waist = .009*Math.exp(-(((y-.723)/.098)**2))
-  return width(z) - .063*((y-.656)/.472)**2 + flare + waist
-}
-function sidePanel(part,s,cuts,detail) {
+function sidePanel(part,s,cuts,detail,shape) {
+  const {shoulder,sideX}=shape
   const rows = cuts.map(([z,base]) => {
     const h=shoulder(z)
     const side=(detail ? [0,.12,.38,.62,.78,.90,1] : [0,.65,1]).map(t=>{
@@ -169,14 +202,15 @@ function sidePanel(part,s,cuts,detail) {
   })
   part.patch(enamel,rows,s<0)
 }
-function sides(part,s,detail) {
+function sides(part,s,detail,shape) {
+  const {shoulder,sideX,coupe,wagon}=shape
   for(const center of [-axle,axle]) {
     const arc = steps(detail?24:10,t=>[center-arch*Math.cos(pi*t),radius+arch*Math.sin(pi*t)])
     const cuts = [[center-arch-.025,bottom],...arc,[center+arch+.025,bottom]]
     const panel = center<0 ? [
       [nose,.255],[-2.14,.23],[-2.06,.204],[-1.945,bottom],...cuts,[-.9,bottom],[doorFront-.005,bottom]
     ] : [[doorRear+.005,bottom],[.89,bottom],...cuts,[1.94,bottom],[2.06,.208],[2.135,.24],[tail,.261]]
-    sidePanel(part,s,panel,detail)
+    sidePanel(part,s,panel,detail,shape)
     // Roll the arch edge inwards. The tub behind the lip stays dark even
     // with the front wheels on full lock.
     const lip = cuts.map(([z,y]) => {
@@ -184,9 +218,16 @@ function sides(part,s,detail) {
       const dz=.012*(center-z)/arch,dy=-.012*Math.max(0,y-radius)/arch
       return [[s*x,y,z],[s*(x+.003),y+dy,z+dz],[s*(x-.018),y+dy,z+dz]]
     })
-    part.patch(shadowPaint,lip,s>0)
+    part.patch(wagon?trim:shadowPaint,lip,s>0)
     part.patch(black,lip.map(row=>[row[2],[s*.65,row[2][1],row[2][2]]]))
-    if(detail) {
+    if(wagon) {
+      // Wide, unpainted stone guards along the wheel cutouts.
+      part.patch(trim,cuts.map(([z,y])=>[0,.051].map(r=>{
+        const a=z+r*(z-center)/arch,b=y+r*Math.max(0,y-radius)/arch
+        return [s*(sideX(a,b)+.014),b,a]
+      })),s<0)
+    }
+    if(detail && coupe) {
       const z=Math.sign(center)*1.91
       for(const [mat,dy,dz,e] of [[trim,.031,.081,.005],[chrome,.025,.075,.007],[center<0?amber:reflector,.019,.068,.009]]) {
         part.patch(mat,steps(4,t=>{
@@ -200,11 +241,11 @@ function sides(part,s,detail) {
   part.patch(shadowPaint,sill.map(z=>[
     [s*sideX(z,bottom),bottom,z],[s*sideX(z,rocker),rocker,z],[s*.702,rocker,z]
   ]))
-  part.box(trim,s*.907,.202,0,.075,.075,1.97)
-  part.box(alloy,s*.946,.231,0,.01,.012,1.963)
+  part.box(coupe||wagon?trim:enamel,s*.907,coupe ? .202 : .216,0,.075,wagon ? .107 : .075,1.97)
+  part.box(wagon?graphite:alloy,s*.946,.231,0,.01,wagon ? .047 : .012,1.963)
   if(detail) {
     // Recessed cooling slots aft of the front arch.
-    for(let i=0;i<3;i++) {
+    if(coupe)for(let i=0;i<3;i++) {
       const z=-.952+i*.041
       part.patch(trim,steps(4,t=>{
         const y=.723-.178*t
@@ -222,14 +263,14 @@ function sides(part,s,detail) {
   }
 }
 
-function canopy(body,panes,doors,windows,coupe,detail) {
-  const rear=coupe?1.53:1.41, roofStart=-.174, roofEnd=coupe ? .623 : .869
-  const top=coupe?1.316:1.406
+function canopy(body,panes,doors,windows,shape,detail) {
+  const {coupe,wagon,shoulder,rear,roofStart,roofEnd,top,post,taper}=shape
   const n=detail?12:6
   const crown=u=>1-u*u
-  const glassX=t=>.804-.135*t+.017*Math.sin(pi*t)
-  const side=(s,z,t)=>[s*glassX(t),mix(shoulder(z)+.075,top,t),z]
-  const roof=(u,t)=>[u*glassX(1),top+(.079+.021*Math.sin(pi*t))*crown(u),mix(roofStart,roofEnd,t)]
+  const glassX=(t,z=0)=>.804-taper*t+.017*Math.sin(pi*t)-.06*clamp((z-1.8)/.38,0,1)
+  const side=(s,z,t)=>[s*glassX(t,z),mix(shoulder(z)+.075,top,t),z]
+  const bulge=coupe ? .021 : wagon ? .011 : .055
+  const roof=(u,t)=>[u*glassX(1),top+(.079+bulge*Math.sin(pi*t))*crown(u),mix(roofStart,roofEnd,t)]
   body.patch(enamel,steps(detail?7:2,t=>steps(n,v=>roof(v*2-1,t))),true)
   if(detail) {
     body.patch(trim,steps(4,t=>steps(n,v=>{
@@ -239,7 +280,6 @@ function canopy(body,panes,doors,windows,coupe,detail) {
   }
   for(const s of [-1,1]) {
     const door=doors.get(s), window=windows.get(s)
-    const post = coupe ? .511 : .668
     const slope = t=>mix(doorFront,roofStart,t)
     const trailing = t=>mix(doorRear,post,t)
     const back = t=>mix(rear,roofEnd,t)
@@ -252,15 +292,21 @@ function canopy(body,panes,doors,windows,coupe,detail) {
     strip(body,enamel,slope,t=>slope(t)+.045)
     strip(body,trim,t=>slope(t)+.045,t=>slope(t)+.061)
     strip(window,glass,t=>slope(t)+.061,t=>trailing(t)-.023,.034,.968)
-    strip(door,chrome,t=>slope(t)+.061,t=>trailing(t)-.023,0,.034)
+    strip(door,wagon?trim:chrome,t=>slope(t)+.061,t=>trailing(t)-.023,0,.034)
     strip(door,trim,t=>trailing(t)-.023,trailing)
     strip(body,trim,t=>slope(t)+.061,t=>trailing(t)-.023,.968,1)
-    strip(body,trim,trailing,t=>trailing(t)+.034)
-    const quarter=t=>mix(trailing(t)+.034,back(t),coupe ? .59 : .81)
-    strip(panes,glass,t=>trailing(t)+.034,quarter,.034,.955)
-    strip(body,enamel,quarter,back)
-    strip(body,chrome,t=>trailing(t)+.034,quarter,0,.034)
-    strip(body,trim,t=>trailing(t)+.034,quarter,.955,1)
+    const pillar=t=>trailing(t)+(coupe ? .034 : .069)
+    strip(body,trim,trailing,pillar)
+    const quarter=t=>mix(pillar(t),back(t),coupe ? .59 : wagon ? .86 : .77-.095*t)
+    if(wagon) {
+      const cargo=t=>mix(1.412,1.309,t)
+      strip(panes,glass,pillar,cargo,.034,.955)
+      strip(body,trim,cargo,t=>cargo(t)+.062)
+      strip(panes,glass,t=>cargo(t)+.062,quarter,.034,.955)
+    } else strip(panes,glass,pillar,quarter,.034,.955)
+    strip(body,wagon?grille:enamel,quarter,back)
+    strip(body,wagon?trim:chrome,pillar,quarter,0,.034)
+    strip(body,trim,pillar,quarter,.955,1)
     if(detail) {
       // Door jambs and headliner hide the inner edge of the sheet metal.
       body.patch(trim,steps(6,t=>{
@@ -271,13 +317,31 @@ function canopy(body,panes,doors,windows,coupe,detail) {
         const [x,y,z]=side(s,slope(t)+.042,t)
         return [[x,y,z],[x-s*.044,y-.024,z]]
       }))
-      body.box(trim,s*.647,top-.013,(roofEnd+roofStart)/2,.044,.041,roofEnd-roofStart)
+      body.box(trim,s*(glassX(1)-.022),top-.013,(roofEnd+roofStart)/2,.044,.041,roofEnd-roofStart)
     }
+  }
+  if(wagon) {
+    // Low-profile raised rails, rubber feet, and two aerodynamic crossbars.
+    for(const s of [-1,1]) {
+      for(const z of [-.102,1.473])body.box(trim,.544*s,1.531,z,.081,.091,.19,detail ? .022 : 0)
+      body.box(graphite,.544*s,1.58,.686,.058,.056,1.861,detail ? .024 : 0)
+    }
+    for(const z of [.068,1.257]) {
+      body.box(trim,0,1.626,z,1.532,.046,.092,detail ? .019 : 0)
+      if(detail)for(const s of [-1,1])body.box(alloy,.544*s,1.608,z,.105,.048,.118,.016)
+    }
+    body.box(trim,0,1.478,1.701,1.424,.062,.177,detail ? .023 : 0)
+    body.box(led,0,1.479,1.793,.454,.023,.009)
+  } else if(!coupe) {
+    body.patch(grille,steps(detail?6:2,t=>steps(n,v=>{
+      const [x,y,z]=roof((v*2-1)*.81,.12+t*.66)
+      return [x,y+.009,z]
+    })),true)
   }
   for(const [z0,z1,dir] of [[doorFront,roofStart,-1],[rear,roofEnd,1]]) {
     const screen=(u,t)=>{
       const z=mix(z0,z1,t),y=mix(shoulder(z)+.075,top,t)
-      return [u*glassX(t),y+crown(u)*(mix(.026,.079,t)+.017*Math.sin(pi*t)),
+      return [u*glassX(t,z),y+crown(u)*(mix(.026,.079,t)+.017*Math.sin(pi*t)),
         z+dir*.044*crown(u)*Math.sin(pi*t)]
     }
     const sheet=(part,mat,a,b,l=-1,r=1)=>part.patch(mat,
@@ -293,7 +357,7 @@ function canopy(body,panes,doors,windows,coupe,detail) {
     if(detail) {
       // Lift the rear slats above the curved glazing so they remain visible
       // at shallow angles.
-      if(dir>0) for(let i=0;i<14;i++) {
+      if(dir>0 && coupe) for(let i=0;i<14;i++) {
         const t=.083+i*.065
         const edge=(v,rise,offset)=>steps(n,u=>{
           const [x,y,z]=screen(.954*(u*2-1),v)
@@ -303,19 +367,26 @@ function canopy(body,panes,doors,windows,coupe,detail) {
         body.patch(graphite,[lip,edge(t+.014,.006,.003)])
         body.patch(trim,[edge(t-.004,.005,.006),lip])
       }
+      if(dir>0 && wagon) {
+        body.patch(trim,steps(9,t=>[0,.028].map(h=>{
+          const [x,y,z]=screen(-.087+.843*t,.125+.118*t+h)
+          return [x,y,z+.018]
+        })))
+        body.box(trim,-.063,1.069,2.012,.077,.049,.057,.012)
+      }
     }
     const end=dir>0 ? tail : nose
-    const zs=dir>0 ? [z0,1.65,1.8,1.94,2.06,2.135,end] : [z0,-1.05,-1.47,-1.61,-1.8,-1.945,-2.06,-2.14,end]
+    const zs=dir>0 ? [z0,...[1.65,1.8,1.94,2.06,2.135].filter(z=>z>z0),end] : [z0,-1.05,-1.47,-1.61,-1.8,-1.945,-2.06,-2.14,end]
     const deck=(z,u)=>{
       const x=.804-.06*clamp((Math.abs(z)-1.8)/.38,0,1)
-      const ridge=dir<0 ? .024*Math.exp(-(((Math.abs(u)-.58)/.13)**2))*Math.sin(pi*(z-z0)/(end-z0)) : 0
+      const ridge=dir<0 ? .024*Math.exp(-(((Math.abs(u)-(coupe ? .58 : .78))/.13)**2))*Math.sin(pi*(z-z0)/(end-z0)) : 0
       return [u*x,shoulder(z)+.075+.026*crown(u)+ridge,z]
     }
     body.patch(enamel,zs.map(z=>steps(n,t=>deck(z,t*2-1))),dir>0)
     if(detail) for(const s of [-1,1]) {
       body.patch(trim,zs.map(z=>[deck(z,s*.938),deck(z,s*.948)].map(([x,y,v])=>[x,y+.003,v])))
     }
-    if(detail && dir<0) for(const s of [-1,1]) {
+    if(detail && dir<0 && coupe) for(const s of [-1,1]) {
       for(let i=0;i<6;i++) {
         const z=-.93-.032*i
         body.patch(trim,[z,z-.017].map(v=>steps(6,t=>{
@@ -327,16 +398,53 @@ function canopy(body,panes,doors,windows,coupe,detail) {
   }
 }
 
-function doorPanel(door,s,detail) {
+// The glass and the camera-view insert use the same outward-facing pivot.
+export function mirrorPose(variant,s=-1) {
+  return {x:s*.995,y:1.009+profile(variant).shoulder(-.53)-.816,z:-.458,yaw:-s*.31}
+}
+
+function mirrorHousing(door,s,detail,shape) {
+  const {x,y,z,yaw}=mirrorPose(shape.coupe?0:shape.wagon?2:1,s)
+  const point=(u,v,d)=>[x+Math.cos(yaw)*u+Math.sin(yaw)*d,y+v,z+Math.cos(yaw)*d-Math.sin(yaw)*u]
+  const cap=shape.coupe||shape.wagon?trim:enamel
+  if(!detail){
+    door.box(trim,s*.9,y-.063,-.53,.209,.038,.056)
+    door.box(cap,x,y,-.52,.187,.129,.106)
+    door.box(alloy,x,y,-.466,.157,.095,.009)
+    return
+  }
+  // Taper the stalk into the underside of the cast shell.
+  door.patch(trim,[[.794,-.072,.05],[.86,-.069,.028],[.947,-.046,.032]].map(([u,h,r])=>
+    steps(8,t=>[s*u,y+h+r*.65*Math.cos(2*pi*t),-.526+r*Math.sin(2*pi*t)])))
+  const ring=(w,h,r,d)=>{
+    const row=[]
+    for(let i=0;i<4;i++)for(let k=0;k<=3;k++){
+      const a=(i+k/3)*pi/2
+      const dx=(i===0||i===3)?1:-1,dy=i<2?1:-1
+      row.push(point(dx*(w-r)+r*Math.cos(a),dy*(h-r)+r*Math.sin(a),d))
+    }
+    return [...row,row[0]]
+  }
+  const shell=ring(.098,.064,.022,-.031),lip=ring(.094,.061,.02,.001)
+  const glass=ring(.082,.049,.014,-.003)
+  door.patch(cap,[ring(.013,.009,.006,-.124),ring(.077,.043,.031,-.101),
+    ring(.095,.061,.026,-.071),shell])
+  door.patch(trim,[shell,lip,ring(.084,.051,.016,.003),glass])
+  for(const [mat,row] of [[alloy,glass],[cap,ring(.013,.009,.006,-.124)]]){
+    for(let i=1;i<15;i+=2)door.quad(mat,row[0],row[i],row[i+1],row[i+2])
+  }
+}
+
+function doorPanel(door,s,detail,shape) {
+  const {sideX,shoulder,wagon,coupe}=shape
   const cuts=steps(detail?8:2,t=>[mix(doorFront+.004,doorRear-.004,t),rocker+.009])
-  sidePanel(door,s,cuts,detail)
+  sidePanel(door,s,cuts,detail,shape)
   const handle=s*.949
-  door.box(black,handle,.754,.58,.019,.068,.201)
-  door.box(chrome,handle+s*.012,.766,.58,.022,.028,.178)
+  if(coupe)door.box(black,handle,.754,.58,.019,.068,.201)
+  door.box(coupe?chrome:wagon?trim:enamel,handle+s*.012,.766,.58,.029,.031,.178)
+  if(wagon)door.box(trim,s*.908,.342,-.019,.064,.144,1.545,.02)
   // Exterior mirror and stalk move with the door.
-  door.box(trim,s*.9,.946,-.53,.209,.038,.056)
-  door.box(trim,s*.995,1.009,-.52,.187,.129,.106,detail ? .022 : 0)
-  door.box(alloy,s*.995,1.009,-.466,.157,.095,.009)
+  mirrorHousing(door,s,detail,shape)
   if(!detail)return
   const front=cuts[0][0],rear=cuts.at(-1)[0]
   door.patch(shadowPaint,cuts.map(([z,y])=>[[s*sideX(z,y),y,z],[s*.778,y,z]]))
@@ -359,7 +467,13 @@ function doorPanel(door,s,detail) {
   door.box(reflector,s*.805,.418,rear+.005,.041,.058,.012)
 }
 
-function interior(body,steering) {
+function interior(body,steering,shape) {
+  if(!shape.coupe) {
+    const cloth=finish(shape.wagon?0x51585b:0x38414f,.77)
+    body.box(trim,0,.807,1.338,1.501,.099,shape.wagon?1.25:.64,.023)
+    body.box(cloth,0,.774,1.028,1.4,.33,.192,.041)
+    for(const s of [-1,1])body.box(cloth,s*.416,1.002,1.075,.343,.177,.138,.052)
+  }
   body.box(rubber,0,.18,0,1.584,.079,1.9)
   body.box(trim,0,.46,-.765,1.48,.566,.147)
   body.box(trim,0,.703,-.644,1.538,.243,.319,.055)
@@ -402,7 +516,7 @@ function interior(body,steering) {
   }
 }
 
-function plate(body) {
+function plate(body,coupe) {
   // Stamped enamel, a raised rolled edge and four recessed fixing screws.
   body.box(rubber,0,.619,2.213,.472,.249,.024,.009)
   body.box(alloy,0,.619,2.223,.458,.237,.028,.007)
@@ -438,7 +552,7 @@ function plate(body) {
     ['58180602104051534404'],
     ['085824','24445351402001']
   ]
-  glyphs.forEach((glyph,i)=>{
+  if(coupe)glyphs.forEach((glyph,i)=>{
     glyph.forEach((path,j)=>stroke(blue,path,.014,(i-2)*.068-.021,.552,.0078,.0132,0,
       (i===0 && j>0) || i===3 || (i===4 && j===1)))
   })
@@ -520,7 +634,110 @@ function tailLights(body,s) {
   }
 }
 
-function fascia(body,coupe,detail) {
+// Swept bumpers, grilles and light housings. The cross section is expressed
+// as [height, distance out from the end panel]. Pull the ends around the
+// quarters so the leading edge reads from the sidewalk as well as head-on.
+function trafficFascia(body,shape,detail) {
+  const {wagon,sideX}=shape
+  const strip=(part,dir,width,rows,bend=.08)=>{
+    const cuts=detail ? [-1,-.966,-.9,-.71,-.33,0,.33,.71,.9,.966,1] : [-1,-.84,0,.84,1]
+    const face=dir<0?nose:tail
+    body.patch(part,cuts.map(u=>rows.map(([y,d])=>{
+      const z=face+dir*(d-bend*u**6)
+      const inset=Math.max(0,width-sideX(z,y)+.024)
+      return [u*(width-inset*u**16),y,z]
+    })),dir>0)
+  }
+  // Project one light continuously around each corner. Each sample is
+  // [lateral position, support height, lens height, depth].
+  function lampBand(mat,s,dir,samples,from,to,offset) {
+    const end=dir<0?nose:tail
+    // Round each transition without overshooting either panel. At long
+    // range the original control polygon is sufficient.
+    const sections=detail ? samples.flatMap((p,i)=>{
+      if(!i || i===samples.length-1)return [p]
+      return [-1,1].map(step=>p.map((v,k)=>mix(v,samples[i+step][k],.23)))
+    }) : samples
+    body.patch(mat,sections.map(([x,y,h,z])=>steps(detail?2:1,v=>{
+      const d=offset+(v===.5 ? .005 : 0)
+      return [s*(x+d*Math.max(0,(x-.8)*9)),y+h*mix(from,to,v),end+dir*(z+d)]
+    })),s===dir)
+  }
+  const bevel=detail ? .016 : 0
+  if(wagon) {
+    strip(trim,-1,.896,[[.234,-.021],[.236,.046],[.274,.087],[.428,.086],[.456,.042],[.456,-.026]],.131)
+    strip(alloy,-1,.526,[[.235,.05],[.245,.094],[.283,.096],[.303,.074]],.017)
+    strip(grille,-1,.419,[[.469,.027],[.73,.024]],.014)
+    for(let k=0;k<3;k++)body.box(graphite,0,.525+.074*k,-2.219,.803,.027,.023)
+    strip(trim,1,.901,[[.213,-.053],[.243,.034],[.352,.084],[.457,.084],[.488,.034],[.491,-.026]],.135)
+    strip(alloy,1,.559,[[.225,.033],[.260,.077],[.296,.084],[.307,.074]],.023)
+    strip(grille,1,.719,[[.74,.018],[.765,.042],[.815,.033]],.015)
+    body.box(alloy,0,.77,2.221,.226,.02,.017)
+  } else {
+    strip(enamel,-1,.871,[[.208,-.036],[.243,.035],[.322,.069],[.487,.037],[.551,-.017]],.117)
+    strip(grille,-1,.499,[[.245,.058],[.26,.077],[.356,.081],[.419,.072]],.006)
+    strip(grille,-1,.443,[[.5,.031],[.604,.032],[.636,.017]],.014)
+    strip(chrome,-1,.447,[[.609,.038],[.63,.034]],.011)
+    if(detail)for(let i=0;i<3;i++)body.box(graphite,0,.273+i*.038,-2.267,.903,.009,.008)
+    strip(enamel,1,.885,[[.265,-.033],[.318,.067],[.422,.08],[.496,.038],[.512,-.019]],.123)
+    strip(trim,1,.816,[[.205,-.04],[.225,.018],[.307,.066],[.325,.067]],.108)
+    strip(ruby,1,.781,[[.78,.026],[.817,.027]],.015)
+    strip(led,1,.745,[[.795,.038],[.807,.037]],.01)
+  }
+  for(const s of [-1,1]) {
+    const front=wagon
+      ? [[.415,.504,.207,.02],[.752,.505,.218,.02],[.844,.524,.182,.005],[.889,.56,.135,-.083]]
+      : [[.382,.56,.072,.024],[.61,.555,.12,.022],[.836,.568,.14,.007],[.884,.604,.114,-.086],[.929,.687,.048,-.201]]
+    lampBand(grille,s,-1,front,0,1,0)
+    lampBand(running,s,-1,front,.76,.921,.006)
+    lampBand(alloy,s,-1,front,.151,.644,.006)
+    if(detail)for(const x of [.519,.661]) {
+      const y=wagon ? .591 : .607
+      body.box(grille,s*x,y,-2.219,.112,.061,.016,.007)
+      body.box(running,s*x,y,-2.228,.079,.032,.008,.003)
+    }
+    if(wagon) {
+      body.box(grille,s*.698,.349,-2.248,.206,.104,.039,bevel)
+      body.box(lamp,s*.698,.347,-2.269,.129,.041,.008)
+      const tailLamp=[[.608,.572,.324,.014],[.648,.531,.392,.038],[.746,.522,.42,.036],
+        [.837,.545,.353,.024],[.872,.579,.279,-.015],[.901,.604,.219,-.086],[.904,.638,.16,-.128]]
+      lampBand(trim,s,1,tailLamp,0,1,0)
+      lampBand(ruby,s,1,tailLamp,.059,.941,.007)
+      for(const t of [.125,.681])lampBand(led,s,1,tailLamp,t,t+.131,.016)
+      lampBand(led,s,1,tailLamp.slice(1),.334,.413,.017)
+      lampBand(alloy,s,1,tailLamp,.504,.595,.014)
+      if(detail)lampBand(running,s,1,tailLamp.slice(1,4),.528,.572,.02)
+      body.box(reflector,s*.645,.397,2.255,.162,.033,.015)
+    } else {
+      body.box(grille,s*.661,.354,-2.228,.207,.103,.045,bevel)
+      body.box(alloy,s*.661,.326,-2.253,.183,.017,.008)
+      const tailLamp=[[.268,.739,.078,.029],[.491,.705,.12,.031],[.777,.649,.198,.024],[.841,.661,.182,.005],[.911,.753,.096,-.163]]
+      lampBand(grille,s,1,tailLamp,0,1,0)
+      lampBand(ruby,s,1,tailLamp,.059,.925,.006)
+      lampBand(led,s,1,tailLamp,.668,.857,.012)
+      lampBand(led,s,1,tailLamp.slice(1),.149,.293,.012)
+      body.box(reflector,s*.649,.365,2.246,.184,.025,.012)
+      if(detail) {
+        body.box(chrome,s*.568,.259,2.231,.218,.056,.045,.014)
+        body.box(black,s*.568,.259,2.254,.177,.029,.006)
+      }
+    }
+    // Rear passenger handle and shut line remain flush with the upper
+    // quarter. Only the two interactive front doors swing open.
+    const latch=wagon?1.25:1.191
+    body.box(wagon?trim:alloy,s*(sideX(latch,.799)+.006),.799,latch,.026,.034,.17)
+    if(detail) {
+      const seam=wagon?1.44:1.375
+      body.patch(black,steps(5,t=>{
+        const y=mix(.746,shape.shoulder(seam),t)
+        return [seam,seam+.009].map(z=>[s*(sideX(z,y)+.006),y,z])
+      }))
+    }
+  }
+}
+
+function fascia(body,shape,detail) {
+  const {coupe,shoulder,sideX}=shape
   for(const z of [nose,tail]) {
     const h=shoulder(z),w=sideX(z,h),edge=z===nose ? .255 : .261
     if(detail && z===tail) {
@@ -551,35 +768,37 @@ function fascia(body,coupe,detail) {
       return [[u*.744,h+.075,z],[u*.744,h+.075+.026*(1-u*u),z]]
     }),z===tail)
   }
+  if(detail)plate(body,coupe)
+  else body.box(white,0,.621,2.209,.434,.219,.021)
+  if(!coupe) {
+    trafficFascia(body,shape,detail)
+    return
+  }
   const bevel=detail ? .014 : 0
   body.box(trim,0,.549,-2.188,1.641,.254,.039,bevel)
   body.box(black,0,.32,-2.173,1.645,.162,.079,bevel)
-  body.box(coupe?chrome:trim,0,.409,-2.19,1.718,.076,.134,bevel)
+  body.box(chrome,0,.409,-2.19,1.718,.076,.134,bevel)
   body.box(trim,0,.257,-2.195,1.682,.051,.112,bevel)
   if(detail) for(let i=0;i<6;i++) body.box(graphite,0,.482+i*.029,-2.213,.729,.01,.019)
   for(const s of [-1,1]) {
-    if(coupe) for(const x of [.504,.704]) {
+    for(const x of [.504,.704]) {
       body.lathe(s*x,.558,-2.199,[[0,.104],[-.019,.095,alloy],[-.024,.087,chrome],
         [-.021,.075,graphite],[-.026,0,lamp]],detail?24:10,true)
     }
-    else body.box(lamp,s*.61,.55,-2.211,.363,.162,.022)
     body.box(amber,s*.733,.327,-2.221,.141,.045,.031,bevel)
   }
   body.box(trim,0,.619,2.164,1.688,.285,.071,bevel)
-  if(coupe && detail)rearTrim(body)
+  if(detail)rearTrim(body)
   else {
     body.box(graphite,0,.315,2.152,1.61,.237,.123,detail ? .047 : 0)
-    body.box(coupe?chrome:trim,0,.432,2.19,1.763,.099,.132,bevel)
-  }
-  if(coupe && !detail) {
+    body.box(chrome,0,.432,2.19,1.763,.099,.132,bevel)
     body.box(black,0,.948,2.091,1.705,.056,.179,bevel)
     body.box(trim,0,.981,2.111,1.764,.052,.176,bevel)
   }
   if(detail) {
     body.box(alloy,0,.774,2.19,1.651,.012,.013)
     body.box(black,0,.386,2.224,1.687,.012,.019)
-    plate(body)
-  } else body.box(white,0,.621,2.209,.434,.219,.021)
+  }
   for(const s of [-1,1]) {
     if(detail)tailLights(body,s)
     else for(let i=0;i<3;i++) {
@@ -595,28 +814,21 @@ function fascia(body,coupe,detail) {
 export function bodywork(variant,detail) {
   const body=new Part(),panes=detail?new Part():body
   const doors=new Map(),windows=new Map(),steering=new Part()
-  const coupe=variant===0
-  body.box(black,0,.399,-1.469,1.366,.494,1.31)
+  const shape=profile(variant)
+  body.box(black,0,.399,-1.469,1.366,shape.coupe ? .494 : .374,1.31)
   body.box(black,0,.431,1.469,1.366,.43,1.31)
   body.box(black,0,.196,0,1.46,.074,1.92)
   for(const s of [-1,1]) {
     doors.set(s,detail?new Part():body)
     windows.set(s,detail?new Part():body)
-    sides(body,s,detail)
-    doorPanel(doors.get(s),s,detail)
-    if(!detail) for(const z of [-axle,axle]) wheel(body,s*track,radius,z,s,false)
+    sides(body,s,detail,shape)
+    doorPanel(doors.get(s),s,detail,shape)
+    if(!detail) for(const z of [-axle,axle]) wheel(body,s*track,radius,z,s,false,variant)
   }
-  canopy(body,panes,doors,windows,coupe,detail)
-  fascia(body,coupe,detail)
-  if(variant===2) {
-    body.box(trim,0,1.5,.25,.637,.056,.202)
-    body.box(lamp,0,1.59,.25,.59,.158,.186,detail ? .018 : 0)
-    if(detail) for(const s of [-1,1]) for(let i=0;i<16;i++) {
-      doors.get(s).box(black,s*.942,.59+(i%2)*.091,(i-7.5)*.091,.009,.091,.091)
-    }
-  }
+  canopy(body,panes,doors,windows,shape,detail)
+  fascia(body,shape,detail)
   if(!detail)return body.geometry()
-  interior(body,steering)
+  interior(body,steering,shape)
   for(const s of [-1,1]) {
     doors.set(s,doors.get(s).geometry().translate(-s*hinge,0,-doorFront))
     windows.set(s,windows.get(s).geometry().translate(-s*hinge,0,-doorFront))

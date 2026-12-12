@@ -1,4 +1,8 @@
 import * as T from 'three'
+import {record} from './obstacles.js'
+import {deckGeometry,plankMap,saltPatina} from './pier-deck.js'
+import {pierFittings} from './pier-fittings.js'
+import {signalFlags} from './pier-flags.js'
 
 // Painted signage and the deck atlas are generated once. Wood grain follows
 // the full length of each board, with staggered seams and paired fasteners.
@@ -10,51 +14,6 @@ function surface(w,h,draw) {
   const map = new T.CanvasTexture(canvas)
   map.colorSpace=T.SRGBColorSpace
   map.anisotropy=8
-  return map
-}
-
-function deckMap() {
-  let seed=416
-  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
-  const map=surface(1024,1024,c=>{
-    c.fillStyle='#463c35'
-    c.fillRect(0,0,1024,1024)
-    for(let y=0;y<1024;y+=32) {
-      const joint=256+128*Math.floor(rand()*5)
-      for(const [x,w] of [[0,joint-2],[joint,1022-joint]]) {
-        c.fillStyle='hsl('+ (25+rand()*8)+' 20% '+(46+rand()*15)+'%)'
-        c.fillRect(x,y,w,30)
-        for(let j=0;j<110;j++){
-          c.fillStyle=rand()>.55?'#fff3d522':'#34241b22'
-          const u=rand()*w
-          c.fillRect(x+u,y+rand()*29,Math.min(w-u,rand()*155),rand()*1.5+.3)
-        }
-        if(rand()<.54){
-          const k=x+48+rand()*(w-96),v=y+9+rand()*12
-          for(let r=5;r>0;r--){
-            c.fillStyle=r===1?'#54473a':'#39241526'
-            c.beginPath()
-            c.ellipse(k+r,v,8*r,r,.035,0,Math.PI*2)
-            c.fill()
-          }
-        }
-        c.fillStyle='#f1d4acbc'
-        c.fillRect(x,y,w,1)
-        for(const u of [9,w-9])for(const v of [6,24]){
-          c.fillStyle='#4d332f39'
-          c.beginPath()
-          c.ellipse(x+u,y+v,10,3,0,0,Math.PI*2)
-          c.fill()
-          c.fillStyle='#54493e'
-          c.beginPath()
-          c.arc(x+u,y+v,1.9,0,Math.PI*2)
-          c.fill()
-        }
-      }
-    }
-  })
-  map.wrapS=map.wrapT=T.RepeatWrapping
-  map.repeat.set(2,10)
   return map
 }
 
@@ -91,7 +50,10 @@ export function pier(scene,concrete) {
   group.name='Hyde Street Pier'
   scene.add(group)
 
-  function batch(geometry,material=new T.MeshStandardMaterial({roughness:.76})) {
+  const patina=saltPatina(surface)
+  const ironwork=new T.MeshStandardMaterial({roughness:.71,map:patina,metalness:.15})
+  const detailUpdates=[]
+  function batch(geometry,material=ironwork,distance=0) {
     const items=[]
     const place=(x,y,z,w,h,d,color,rotation=new T.Quaternion())=>{
       items.push([new T.Matrix4().compose(new V(x,y,z),rotation,new V(w,h,d)),color])
@@ -103,6 +65,35 @@ export function pier(scene,concrete) {
         mesh.setColorAt(i,new T.Color(color))
       })
       mesh.receiveShadow=mesh.castShadow=true
+      if(distance) {
+        const order=[]
+        mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+        mesh.instanceColor.setUsage(T.DynamicDrawUsage)
+        mesh.computeBoundingSphere()
+        const color=new T.Color()
+        detailUpdates.push((x,z,air)=>{
+          const range=distance*(air ? .68 : 1)
+          let count=0,changed=false
+          for(const [matrix,tint] of items) {
+            const m=matrix.elements
+            if((m[12]-x)**2+(m[14]-z)**2>range*range)continue
+            if(order[count]!==matrix) {
+              mesh.setMatrixAt(count,matrix)
+              mesh.setColorAt(count,color.set(tint))
+              order[count]=matrix
+              changed=true
+            }
+            count++
+          }
+          mesh.castShadow=!air
+          mesh.count=count
+          mesh.visible=count>0
+          if(changed) {
+            mesh.instanceMatrix.needsUpdate=true
+            mesh.instanceColor.needsUpdate=true
+          }
+        })
+      }
       group.add(mesh)
     }
     return place
@@ -119,14 +110,25 @@ export function pier(scene,concrete) {
     line(mid.x,mid.y,mid.z,r,v.length(),r,color,new T.Quaternion().setFromUnitVectors(up,v.normalize()))
   }
   function lamp(x,z){
+    record(x,z,.206)
+    round(x,.208,z,.235,.115,.235,iron)
+    round(x,.961,z,.116,.142,.116,band)
     round(x,.52,z,.17,.8,.17,iron)
     round(x,2.4,z,.08,3.2,.08,iron)
     for(const y of [.25,.87,3.64])round(x,y,z,.19,.085,.19,band)
     lampGlass(x,3.98,z,.24,.57,.24,cream)
+    round(x,3.683,z,.219,.081,.219,iron)
+    round(x,4.247,z,.294,.08,.294,iron)
+    if(z<-300)for(let j=0;j<6;j++){
+      const a=j*Math.PI/3
+      cable([x+.178*Math.cos(a),3.668,z+.178*Math.sin(a)],
+            [x+.254*Math.cos(a),4.236,z+.254*Math.sin(a)],.019,iron)
+    }
     taper(x,4.4,z,.35,.26,.35,iron)
     round(x,4.56,z,.045,.13,.045,band)
   }
   function binoculars(x,z,side) {
+    record(x,z,.33)
     const brass=0xc29954,glass=0x152332
     round(x,.22,z,.32,.14,.32,iron)
     taper(x,.41,z,.245,.32,.245,band)
@@ -165,26 +167,16 @@ export function pier(scene,concrete) {
   }
 
   box(0,-.12,-335,16,.5,70,timber)
-  // Salt-darkened edges and baked contact shade below each post and bench.
-  const boards=new T.PlaneGeometry(16,70,10,140)
-  const p=boards.attributes.position,shade=[]
-  for(let i=0;i<p.count;i++){
-    // Concentrate vertices where the slatted benches shade the deck.
-    const column=i%11-5, offset=Math.sign(column)*(5.5+Math.abs(column)*.5)
-    p.setX(i,offset)
-    boards.attributes.uv.setX(i,offset/16+.5)
-    const x=Math.abs(offset), z=p.getY(i)+35
-    const bay=Math.round(z/4.95), dz=z-bay*4.95
-    const bench=bay%3===2
-    const base=.999-.25*Math.max(0,x-6.4)
-    const shadow=.48*Math.exp(-((x-7)**2*2+dz**2*(bench ? .77 : 3)))
-    const value=base-shadow
-    shade.push(value,value,value)
-  }
-  boards.setAttribute('color',new T.Float32BufferAttribute(shade,3))
-  const deck=new T.Mesh(boards,new T.MeshStandardMaterial({map:deckMap(),roughness:.92,vertexColors:true}))
-  deck.rotation.x=-Math.PI/2
-  deck.position.set(0,.15,-335)
+  const map=plankMap(surface)
+  map.wrapS=map.wrapT=T.RepeatWrapping
+  const closeDeck=deckGeometry()
+  const farDeck=new T.PlaneGeometry(16,70).rotateX(-Math.PI/2).translate(0,.15,-335)
+  const farUV=farDeck.getAttribute('uv')
+  for(let i=0;i<farUV.count;i++)farUV.setXY(i,farUV.getX(i)*4,farUV.getY(i)*10)
+  farDeck.setAttribute('color',new T.Float32BufferAttribute(new Float32Array(12).fill(.9),3))
+  const deck=new T.Mesh(closeDeck,new T.MeshStandardMaterial({
+    map,roughness:.81,bumpMap:map,bumpScale:.0026,vertexColors:true
+  }))
   deck.receiveShadow=true
   group.add(deck)
 
@@ -198,6 +190,7 @@ export function pier(scene,concrete) {
     const x=side*7
     binoculars(x,-356.75,side)
     binoculars(x,-327.1,side)
+    record(x,-300,.23)
     round(x,3.5,-300,.19,6.7,.19,iron)
     taper(x,7,-300,.29,.46,.29,rust)
     for(let i=0;i<3;i++)
@@ -217,6 +210,7 @@ export function pier(scene,concrete) {
       }
       if(i%3===1)lamp(x,z)
       if(i%3===2){
+        record(x,z,.31,.72)
         // Slatted seats facing the water.
         for(const dz of [-.72,.72]){
           box(x,.36,z+dz,.57,.42,.074,iron)
@@ -248,37 +242,24 @@ export function pier(scene,concrete) {
   for(const y of [.55,1.16])box(0,y,-369.3,15.24,.11,.12,timber)
   for(let i=-3;i<=3;i++)round(i*1.95,-.5,-369.3,.12,3.55,.12,timber)
 
-  // Pennants follow a slack line between lamps.
-  const vertices=[],colors=[],weights=[]
-  const palette=[rust,0x327f78,0xe8ae54,cream,0x294865]
-  for(const s of [-1,1])for(let span=0;span<4;span++){
-    const point=i=>[s*7,3.61-.5*Math.sin(Math.PI*i/15),-304.95-span*14.85-i*.99]
-    for(let i=0;i<15;i++){
-      const a=point(i), b=point(i+1)
-      cable(a,b,.014,iron)
-      vertices.push(...a,...point(i+.79),a[0]+.32,a[1]-.7,a[2]-.33)
-      weights.push(0,0,1)
-      const tint=new T.Color(palette[(i+span)%5]).toArray()
-      colors.push(...tint,...tint,...tint)
-    }
-  }
-  const flags=new T.BufferGeometry()
-  flags.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
-  flags.setAttribute('color',new T.Float32BufferAttribute(colors,3))
-  flags.setAttribute('tip',new T.Float32BufferAttribute(weights,1))
-  const cloth=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,flatShading:true})
-  const clock=new T.Uniform(0)
-  cloth.onBeforeRender=()=>{clock.value=scene.userData.seconds??scene.userData.skyClock?.value??0}
-  cloth.onBeforeCompile=shader=>{
-    shader.uniforms.bayTime=clock
-    shader.vertexShader='uniform float bayTime; attribute float tip;\n'+shader.vertexShader.replace(
-      '#include <begin_vertex>',`
-      #include <begin_vertex>
-      float flutter=sin(bayTime*3.4+position.z*1.3)+.31*sin(bayTime*6.2-position.z*2.6);
-      transformed.x+=tip*.17*flutter;
-      transformed.y+=tip*.11*flutter;`)
-  }
-  flags.computeVertexNormals()
-  group.add(new T.Mesh(flags,cloth))
+  signalFlags(scene,group,surface,cable)
+  pierFittings(group,{surface,batch,box,round,cable,patina})
   for(const add of [box,round,line,taper,lampGlass,lifeRing])add.commit()
+
+  // Keep the gateway and pier silhouette in the downhill view. Only resolve
+  // individual plank bevels and fittings near the water.
+  const previous=scene.onBeforeRender
+  let lastX=Infinity,lastZ=Infinity,lastAir,wasClose
+  scene.onBeforeRender=function(renderer,scene,camera,...rest){
+    previous.call(this,renderer,scene,camera,...rest)
+    const {x,z}=camera.position,air=scene.userData.graphics?.name==='air'
+    if(lastAir===air && (lastX-x)**2+(lastZ-z)**2<1)return
+    const close=x*x+Math.max(0,Math.abs(z+335)-35)**2 < (air?81:114)**2
+    if(close!==wasClose)deck.geometry=close?closeDeck:farDeck
+    if(close||close!==wasClose)for(const update of detailUpdates) update(x,z,air)
+    wasClose=close
+    lastX=x
+    lastZ=z
+    lastAir=air
+  }
 }

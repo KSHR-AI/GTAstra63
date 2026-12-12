@@ -1,0 +1,56 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as T from 'three'
+import { bay } from '../src/bay.js'
+
+test('vessels turn continuously offshore and keep their wakes attached to the hull', () => {
+  const scene = new T.Scene()
+  scene.userData.skyClock = {value: 0}
+  bay(scene)
+  scene.updateMatrixWorld()
+  const boats = scene.userData.boats
+  const wakes = scene.getObjectByName('Hull reflections and wakes')
+  const water = scene.children.find(mesh => mesh.material?.uniforms?.waves)
+  const land = scene.getObjectByName('Bay headlands')
+  const moving = boats.filter(boat => boat.speed > 0)
+  const anchored = boats.filter(boat => boat.speed === 0)
+  assert.deepEqual(moving.map(b => b.type).sort(), ['launch','sloop'])
+  assert.equal(wakes.count, boats.length)
+  assert.equal(wakes.material.uniforms.wind.value, water.material.uniforms.waves.value)
+  const m = new T.Matrix4(), p = new T.Vector3()
+  const previous = boats.map(b => new T.Vector2(b.x,b.z))
+  const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0,-1,0))
+  // Cover a full loop and both U-turns.
+  for(let tick=0; tick<=1000; tick++){
+    scene.userData.skyClock.value=tick*.25
+    scene.onBeforeRender()
+    for(const boat of boats){
+      const {x,z,index,speed} = boat
+      const traveled = Math.hypot(x-previous[index].x,z-previous[index].y)
+      if(tick)assert.ok(Math.abs(traveled-.25*speed)<.003)
+      previous[index].set(x,z)
+      wakes.getMatrixAt(index,m)
+      p.setFromMatrixPosition(m)
+      assert.ok(Math.hypot(p.x-x,p.y+1,p.z-z)<.0001)
+      if(!tick || (speed && tick%100===0)){
+        ray.ray.origin.set(x,210,z)
+        assert.ok((ray.intersectObject(land)[0]?.point.y??-2)<-1)
+      }
+    }
+    for(const boat of moving) {
+      assert.ok(boat.z<-400)
+      for(const other of boats) if(boat!==other)
+        assert.ok(Math.hypot(boat.x-other.x,boat.z-other.z)>7*(boat.size+other.size))
+    }
+  }
+  assert.ok(anchored.length>0)
+  scene.userData.skyClock.value=0
+  scene.onBeforeRender()
+  const first=wakes.instanceMatrix.array.slice()
+  scene.userData.skyClock.value=12
+  scene.onBeforeRender()
+  assert.notDeepEqual(wakes.instanceMatrix.array,first)
+  scene.userData.skyClock.value=0
+  scene.onBeforeRender()
+  assert.deepEqual(wakes.instanceMatrix.array,first)
+})

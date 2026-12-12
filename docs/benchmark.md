@@ -50,6 +50,8 @@ Positions are metres in world XYZ, Y up and negative Z toward the bay. Quaternio
 
 ## Check downloaded drives
 
+The optional **Astra Performance.html** beside the offline game starts the Max and Air drives and reviews their JSON downloads locally. Its checks use the same implementation as the command line and flag reports from another game version. Keep the two HTML files together when moving the game.
+
 From the project directory run `node tools/check-drive.mjs max.json air.json` with one or more downloaded drive files. For a reference check fill all four device fields before downloading. Include the model, chip and RAM together, for example `MacBook Air M5 32 GB`. Compare matching production build IDs.
 
 Each JSON line reports one file. `PASS` means the recorded controls, route, sampled tire gaps (≤3 cm), rounded median callback rate, percentiles and stall count met the checks. `FAIL` identifies missed targets. `INCOMPLETE` flags missing or inconsistent data. `DIAGNOSTIC` covers smoke, accelerated, synthetic, software-rendered and other non-reference runs. Read `failures` separately from `timing` for these runs. The command exits 0 for all passes, 1 for failures and 2 if any file lacks reference evidence. Browser and device details are self-reported. Verify physical hardware and displayed frames separately.
@@ -57,3 +59,5 @@ Each JSON line reports one file. `PASS` means the recorded controls, route, samp
 ## Frame review
 
 For a reproducible visual inspection open `/?replay=drive&quality=max&step&capture`. This starts the driving trial paused with no report panel. Call `document.querySelector('body > canvas').renderFrame(seconds)` in ascending order with values from 0 up to but excluding 60. It advances the actual gameplay simulation at 60 Hz and draws the requested frame with the ordinary camera. Reload to rewind. This mode has no wall-clock measurement and cannot establish gameplay speed or device performance.
+
+To inspect the view over the steering wheel, add `&camera=driver` to the capture URL. Keep the default chase view for comparisons with older reference runs. To supply your own inputs frame by frame use `?record&step&capture`. Press the normal keys while the game has focus, then call `renderFrame` on the canvas to advance. The canvas method `review()` returns the last sampled pose, which may precede the current simulation tick. Both methods exist only in capture mode.

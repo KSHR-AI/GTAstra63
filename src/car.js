@@ -1,23 +1,46 @@
 import * as T from 'three'
 import { axle, bodywork, doorFront, hinge, radius, seat, track, wheelGeometry } from './car-model.js'
 
+// Six rows of five bits fit in a single integer per character. Traffic can
+// therefore share both the body geometry and the shader without a texture or
+// an extra draw per registration. The original coupe keeps its raised lettering.
+const letters='BCDFGHJKLMNPRSTV'
+const masks={
+  0:[14,17,17,17,17,14], 1:[4,12,4,4,4,14], 2:[14,17,1,6,8,31],
+  3:[30,1,6,1,17,14], 4:[2,6,10,18,31,2], 5:[31,16,30,1,17,14],
+  6:[14,16,30,17,17,14], 7:[31,1,2,4,8,8], 8:[14,17,14,17,17,14], 9:[14,17,17,15,1,14],
+  B:[30,17,30,17,17,30], C:[15,16,16,16,16,15], D:[30,17,17,17,17,30],
+  F:[31,16,30,16,16,16], G:[15,16,16,23,17,14], H:[17,17,31,17,17,17],
+  J:[7,2,2,2,18,12], K:[17,18,28,20,18,17], L:[16,16,16,16,16,31],
+  M:[17,27,21,17,17,17], N:[17,25,21,19,17,17], P:[30,17,17,30,16,16],
+  R:[30,17,17,30,18,17], S:[15,16,14,1,1,30], T:[31,4,4,4,4,4], V:[17,17,17,17,10,4]
+}
+function registration(id) {
+  // A permutation of 16^3 * 1000 plates, stable across spawns and reloads.
+  const n=(id*797399+617639)%(4096*1000)
+  return letters[n&15]+letters[(n>>4)&15]+letters[(n>>8)&15]+String(n>>12).padStart(3,'0')
+}
+
 // Pack material properties into the mesh so the entire opaque body, including
 // the cabin and lenses, needs one draw. Each car has its own paint and lamp
 // uniforms while all the cars of each variant share geometry and programs.
-function finish(color,brake,distant=false) {
+function finish(color,brake,distant=false,plate) {
   const Material=distant?T.MeshPhongMaterial:T.MeshStandardMaterial
   const surface=new Material({vertexColors:true,side:T.DoubleSide})
   surface.shadowSide=T.BackSide
   surface.onBeforeCompile=shader=>{
     shader.uniforms.paint={value:new T.Color(color)}
     shader.uniforms.brake=brake
-    const varying='varying vec3 vFinish; varying vec3 vPanel; varying float vClearance;\n'
+    shader.uniforms.registration={value:plate || new Int32Array(6)}
+    const varying='varying vec3 vFinish; varying vec3 vPanel; varying float vClearance; uniform int registration[6];\n'
     shader.vertexShader='attribute vec3 finish; '+varying+
       shader.vertexShader.replace('#include <begin_vertex>',`
         #include <begin_vertex>
         vFinish = finish;
         vPanel = position;
         vClearance = 1.;
+        // Hide the cast BAY63 letters on other coupes behind the plate face.
+        if (finish.z < -3.5 && finish.z > -4.5 && registration[0]!=0) transformed.z -= .015;
         #ifdef USE_INSTANCING
           // Flatten only the contact patch in the vertical direction of the
           // suspension, independent of the wheel's current spin and steering.
@@ -34,7 +57,8 @@ function finish(color,brake,distant=false) {
         #include <color_fragment>
         bool enamel = vFinish.z < -.5 && vFinish.z > -1.5;
         if (enamel) diffuseColor.rgb *= paint;
-        float glow = vFinish.z < -1.5 ? .33 + 2.5 * brake : max(vFinish.z, 0.);
+        bool stopLight = vFinish.z < -1.5 && vFinish.z > -3.5;
+        float glow = stopLight ? .33 + 2.5 * brake : max(vFinish.z, 0.);
         #ifdef STANDARD
           // Stable, object-space flecks. Fade first the fine grain, then the
           // dust, as the camera pulls back to avoid sparkling in motion.
@@ -64,7 +88,21 @@ function finish(color,brake,distant=false) {
               diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.3,.206,.137),dirt*.67);
               diffuseColor.rgb *= 1. + (.08*grain-.04)*fine;
             }
-            if (vFinish.z < -1.5) {
+            if (vFinish.z < -4.5 && registration[0]!=0) {
+              vec2 text = (vPanel.xy - vec2(-.182,.552)) * vec2(6./.364,1./.111);
+              if (text.x>=0. && text.x<6. && text.y>=0. && text.y<1.) {
+                int column = int(fract(text.x)*6.);
+                int row = int(text.y*6.);
+                int bits = registration[int(text.x)];
+                if (column<5 && ((bits >> (4-column+5*row)) & 1)!=0) diffuseColor.rgb *= vec3(.013,.028,.049);
+              }
+            }
+            if (stopLight && vFinish.z < -2.5) {
+              // Segmented LED guides beneath the commuter and wagon optics.
+              float segment = cos(425.*vPanel.x+206.*vPanel.z);
+              float reflector = sin(51.*vPanel.y + 9.*abs(vPanel.x));
+              glow += .24 + fine*(.19*segment + .09*grain) + .17*reflector;
+            } else if (stopLight) {
               // A deep reflector behind a moulded lens, with two bright bands
               // and a darker bevel around each cell of the six-light cluster.
               vec2 p = vec2(mod(abs(vPanel.x)-.269,.18)-.09,vPanel.y-.617);
@@ -142,7 +180,6 @@ const shadow=new T.ShaderMaterial({
 
 const models=new Map()
 const pose=new T.Object3D()
-const wheel=wheelGeometry()
 
 function suspension(shell,wheels,steeringWheel,brake) {
   let rotation=0,steering=0,pitch=0,roll=0
@@ -196,12 +233,17 @@ function suspension(shell,wheels,steeringWheel,brake) {
   return {drive,contact,wheelHeights}
 }
 
-export function car(color=0xcb3524,variant=0) {
-  if(!models.has(variant))models.set(variant,{...bodywork(variant,true),distant:bodywork(variant,false)})
+export function car(color=0xcb3524,variant=0,id=variant) {
+  if(!models.has(variant))models.set(variant,{
+    ...bodywork(variant,true),distant:bodywork(variant,false),wheel:wheelGeometry(variant)
+  })
   const model=models.get(variant)
   const group=new T.LOD(),near=new T.Group()
   const brake={value:0}
-  const paint=finish(color,brake)
+  const hero=variant===0 && id===0
+  const plate=hero?'BAY63':registration(id)
+  const digits=hero ? null : Int32Array.from([...plate],c=>masks[c].reduce((n,row)=>(n<<5)|row))
+  const paint=finish(color,brake,false,digits)
   const windowGlass=glazing()
   const wheelFinish=finish(0xffffff,{value:0})
   wheelFinish.defines.ASTRA_WHEEL=1
@@ -231,7 +273,7 @@ export function car(color=0xcb3524,variant=0) {
   steering.rotation.x=-.32
   steering.name='Steering wheel'
   cabin.add(steering)
-  const wheels=new T.InstancedMesh(wheel,wheelFinish,4)
+  const wheels=new T.InstancedMesh(model.wheel,wheelFinish,4)
   wheels.castShadow=wheels.receiveShadow=true
   wheels.instanceMatrix.setUsage(T.DynamicDrawUsage)
   const blob=new T.Mesh(plane,shadow)
@@ -239,6 +281,6 @@ export function car(color=0xcb3524,variant=0) {
   near.add(cabin,wheels,blob)
   group.addLevel(near,0)
   group.addLevel(panel(model.distant,finish(color,brake,true)),32,.12)
-  group.userData={...suspension(cabin,wheels,steering,brake),cabin,door,seat,reflectionMaterials}
+  group.userData={...suspension(cabin,wheels,steering,brake),cabin,door,seat,reflectionMaterials,windowGlass,plate}
   return group
 }

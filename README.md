@@ -6,17 +6,19 @@ Use Node 22.12 or newer. Run `npm ci`, then `npm run dev` for live editing. For 
 
 The production server delivers static files. All simulation, drawing, audio, saves and replay data stay on the computer running the browser. Once the pause menu says **Ready for offline play**, the district can reopen from the same browser profile without a network connection. See [offline storage and deployment](docs/offline.md).
 
-For a copy you can open from disk, run `npm run portable`. Copy `dist/Grand Theft Astra 6.3.html` to either computer and open it directly in Chrome. This file includes the game, styles and dependency notice. It needs no server or prior online launch. File storage depends on browser permissions. Keep the file in the same place to retain local saves. The web version has its own separate saves.
+For a copy you can open from disk, run `npm run portable`. Copy `dist/Grand Theft Astra 6.3.html` and the optional `dist/Astra Performance.html` to the same folder on either computer. Open the game directly in Chrome. This file includes the game, styles and dependency notice. It needs no server or prior online launch. File storage depends on browser permissions. Keep the file in the same place to retain local saves. The web version has its own separate saves.
 
 ## Free roam
 
-Move or drive with WASD or the arrows. Shift sprints. Space jumps on foot and brakes while driving. E takes the nearest car or gets out. Drag the right mouse button to look around, or use Z and X to turn. Left click or F fires, R reloads. H hides or restores the HUD.
+Move or drive with WASD or the arrows. Shift sprints. Space jumps on foot and brakes while driving. E takes the nearest car or gets out. Once seated, press C to switch between the chase camera and the driver’s seat. Drag the right mouse button to look around, or use Z and X to turn. Left click or F fires, R reloads. H hides or restores the HUD.
 
-Start at Russian Hill, take the gold coupe and drive over the crest. Turn left at Chestnut and follow the gold line on the map for the winding garden street. Return to Hyde for the fast descent. Leave the car at the seawall and walk under the Hyde Street Pier sign. The market faces inland and toward the bay. For a quick visit add `?view=turns`, `?view=market`, `?view=wharf`, `?view=pier`, `?view=hyde` or `?view=downtown` to the game address. Use `?light=noon` for midday light.
+Press **M** or click the minimap to pause and plan a route. Choose one of seven destinations, select **Last car** after leaving a vehicle or click a street for a custom stop. Select **Set waypoint**. The minimap updates the line and distance as you move. A dashed line marks sections on foot. At the seawall, park and walk to the pier. **Clear** removes the waypoint. A waypoint lasts until arrival, restart or a new selection.
 
-Press **Esc** or the pause button to save, load, restart, switch graphics, reduce camera motion, adjust sound and look sensitivity or remap movement keys. Saving uses one slot per browser origin. Loading restores your location, view, selected car and the district’s vehicle positions. Your vehicle resumes stopped and pedestrians restart their routines. Restarting on foot preserves the last manual save. Clearing site data deletes it.
+Start at Russian Hill, take the gold coupe and drive over the crest. Turn left at Chestnut and follow the gold line on the map for the winding garden street. Return to Hyde for the fast descent. Leave the car at the seawall and walk under the Hyde Street Pier sign. The market faces inland and toward the bay. For a quick visit add `?view=garden`, `?view=curb`, `?view=bay`, `?view=turns`, `?view=market`, `?view=wharf`, `?view=pier`, `?view=hyde` or `?view=downtown` to the game address. Use `?light=noon` for midday light.
 
-On a standard gamepad use the left stick to move and steer, the right stick to look, right and left triggers to accelerate and reverse, A to jump or brake, B to sprint, Y to enter or exit and Menu to pause. Some browsers need a keyboard or mouse gesture to enable sound.
+Press **Esc** or the pause button to save, load, restart, switch graphics, reduce camera motion, adjust sound and look sensitivity or remap movement, interaction, map and car camera keys. Saving uses one slot per browser origin. Loading restores your location, view, selected car and the district’s vehicle positions. Your vehicle resumes stopped and pedestrians restart their routines. Restarting on foot preserves the last manual save. Clearing site data deletes it.
+
+On a standard gamepad use the left stick to move and steer, the right stick to look, right and left triggers to accelerate and reverse, A to jump or brake, B to sprint, Y to enter or exit, X to switch the car camera and Menu to pause. Select opens the map. Move up or down on the directional pad to select a destination and press A to navigate or B to go back. Some browsers need a keyboard or mouse gesture to enable sound.
 
 ## Graphics modes
 
@@ -29,7 +31,11 @@ Both modes run locally in WebGL 2. They use the same download. The settings targ
 
 On Max the car mirrors building shells, foliage and sky in a small cubemap. Only one face updates per moving frame after the first full capture. Reflections blend between completed views and omit moving people and cars. Air uses the baked street environment. Both modes share the same close-up character, slopes, clothing, wheel animation and door transitions.
 
+The driver view follows the suspension. The left mirror shows the road and traffic behind the car in a second, horizontally flipped camera. Its refresh rate is limited to 20 Hz in Max and 10 Hz in Air. The instrument panel follows steering, speed and direction. RPM is estimated from speed. Add `?camera=driver` to use this view from the first time you get in.
+
 ## Repeatable play checks
+
+For the local version open **Astra Performance.html**. Choose **Run Max** or **Run Air**, keep the new tab in front and let the automatic hill drive finish. Enter the full model and RAM (for example, MacBook Air M5 32 GB), display, power and system details. Download the JSON, return to the checker and select **Open reports** to compare files on the device. Stepped runs show route results only. A diagnostic, incomplete or mismatched release cannot pass as a reference result.
 
 Open `/?replay=drive&quality=max&reference` or `/?replay=drive&quality=air&reference` to hold the internal resolution at 1920 × 1080 or 1280 × 720 in a Retina browser tab. Each run stays local and offers a JSON download at the pier. The game fits these reference pictures inside the window. Normal play fills the window.
 

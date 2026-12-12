@@ -1,5 +1,7 @@
 import * as T from 'three'
 import {planting} from './planting.js'
+import {garden} from './garden.js'
+import {record} from './obstacles.js'
 import {streetSigns} from './streetSigns.js'
 import {signalPhase} from './traffic.js'
 
@@ -145,9 +147,11 @@ export function props(scene,height) {
   }
   const contact=(x,z,size,rise=0)=>onSlope(shade,x,z,size,.009+rise)
   const {tree,border}=planting({batch,paint,random,height,contact,onSlope})
+  garden({batch,paint,height,contact,onSlope})
 
   const steel=0x303739, trim=0x626865
   function lamp(x,z,side) {
+    record(x,z,.21)
     const y=height(x,z)+.14
     contact(x,z,1.12)
     post(x,y+.06,z,.41,.25,.41,steel)
@@ -162,6 +166,7 @@ export function props(scene,height) {
   }
 
   function hydrant(x,z) {
+    record(x,z,.23)
     const y=height(x,z)+.15
     contact(x,z,1.1)
     post(x,y+.4,z,.28,.79,.28,0xd3ccba)
@@ -176,6 +181,7 @@ export function props(scene,height) {
     }
   }
   function parking(x,z,s) {
+    record(x,z,.07)
     const y=height(x,z)+.15
     contact(x,z,.73)
     post(x,y+1.41,z,.057,2.86,.057,trim)
@@ -185,6 +191,7 @@ export function props(scene,height) {
   }
 
   function signal(x,z,ix,iz,side,streetNames=true) {
+    record(x,z,.25)
     const y=height(x,z)+.09
     contact(x,z,1.03,-.055)
     post(x,y+.057,z,.55,.25,.55,steel)
@@ -281,6 +288,7 @@ export function props(scene,height) {
       const x=9.2*s,z=60*j-9.2
       const y=height(x,z)+8.76
       if(s===1&&j!==1){
+        record(x,z,.11)
         post(x,y-4.45,z,.21,8.93,.21,0x574438)
         contact(x,z,.98,-.055)
       } else post(x,y-1.56,z,.127,3.31,.127,steel)

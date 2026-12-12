@@ -1,0 +1,225 @@
+import './atlas.css'
+import {directions,driveLine,instruction,landmarks,walkLine,waypoint} from './navigation.js'
+
+const $=id=>document.getElementById(id)
+const distance=m=>Math.round(m)+' m'
+const number=i=>String(i+1).padStart(2,'0')
+const line=points=>points.map(([x,z])=>x+','+z.toFixed(2)).join(' ')
+
+// Coordinates in the viewBox are metres on the ground. Keep every visual
+// feature on the same transform, including mouse picking on letterboxed tabs.
+function background(parks){
+  const dots=[],lots=[]
+  for(let x=-270;x<=270;x+=60)for(let z=-270;z<=270;z+=60){
+    const park=parks.has(x+','+z)
+    lots.push(`<rect x="${x-24}" y="${z-24}" width="48" height="48" rx="3" fill="${park?'#476656':'#253441'}"/>`)
+    if(!park){
+      for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+        if(i===0&&j===0&&!((x+z)%120))continue
+        const w=9+(Math.abs(i*z+j*x+3*x)%7)*.51
+        const h=9+(Math.abs(j*z+3*i*x)%11)*.31
+        lots.push(`<rect x="${x+i*13-6}" y="${z+j*13-6}" width="${w}" height="${h}" rx=".8" fill="#314451"/>`)
+      }
+    }
+  }
+  for(let i=-240;i<=240;i+=60){
+    dots.push('M'+i+' -282V300 M-300 '+i+'H300')
+  }
+  return `<defs>
+    <pattern id="tide" width="36" height="14" patternUnits="userSpaceOnUse">
+      <path d="M0 7 Q9 0 18 7 T36 7" fill="none" stroke="#508798" opacity=".18"/>
+    </pattern>
+    <pattern id="sheet" width="60" height="60" patternUnits="userSpaceOnUse">
+      <path d="M0 0 H60 V60" fill="none" stroke="#81a7b8" opacity=".26"/>
+    </pattern>
+  </defs>
+  <rect x="-900" y="-900" width="1800" height="1800" fill="url(#tide)"/>
+  <path d="M-900 -246 L-412 -267 L-412 -295 L-321 -295 L-300 -300H300L362 -269H410V-242H900V880H-900Z" fill="#20333f"/>
+  <rect x="-900" y="-900" width="1800" height="1800" fill="url(#sheet)"/>
+  <path d="M-300 -300H-7V-370H7V-300H300V300H-300Z" fill="#5b7382" stroke="#091a24" stroke-width="3"/>
+  ${lots.join('')}
+  <path d="${dots.join(' ')}" fill="none" stroke="#a4b4ba" stroke-width="1.1"/>
+  <path d="M0 300V-290 M-300 60H300 M-300 -240H300" stroke="#c5c8bd" stroke-width="3.1"/>
+  <polyline points="${line(driveLine)}" stroke="#cbb189" stroke-width="6" fill="none"/>
+  <polyline points="${line(walkLine)}" stroke="#acc8a5" stroke-width="3" fill="none"/>
+  <path d="M-286 -291H286 M0 -291V-364" stroke="#d7e3e8" stroke-width="2.5" stroke-dasharray="4 5"/>
+  <text class="region" x="-128" y="-255">Fisherman’s Wharf</text>
+  <text class="region" x="-178" y="32">Pacific Heights</text>
+  <text class="region" x="192" y="-27">Financial District</text>
+  <text class="region" x="-61" y="102">Russian Hill</text>
+  <text class="region" x="44" y="214">Nob Hill</text>
+  <text x="123" y="-338">SAN FRANCISCO BAY</text>
+  <text x="24" y="-161" transform="rotate(-90 24 -161)">HYDE ST</text>
+  <text x="169" y="65">LOMBARD ST</text>
+  <text x="-238" y="-155" transform="rotate(-90 -238 -155)">VAN NESS AVE</text>
+  <g transform="translate(-284,-356)"><path d="M0 -19L-10 12L0 6L10 12Z" fill="#edf4f6"/><text y="-25">N</text></g>
+  <path d="M-298 307v6h100v-6" fill="none" stroke="#b1c6cc" stroke-width="2"/><text x="-165" y="317">100 m</text>`
+}
+
+function drawRoute(segments){
+  let result=''
+  for(const walk of [false,true]){
+    let path='',last
+    for(const {from,to,walk:foot} of segments){
+      if(walk!==foot)continue
+      if(last!==from)path+='M'+from.x+' '+from.z
+      path+='L'+to.x+' '+to.z
+      last=to
+    }
+    if(path){
+      result+=`<path d="${path}" fill="none" stroke="#322b25" stroke-width="10" stroke-linejoin="round"/>
+      <path d="${path}" fill="none" stroke="#ffd07c" stroke-width="6" stroke-linejoin="round" ${walk?'stroke-dasharray="5 5"':''}/>`
+    }
+  }
+  return result
+}
+
+export function cityMap({parks,state,pause,enabled,shortcut}){
+  const dialog=$('atlas'),svg=$('cityChart'),button=$('openAtlas'),list=$('destinations')
+  const info=$('routeInfo'),guidance=$('guidance')
+  let places,base,selected,index,active,guide,last,route,arrivedUntil=0
+  const current=()=>dialog.open
+  function select(place,i){
+    index=i
+    selected=place
+    const {position:p,yaw,inCar}=state()
+    const preview=place&&directions(place,inCar)(p)
+    const drive=preview?.segments.reduce((sum,s)=>s.walk?sum:sum+s.meters,0)
+    let text='Click a street or choose a place.'
+    if(preview){
+      const onFoot=preview.distance-drive
+      text=onFoot>1&&drive>1&&inCar?distance(drive)+' drive · '+distance(onFoot)+' walk':
+        distance(preview.distance)+(inCar&&drive>1?' by road':' on foot')
+    }
+    info.querySelector('b').textContent=place?.name||$('street').textContent||'Your location'
+    info.querySelector('span').textContent=text
+    $('setRoute').disabled=!place
+    $('clearRoute').hidden=!active
+    let overlay=preview?drawRoute(preview.segments):''
+    const placed=[p]
+    places.forEach(({x,z,name},j)=>{
+      list.children[j].setAttribute('aria-pressed',String(i===j))
+      // Put the badge next to the arrow at the starting location. Lead
+      // back to the correct intersection when several pins share a corner.
+      const blocked=(x,z)=>placed.some(q=>Math.hypot(q.x-x,q.z-z)<33)
+      if(blocked(x,z)){
+        for(const [dx,dz] of [[39,0],[-39,0],[0,39],[0,-39],[39,-39],[-39,39]]){
+          if(blocked(x+dx,z+dz)||Math.abs(x+dx)>309||z+dz>287||z+dz<-378)continue
+          overlay+=`<path d="M${x} ${z} l${dx} ${dz}" stroke="#d9f2fe" stroke-width="2"/>`
+          x+=dx
+          z+=dz
+          break
+        }
+      }
+      placed.push({x,z})
+      overlay+=`<g class="site ${j===i?'selected':''}" data-place="${j}" transform="translate(${x} ${z})">
+        <title>${name}</title><circle r="${j===i?18:15}"/><text y="5">${number(j)}</text>
+      </g>`
+    })
+    if(place&&i===-1){
+      overlay+=`<circle cx="${place.x}" cy="${place.z}" r="10" stroke="#121f28" stroke-width="3" fill="#ffd07c"/>`
+    }
+    overlay+=`<g pointer-events="none" transform="translate(${p.x} ${p.z}) rotate(${yaw*180/Math.PI})">
+      <circle r="21" fill="#62defb" opacity=".22"/>
+      <path d="M0 -15 L-10 11 L0 6 L10 11Z" stroke="#122030" stroke-width="2.25" fill="#62defb"/>
+    </g>`
+    svg.querySelector('#mapFeatures').innerHTML=overlay
+  }
+  function show(){
+    if(!enabled||current())return
+    pause(true)
+    if(!base){
+      base=background(parks)
+      svg.innerHTML=base+'<g id="mapFeatures"></g>'
+    }
+    places=landmarks.slice()
+    const parked=state().parked
+    if(parked)places.push({name:'Last car',x:parked.x,z:parked.z})
+    list.replaceChildren()
+    for(const [i,place] of places.entries()){
+      const item=document.createElement('button')
+      const badge=document.createElement('b')
+      badge.textContent=number(i)
+      item.append(badge,place.name)
+      item.onclick=()=>select(place,i)
+      list.append(item)
+    }
+    select(active,places.findIndex(place=>place.x===active?.x&&place.z===active?.z))
+    dialog.showModal()
+  }
+  function hide(){
+    dialog.close()
+    button.blur()
+    pause(false)
+  }
+  function follow(place){
+    active=place
+    last=null
+    route=undefined
+    arrivedUntil=0
+    guidance.hidden=true
+    hide()
+  }
+  function pad(p){
+    if(p.pause||p.map||p.cancel)hide()
+    else if(p.jump&&selected)follow(selected)
+    else if(p.up||p.down){
+      const i=(index<0?(p.up?places.length-1:0):index+(p.up?-1:1)+places.length)%places.length
+      select(places[i],i)
+      list.children[i].focus()
+    }
+  }
+  function tick(p,yaw,ride,time){
+    if(!active){
+      if(!guidance.hidden&&time>=arrivedUntil)guidance.hidden=true
+      return
+    }
+    if(!last||last.car!==!!ride)guide=directions(active,!!ride)
+    if(!last||last.car!==!!ride||Math.hypot(p.x-last.x,p.z-last.z)>.85){
+      last={x:p.x,z:p.z,car:!!ride}
+      route=guide(last)
+    }
+    const arrived=Math.hypot(active.x-p.x,active.z-p.z)<(ride?6.5:4.3)&&!(ride&&route.segments.some(s=>s.walk))
+    const {symbol,text,meters}=instruction(route,ride?.a??yaw)
+    function showText(selector,value){
+      const el=guidance.querySelector(selector)
+      if(el.textContent!==value)el.textContent=value
+    }
+    showText('b',arrived?'✓':symbol)
+    showText('span',arrived?active.name:text)
+    showText('small',arrived?'Arrived':distance(meters))
+    guidance.hidden=false
+    if(arrived){
+      active=route=null
+      arrivedUntil=time+3
+    }
+    return route
+  }
+  button.disabled=!enabled
+  button.onmousedown=e=>e.preventDefault()
+  button.onclick=show
+  $('closeAtlas').onclick=hide
+  $('setRoute').onclick=()=>follow(selected)
+  $('clearRoute').onclick=()=>follow(null)
+  dialog.oncancel=e=>{e.preventDefault();hide()}
+  svg.onclick=e=>{
+    const marker=e.target.closest('.site')
+    if(marker){
+      const i=Number(marker.dataset.place)
+      return select(places[i],i)
+    }
+    const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse())
+    select(waypoint(p),-1)
+  }
+  function keyLabel(gamepad){
+    const key=gamepad?'Select':shortcut()
+    if($('mapKey').textContent===key)return
+    $('mapKey').textContent=key
+    $('mapKey').hidden=!key||!enabled
+    button.title=key?'City map ('+key+')':'City map'
+    button.setAttribute('aria-keyshortcuts',shortcut())
+  }
+  $('mapKey').hidden=!enabled
+  const toggle=()=>current()?hide():show()
+  return {toggle,current,pad,tick,keyLabel}
+}

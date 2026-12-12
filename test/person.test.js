@@ -1,7 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Box3, Vector3 } from 'three'
+import { Box3, Matrix4, Scene, Vector3 } from 'three'
 import { person } from '../src/person.js'
+import { car } from '../src/car.js'
+import { pose, passage, beginTransfer, stepTransfer, sitInCar } from '../src/driving.js'
+import { ground } from '../src/world.js'
+import { clearance } from '../src/traffic.js'
 
 const hand=(actor,side)=>actor.getObjectByName('fore'+side).localToWorld(new Vector3(0,-.337,0))
 
@@ -133,5 +137,90 @@ test('first step pushes off from the resting stance without snapping ahead',()=>
     actor.position.z-=speed/60
     actor.userData.animate(.1+1/60,speed)
     shoes().forEach((point,index)=>assert.ok(start[index].distanceTo(point)<.03))
+  }
+})
+
+function driveway(side,heading){
+  const obj=car(),actor=person(),scene=new Scene()
+  const vehicle={obj,p:obj.position.set(1.1,0,32),a:heading}
+  scene.add(obj,actor)
+  pose(vehicle)
+  actor.userData.ground=ground
+  actor.position.set(1.1+side*2.3*Math.cos(heading),0,32+side*2.3*Math.sin(heading))
+  actor.position.y=ground(actor.position.x,actor.position.z)+.02
+  const route=passage(vehicle,actor.position,[vehicle],clearance)
+  assert.equal(route.side,side)
+  return {actor,vehicle,scene,route,cabin:obj.userData.cabin}
+}
+
+test('door pulls and sill clearance hold on both sides uphill, downhill and across the hill',()=>{
+  const matrix=new Matrix4(),point=new Vector3()
+  for(const side of [-1,1])for(const heading of [0,Math.PI/2,Math.PI]){
+    const {actor,vehicle,scene,route,cabin}=driveway(side,heading)
+    const door=cabin.getObjectByName(side<0?'Left door':'Right door')
+    const shoes=[-1,1].map(s=>actor.getObjectByName('foot'+s).children.find(n=>n.isMesh))
+    for(const enter of [true,false]){
+      if(!enter)scene.attach(actor)
+      const action=beginTransfer(vehicle,actor,route,enter)
+      assert.equal(action.duration,action.walk+1.35)
+      let pulls=0, closes=0, crossings=0
+      for(let frame=1;frame<=Math.ceil(60*action.duration);frame++){
+        const done=stepTransfer(action,actor,1/60,frame/60)
+        const t=((enter?action.elapsed:action.duration-action.elapsed)-action.walk)/1.35
+        if(t<0)assert.equal(Math.abs(door.rotation.y),0)
+        if(t>.12 && t<.239){
+          const handle=door.localToWorld(point.set(side*.071,.766,1.38))
+          assert.ok(hand(actor,side).distanceTo(handle)<.01)
+          pulls++
+        }
+        if(t>.72 && Math.abs(door.rotation.y)>.38 && Math.abs(door.rotation.y)<.64){
+          const handle=door.localToWorld(point.set(-side*.156,.746,.51))
+          assert.ok(hand(actor,side).distanceTo(handle)<.017)
+          closes++
+        }
+        if(t>.33 && t<.8){
+          scene.updateMatrixWorld()
+          for(const shoe of shoes){
+            matrix.copy(cabin.matrixWorld).invert().multiply(shoe.matrixWorld)
+            const vertices=shoe.geometry.attributes.position
+            for(let i=0;i<vertices.count;i++){
+              point.fromBufferAttribute(vertices,i).applyMatrix4(matrix)
+              if(side*point.x<.7 || side*point.x>.95)continue
+              assert.ok(point.y>.268)
+              crossings++
+            }
+          }
+        }
+        if(done)break
+      }
+      assert.ok(pulls>5 && closes>0 && crossings>0)
+    }
+  }
+})
+
+test('steering moves the grip along the rim and resetting clears the driver pose',()=>{
+  const {actor,vehicle,scene,cabin}=driveway(-1,0)
+  const wheel=cabin.getObjectByName('Steering wheel')
+  sitInCar(actor,vehicle,10)
+  for(const steer of [-1,0,1]){
+    vehicle.obj.userData.drive(.25,8,steer)
+    actor.userData.animate(11+steer,0,false,false,0,1)
+    for(const side of [-1,1]){
+      const p=wheel.worldToLocal(hand(actor,side))
+      assert.ok(Math.abs(p.length()-.169)<.005 && Math.abs(p.z)<.01)
+    }
+  }
+  scene.add(actor)
+  actor.position.set(0,ground(0,74)+.02,74)
+  actor.rotation.set(0,0,0)
+  actor.userData.animate(0,0)
+  const fresh=person()
+  fresh.userData.ground=ground
+  fresh.position.copy(actor.position)
+  fresh.userData.animate(0,0)
+  for(const side of [-1,1]){
+    assert.ok(hand(actor,side).distanceTo(hand(fresh,side))<.001)
+    const name='foot'+side
+    assert.ok(actor.getObjectByName(name).quaternion.angleTo(fresh.getObjectByName(name).quaternion)<.001)
   }
 })

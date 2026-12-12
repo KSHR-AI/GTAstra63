@@ -9,11 +9,12 @@ import {
 export function streetGeometry(parks) {
   const batches = new Map()
   function grid(kind, xs, zs, point, flip) {
-    if(!batches.has(kind)) batches.set(kind,{pos:[],uv:[],indices:[],paintUV:[]})
-    const {pos,uv,indices} = batches.get(kind)
+    if(!batches.has(kind)) batches.set(kind,{pos:[],uv:[],indices:[],paintUV:[],tones:[]})
+    const {pos,uv,indices,tones} = batches.get(kind)
     const stride = xs.length
     for(let j=0;j<zs.length;j++) for(let i=0;i<stride;i++) {
-      const [x,z,h,u=x,v=z] = point(xs[i],zs[j])
+      const [x,z,h,u=x,v=z,tone] = point(xs[i],zs[j])
+      if(tone!==undefined) tones.push(tone,tone,tone)
       const d = pos.length/3
       pos.push(x,height(x,z)+h,z)
       uv.push(u,v)
@@ -111,23 +112,84 @@ export function streetGeometry(parks) {
   function garden(a,b) {
     rect('grass',a,b,36,36,.16)
     if(Math.abs(a)!==30) return
-    const drive = isDrive(a,b), w = drive?driveHalfWidth:2, length=drive?22:18
+    const drive=isDrive(a,b), w=drive?driveHalfWidth:2, length=drive?22:18
+    const center=z=>drive?windingCenter(z):pathCenter(a,z-b)
+    const rise=z=>drive?driveRise(z,b)+.005:.196
     const rows=Array.from({length:length*8+1},(_,i)=>b-length+i/4)
-    const center = z=>drive?windingCenter(z):pathCenter(a,z-b)
-    const rise = z=>drive?driveRise(z,b)+.005:.196
-    grid('brick',[-w,0,w],rows,(d,z)=>[center(z)+d,z,rise(z)])
-    for(const side of [-1,1]) {
-      grid('stone',[0,.18],rows,(d,z)=>[center(z)+side*(w+d),z,rise(z)+.003])
+    // The width in world X is fixed by collision. Measure the distance
+    // travelled in 3D to keep the edging courses even through each bend.
+    const run=[0]
+    for(let i=1;i<rows.length;i++){
+      const p=rows[i-1], q=rows[i], x=center(p), y=center(q)
+      const climb=height(y,q)+rise(q)-height(x,p)-rise(p)
+      run.push(run[i-1]+Math.hypot(y-x,q-p,climb))
+    }
+    const distance=z=>run[(z-b+length)*4]
+    const edge=w-.21
+    const widths=drive ? [-edge,-2.1,-1.5,-1,-.5,0,.5,1,1.5,2.1,edge] : [-edge,-1.2,0,1.2,edge]
+    grid('brick',widths,rows,(d,z)=>{
+      const x=center(z)+d
+      // Keep the herringbone on a fixed plane so the paving doesn't
+      // stretch. The swept tire paths and dirt at the margins follow the road.
+      const slope=(center(z+.125)-center(z-.125))*4
+      const track=.83*Math.hypot(1,slope)
+      const wear=drive ? Math.max(0,1-Math.abs(Math.abs(d)-track)/.55) : 0
+      const margin=T.MathUtils.smoothstep(Math.abs(d),edge-.6,edge)
+      const tone=236-52*wear-56*margin+11*Math.sin(1.3*z+.81*x)
+      return [x,z,rise(z),drive?(x+z)*Math.SQRT1_2:x,drive?(z-x)*Math.SQRT1_2:z,tone]
+    })
+    // Close the exposed toe of each pedestrian path at the sidewalk.
+    // Car entrances already taper to the cross street.
+    if(!drive) for(const z of [b-length,b+length]){
+      grid('stone',[-w-.18,-w,0,w,w+.18],[.143,.196],(d,y)=>[
+        center(z)+d,z,y,d,y,y<.15?128:216
+      ])
+    }
+    for(const side of [-1,1]){
+      // One row of stretcher ends, a shallow drainage channel and the
+      // chamfered stone lip. The vertical skirt closes the step to the lawn.
+      const fall=drive ? -.0025 : 0
+      grid('border',[0,.21],rows,(d,z)=>[
+        center(z)+side*(edge+d),z,rise(z)+d/.21*fall,distance(z),d,242-238*d
+      ])
+      const profile=drive
+        ? [[0,fall,162],[.045,-.003,123],[.067,.005,211],[.158,.005,250],[.18,.001,209],[.18,-.036,98]]
+        : [[0,0,190],[.02,.003,245],[.154,.003,251],[.18,-.004,201],[.18,-.048,104]]
+      grid('stone',profile,rows,([d,dy,tone],z)=>[
+        center(z)+side*(w+d),z,rise(z)+dy,distance(z),.18+d-dy,tone
+      ])
+      // At the low end of each turn, short iron grates follow the curve.
+      const bends=drive?[-15,-5,5,15]:[-13.5,-4.5,4.5,13.5]
+      for(const local of bends){
+        const z=b+local
+        if(Math.sign(center(z)-a)!==side) continue
+        grid('drain',[-.22,.038],[z-.5,z-.25,z],(d,t)=>[
+          center(t)+side*(w+d),t,rise(t)+.004,(d+.22)/.258,(t-z+.5)*2
+        ])
+      }
     }
   }
+  // The terrace footprint and crest come from the collision wall. Keep
+  // the stone courses level with the base and give the coping a drip edge.
   for(const {left,right,front,back} of terraces) {
     const cols=Array.from({length:21},(_,i)=>T.MathUtils.lerp(left,right,i/20))
-    grid('masonry',cols,[0,1,2,3],(x,n)=>{
-      const h=.4+.17*Math.sin((x-left)/(right-left)*Math.PI)
-      return [x,n>1?back:front,n===0||n===3 ? .14 : h,x,[0,.4,.72,1.12][n]]
-    })
-    for(const x of [left,right]) {
-      grid('masonry',[front,back],[.14,.4],(z,h)=>[x,z,h,z,h])
+    const crest=x=>.4+.17*Math.sin((x-left)/(right-left)*Math.PI)
+    for(const z of [front+.012,back-.012]){
+      grid('masonry',cols,[0,1,2,3],(x,n)=>{
+        const y=[.14,.19,crest(x)-.078,crest(x)-.055][n]
+        return [x,z,y,x+.37*front,y-.14,[97,213,250,145][n]]
+      })
+    }
+    const profile=[[0,-.055,138],[0,-.016,215],[.016,0,245],[.304,0,245],[.32,-.016,215],[.32,-.055,138]]
+    grid('stone',cols,profile,(x,[d,dy,tone])=>[
+      x,front+d,crest(x)+dy,x+.31*front,.11+d+dy,tone
+    ])
+    for(const x of [left,right]){
+      grid('masonry',[front+.012,back-.012],[.14,crest(x)-.055],(z,y)=>[x,z,y,z,y-.14,201])
+      grid('stone',[0,.016,.304,.32],[0,1],(d,top)=>{
+        const y=top?crest(x)-(d===0||d===.32 ? .016 : 0):crest(x)-.055
+        return [x,front+d,y,d+.13,y,top?240:174]
+      })
     }
   }
 
@@ -188,10 +250,11 @@ export function streetGeometry(parks) {
     }
   }
   const result = new Map()
-  for(const [kind,{pos,uv,indices,paintUV}] of batches) {
+  for(const [kind,{pos,uv,indices,paintUV,tones}] of batches) {
     const geometry = new T.BufferGeometry()
     geometry.setAttribute('position',new T.Float32BufferAttribute(pos,3))
     geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+    if(tones.length) geometry.setAttribute('color',new T.Uint8BufferAttribute(tones,3,true))
     if(paintUV.length) {
       geometry.setAttribute('uv1',new T.Float32BufferAttribute(paintUV,2))
       // Paint wears fastest where the two tire paths cross a stop bar or

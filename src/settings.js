@@ -1,6 +1,7 @@
 const keys={
   KeyW:'Forward',KeyS:'Back',KeyA:'Left',KeyD:'Right',ShiftLeft:'Sprint',
   Space:'Jump / brake',KeyE:'Enter / exit',KeyZ:'Look left',KeyX:'Look right',
+  KeyM:'City map',KeyC:'Car camera',
 }
 const keyName=code=>code.replace(/^Key|^Digit/,'').replace('ShiftLeft','Shift')
 const pref='astra.controls'
@@ -11,11 +12,20 @@ export function preferences(data={},motion=false){
   const allowed=/^(Key[A-Z]|Digit[0-9]|ShiftLeft|Space)$/
   const reserved=['KeyG','KeyH','KeyF','KeyR']
   const mapping=Object.keys(keys).map(code=>data?.mapping?.[code])
+  // A saved layout can already use M or C for movement. In that case
+  // give the new shortcuts unclaimed keys instead of resetting the layout.
+  for(const code of ['KeyM','KeyC']){
+    const i=Object.keys(keys).indexOf(code)
+    if(mapping[i]===undefined){
+      mapping[i]=[code,'KeyV','KeyB','KeyN','KeyT','KeyY','KeyU','KeyI','KeyO','KeyP']
+        .find(k=>!mapping.includes(k))
+    }
+  }
   const valid=new Set(mapping).size===mapping.length && mapping.every(k=>allowed.test(k)&&!reserved.includes(k))
   return {
     volume:clamp(data?.volume,0,1,.65), sensitivity:clamp(data?.sensitivity,.25,2,1),
     reduced:typeof data?.reduced==='boolean'?data.reduced:motion,
-    mapping:valid?Object.fromEntries(Object.keys(keys).map(code=>[code,data.mapping[code]])):defaults()
+    mapping:valid?Object.fromEntries(Object.keys(keys).map((code,i)=>[code,mapping[i]])):defaults()
   }
 }
 
@@ -132,6 +142,7 @@ export function createController(){
     const pressed=pad.buttons.map(b=>b.pressed)
     const edge=i=>pressed[i]&&!previous[i]
     const controls={
+      map:edge(8),camera:edge(2),cancel:edge(1),up:edge(12),down:edge(13),
       x:dead(pad.axes[0]||0),y:dead(pad.axes[1]||0),rx:dead(pad.axes[2]||0),ry:dead(pad.axes[3]||0),
       throttle:(pad.buttons[7]?.value||0)-(pad.buttons[6]?.value||0),
       pause:edge(9),jump:edge(0),brake:pressed[0],sprint:pressed[10]||pressed[1],use:edge(3)

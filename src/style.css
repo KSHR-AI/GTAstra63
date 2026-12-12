@@ -45,6 +45,11 @@ dialog kbd{float:right;margin:-2px 0}
 #resume{background:var(--accent);color:var(--ink)}
 #resume kbd{border-color:#10161b88}
 #notice{font-size:13px;color:var(--accent);margin:8px 0;min-height:16px}
+#pause.update::after{content:"";position:absolute;top:-2px;right:-2px;width:9px;height:9px;border-radius:50%;background:var(--accent);border:2px solid var(--ink)}
+#upgrade{padding:13px 0;border-top:1px solid #ffffff24}
+#updateReady:not([hidden]){display:flex;align-items:center;justify-content:space-between}
+#updateGame,#restartGame{color:var(--accent)}
+#updateConfirm p{margin:0 0 10px}
 .preferences{border-top:1px solid #fff2;display:grid;gap:15px;padding:17px 0 22px}
 .preferences div:not([hidden]),.preferences label{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .preferences button{padding:6px 14px;color:var(--accent)}

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { driverPose } from './driver-pose.js'
 import { strideTracker } from './player-stride.js'
 import { garment } from './character-cloth.js'
 import { jacketMaterial, portrait, satchel, roundedPanel, sneaker, bareHand } from './character-detail.js'
@@ -278,25 +279,31 @@ export function person(variant=0) {
     s,thigh:nodes['thigh'+s],shin:nodes['shin'+s],foot:nodes['foot'+s],
     arm:nodes['arm'+s],fore:nodes['fore'+s]
   }))
-  const {lerp,clamp}=T.MathUtils
+  const {lerp,clamp,smoothstep}=T.MathUtils
   const tracker=id?null:strideTracker(root,limbs)
   let phase=id*.137, last, pace=0
-  function animate(time,speed=0,jumping=false,aiming=false,slope=0,seated=0,doorReach=0,side=-1) {
-    const dt=last===undefined?0:clamp(time-last,0,.1)
+  function animate(time,speed=0,jumping=false,aiming=false,slope=0,seated=0,doorReach=0,side=-1,transfer=null) {
+    const contact=transfer?.progress>=0?transfer:null
+    const approach=contact?0:transfer?.approach??0
+    const restart=last===undefined || (tracker && (time<last || time-last>.3))
+    const dt=restart?0:clamp(time-last,0,.1)
     last=time
     const sit=clamp(seated,0,1)
     const latch=clamp(doorReach,0,1)*(1-sit)
     const tuck=Math.sin(Math.PI*sit)
-    const walking=!jumping && !aiming && !(sit || latch)
+    const wheel=tracker && sit?(contact?.cabin??root.parent)?.getObjectByName('Steering wheel'):null
+    const steer=wheel?clamp(wheel.rotation.z,-1,1)*sit:0
+    const walking=!jumping && !aiming && !(sit || latch || contact)
     const actual=tracker?tracker.advance(dt,Math.abs(speed),walking):Math.abs(speed)
-    pace=T.MathUtils.damp(pace,actual,actual?20:13,dt)
-    const turn=tracker?.turn??0
+    if(tracker && (restart || (tracker.reset && !actual)))pace=actual
+    pace=(contact || sit || latch)?0:T.MathUtils.damp(pace,actual,actual?20:13,dt)
+    const turn=(tracker?.turn??0)*(1-approach)
     const moving=Math.min(1,pace/1.2)
-    const run=clamp((pace-1.6)/3.2,0,1)
+    const run=clamp((pace-1.6)/3.2,0,1)*(1-approach)
     const sprint=clamp((pace-4.8)/4.2,0,1)
     const incline=clamp(slope,-.45,.45)
     const grade=Math.atan(incline)
-    const stride=jumping?0:moving*(1-sit-latch)
+    const stride=jumping?0:moving*(1-sit-latch)*(1-approach)
     const period=1.02-.44*run-.22*sprint
     const distance=tracker?Math.max(.56,pace*period):pace*period
     const advance=tracker?Math.min(3.6,actual/distance)*(jumping?0:1-sit-latch):stride/period
@@ -304,13 +311,13 @@ export function person(variant=0) {
     phase=(phase+dt*advance)%1
     // Shorten the stance at speed instead of capping step length, which
     // would skid the planted shoe. A cubic swing matches velocity at both ends.
-    const contact=Math.min(.56-.26*run-.063*sprint,(.766-.13*run)/Math.max(distance,.1))
-    const reach=distance*contact*.5*(1-sit-latch)
+    const stance=Math.min(.56-.26*run-.063*sprint,(.766-.13*run)/Math.max(distance,.1))
+    const reach=contact?0:distance*stance*.5*(1-sit-latch)
     const cycle=phase*2*Math.PI
     const wave=Math.cos(cycle)
     const breath=Math.sin(time*2.8+id)*.011
-    const bounce=Math.cos((phase-contact*.5)*4*Math.PI)
-    const idle=tracker && walking?1-moving:0
+    const bounce=Math.cos((phase-stance*.5)*4*Math.PI)
+    const idle=tracker && walking?(1-moving)*(1-approach):0
     const twist=wave*stride*.105+idle*(-.088+.027*Math.sin(time*1.5))
     hips.rotation.y=turn+twist
     const hipTravel=.093*Math.sin(twist)
@@ -320,22 +327,34 @@ export function person(variant=0) {
     height-=idle*(.017+.004*Math.cos(time*2.8))
     for(const leg of limbs){
       const t=(phase+(leg.s<0?.5:0))%1
-      const swing=clamp((t-contact)/(1-contact),0,1)
+      const swing=clamp((t-stance)/(1-stance),0,1)
       const arc=Math.sin(Math.PI*swing)
-      const back=2*reach*(1-contact)/contact
-      const step=t<contact?reach*(1-2*t/contact):
+      const back=2*reach*(1-stance)/stance
+      const step=t<stance?reach*(1-2*t/stance):
         reach*(6*swing*swing-4*swing**3-1)-back*swing*(1-swing)*(1-2*swing)
-      // Resolve contact in horizontal metres, matching world movement even
+      // Resolve stance in horizontal metres, matching world movement even
       // on hills. Counter the pelvis twist and rotate the sole with the road.
       leg.step=step
       leg.lift=stride*arc*arc*(.132+run*.295+sprint*.098)*(1.23-.8*swing)
       leg.pitch=-arc*arc*stride*(.44+run*.78)*(1.19-swing)
-      if(tracker && walking) tracker.settle(leg)
+      if(tracker && walking)tracker.settle(leg)
+      if(approach){
+        leg.step*=1-approach
+        leg.lift*=1-approach
+        leg.pitch*=1-approach
+      }
       const target=leg.step+pivot
       leg.forward=target-leg.s*hipTravel
       leg.roll=0
-      if(tracker && walking && root.userData.ground){
+      if(tracker && root.userData.ground && (walking || contact?.progress<.1)){
         tracker.place(leg,target,root.userData.ground)
+        if(contact){
+          // Ease the support plane from the street into the cabin frame.
+          const align=smoothstep(contact.progress,0,.1)
+          leg.ankle=lerp(leg.ankle,clearance,align)
+          leg.roll*=1-align
+          leg.solePitch*=1-align
+        }
       }else{
         leg.ankle=clearance+target*incline+leg.lift
         leg.solePitch=grade+leg.pitch
@@ -348,20 +367,37 @@ export function person(variant=0) {
       else if(excess>-.02)leg.ankle+=stride*(excess>.02?excess:(excess+.02)**2/.08)
     }
     height-=.146*latch
-    hips.position.y=lerp(height,.48,sit)-.102*tuck
-    head.position.y=.625-.026*sit-.036*tuck-.012*idle
+    // Unweight the seat during a passenger-side crossover, keeping the
+    // head tucked below the roof as the hips pass over the center console.
+    const crossing=contact && side>0?Math.sin(Math.PI*contact.cross):0
+    hips.position.y=lerp(height,.48,sit)-.102*tuck+.063*crossing
+    head.position.y=.625-.026*sit-.036*tuck-.012*idle-.022*crossing
     chest.rotation.x=lerp(lerp(-.035-run*.14-sprint*.086-grade*stride*.43+breath,-.33,latch),.112,sit)-.53*tuck
     chest.rotation.y=aiming?.16-hips.rotation.y:-twist*2.32-turn*.32
     chest.rotation.z=-.048*stride*Math.sin(cycle)-side*.15*tuck+
       idle*(.033+.014*Math.sin(time*1.5))+.064*clamp(turn,-1,1)
+    if(contact){
+      const lean=smoothstep(contact.close,0,.32)*(1-smoothstep(contact.close,.58,.92))
+      chest.rotation.z-=side*.279*lean
+      chest.rotation.x-=.172*lean+.215*crossing
+    }
+    if(wheel){
+      chest.rotation.x+=sit*(-.066+.008*Math.sin(time*2.2))
+      chest.rotation.z+=.054*steer
+      chest.rotation.y+=.08*steer
+    }
     head.rotation.x=-chest.rotation.x*.88-.22*latch-.14*tuck
     head.rotation.y=-chest.rotation.y-twist-.59*turn+Math.sin(time*1.36)*.085*(1-moving)-side*.23*tuck
+    head.rotation.y+=.27*steer
     head.rotation.z=-chest.rotation.z*.66
     emitter.visible=aiming && sit===0
     for(const {s,thigh,shin,foot,arm,fore,forward,ankle,solePitch:pitch,roll} of limbs){
       // The inside heel goes over the sill first. Keep the outside shoe
       // planted a little longer, then lift it as the body turns into the cab.
       const outer=s===side
+      // Door and wheel poses rotate on all three axes. Clear residual
+      // twist before composing the next frame, including after a reload.
+      if(tracker)arm.rotation.y=fore.rotation.y=foot.rotation.y=0
       let drop=height-ankle, step=forward, solePitch=pitch, spread=0
       if(sit){
         const fold=sit+(outer?-.105:.105)*tuck
@@ -372,6 +408,13 @@ export function person(variant=0) {
         step=lerp(forward,.773,fold)+.088*Math.sin(Math.PI*fold)
         solePitch=lerp(pitch,.32,settle)
         spread=.22*tuck+.107*sit
+        if(crossing){
+          // Each shoe lifts only as it passes the transmission tunnel.
+          const across=.4-.8*contact.cross+s*.176
+          const clearConsole=1-smoothstep(Math.abs(across),.124,.221)
+          drop-=.192*clearConsole
+          solePitch-=.147*clearConsole
+        }
       }
       const bend=Math.acos(clamp((drop**2+step**2-femur**2-tibia**2)/(2*femur*tibia),-1,1))
       const knee=Math.atan2(tibia*Math.sin(bend),femur+tibia*Math.cos(bend))
@@ -386,12 +429,18 @@ export function person(variant=0) {
       arm.rotation.x=lerp(lerp(swing,.446,grasp),.77,sit)
       fore.rotation.x=lerp(lerp(.243+.91*run+stride*(.16-.12*s*wave),.787,grasp),.816,sit)
       fore.rotation.z=-s*(.115*grasp+.27*sit)
+      if(contact){
+        arm.rotation.x+=.79*tuck
+        arm.rotation.z+=s*.23*tuck
+        fore.rotation.x+=.84*tuck
+      }
       if(aiming && s===1 && sit===0){
         arm.rotation.z=0
         arm.rotation.x=1.48-chest.rotation.x
         fore.rotation.x=.09
       }
     }
+    if(tracker && (contact || wheel))driverPose(hips,chest,limbs,side,contact,wheel)
   }
   root.userData={animate,muzzle}
   animate(0)

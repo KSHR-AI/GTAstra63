@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {gardenFinish} from './garden-paving.js'
 
 // Accumulate periodic noise at scales from weather stains down to loose aggregate.
 function weathering(size,random,scales=[[128,17],[32,14],[8,13],[2,16]]){
@@ -138,11 +139,11 @@ function paving(kind){
   const random=()=>((state=Math.imul(1664525,state)+1013904223>>>0)/4294967296)
   ctx.fillStyle='#e8e8e8'
   ctx.fillRect(0,0,size,size)
-  if(kind==='sidewalk'||kind==='brick'){
-    const brick=kind==='brick',w=brick?64:128,h=brick?32:128
-    ctx.fillStyle=brick?'#998472':'#afa9a4'
+  if(kind==='sidewalk'){
+    const w=128,h=128
+    ctx.fillStyle='#afa9a4'
     ctx.fillRect(0,0,size,size)
-    for(let y=0;y<size;y+=h)for(let x=-(y/h%2)*(brick?w/2:0);x<size;x+=w){
+    for(let y=0;y<size;y+=h)for(let x=0;x<size;x+=w){
       const gray=210+Math.floor(43*random())
       ctx.fillStyle='rgb('+gray+','+gray+','+gray+')'
       ctx.fillRect(x+1,y+1,w-2,h-2)
@@ -385,7 +386,7 @@ export function streetMaterials() {
     return new T.MeshPhysicalMaterial({color,map,roughness:.95,specularIntensity:.23,side:T.DoubleSide,...options})
   }
   const grain=paving('grain'),paint=paving('paint'),road=paving('asphalt')
-  const slab=paving('sidewalk'),brick=paving('brick')
+  const slab=paving('sidewalk')
   const gutter=detailMap('gutter'),studs=detailMap('tactile')
   const cover=detailMap('cover'),drain=detailMap('drain')
   const curb=detailMap('curb'),redCurb=detailMap('redCurb')
@@ -396,7 +397,6 @@ export function streetMaterials() {
   grain.repeat.setScalar(.6)
   slab.repeat.setScalar(1/8)
   paint.repeat.setScalar(1/7.19)
-  brick.repeat.setScalar(.5)
   gutter.repeat.set(1/2,1/.42)
   studs.repeat.setScalar(1/.88)
   const grit=aggregate()
@@ -418,8 +418,9 @@ export function streetMaterials() {
     patch:surface('#ffffff',detailMap('patch'),{bumpMap:grit,bumpScale:.18,roughness:.96,specularIntensity:.19}),
     rail:surface('#dedbd9',detailMap('rail'),{roughness:.58,metalness:.18,specularIntensity:.54}),
     grass:surface('#82a655',grain),
-    brick:surface('#b95d42',brick,{bumpMap:brick,bumpScale:.21}),
-    stone:surface('#dfceb0',grain),
-    masonry:surface('#a38b76',brick)
+    brick:gardenFinish('brick'),
+    border:gardenFinish('border'),
+    stone:gardenFinish('stone'),
+    masonry:gardenFinish('masonry')
   }
 }

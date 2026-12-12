@@ -1,7 +1,6 @@
+import {roads,cross,walkLine} from './navigation.js'
 const $=s=>document.querySelector(s)
 const ctx=$('#map').getContext('2d')
-const roads=['Van Ness Ave','Polk St','Larkin St','Leavenworth St','Hyde St','Jones St','Taylor St','Mason St','Powell St']
-const cross=['Bay St','North Point St','Beach St','Francisco St','Chestnut St','Lombard St','Greenwich St','Filbert St','Union St']
 let hintKey,previous,streetMap
 
 function bakeMap(parks,windingCenter){
@@ -27,6 +26,10 @@ function bakeMap(parks,windingCenter){
   c.beginPath();c.moveTo(-30,0)
   for(let z=0;z>=-120;z--)c.lineTo(windingCenter(z),z)
   c.stroke()
+  c.strokeStyle='#b9d5bc';c.lineWidth=2
+  c.beginPath()
+  for(const [x,z] of walkLine)c.lineTo(x,z)
+  c.stroke()
   c.strokeStyle='#ebe7dc';c.lineWidth=1.2
   for(let d=-240;d<=240;d+=60){
     c.beginPath();c.moveTo(-300,d);c.lineTo(300,d)
@@ -35,7 +38,7 @@ function bakeMap(parks,windingCenter){
   return sheet
 }
 
-function drawMap(p,yaw,ride,cars,parks,windingCenter){
+function drawMap(p,yaw,ride,cars,parks,windingCenter,route){
   streetMap??=bakeMap(parks,windingCenter)
   const c=ctx
   c.resetTransform()
@@ -52,6 +55,27 @@ function drawMap(p,yaw,ride,cars,parks,windingCenter){
     c.fillRect(-1,-2,2,4);c.strokeRect(-1,-2,2,4)
     c.restore()
   }
+  if(route){
+    c.lineJoin='round'
+    for(const walk of [false,true]){
+      c.beginPath()
+      let previous
+      for(const {from,to,walk:onFoot} of route.segments){
+        if(walk!==onFoot)continue
+        if(from!==previous)c.moveTo(from.x,from.z)
+        c.lineTo(to.x,to.z)
+        previous=to
+      }
+      c.strokeStyle='#362c18';c.lineWidth=ride?9:7;c.stroke()
+      if(walk)c.setLineDash([4,3])
+      c.strokeStyle='#ffca59';c.lineWidth=ride?5.5:4.5;c.stroke()
+      c.setLineDash([])
+    }
+    c.beginPath()
+    c.arc(route.goal.x,route.goal.z,7,0,7)
+    c.fillStyle='#ffca59';c.fill()
+    c.lineWidth=2;c.strokeStyle='#242c30';c.stroke()
+  }
   c.resetTransform();c.translate(180,180)
   c.fillStyle='#ffffff';c.strokeStyle='#14212d';c.lineWidth=4;c.lineJoin='round'
   c.beginPath();c.moveTo(0,-22);c.lineTo(15,15);c.lineTo(0,9);c.lineTo(-15,15);c.closePath();c.stroke();c.fill()
@@ -64,12 +88,13 @@ const put=(selector,value)=>{
   if(target.textContent!==String(value))target.textContent=value
 }
 
-export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCenter,label,pad){
+export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCenter,label,pad,route){
   const move=pad?'L':'KeyW KeyA KeyS KeyD'.split(' ').map(label).join('')
   const action=pad?'Y':label('KeyE')
   const jump=pad?'A':label('Space')
   const hints=ride?[[pad?'RT / LT':move,'Drive'],[jump,'Brake'],[action,'Exit']]:
     [[move,'Move'],[pad?'B':label('ShiftLeft'),'Sprint'],[jump,'Jump'],[pad?'R':'RMB','Look']]
+  if(ride)hints.push([pad?'X':label('KeyC'),'Camera'])
   const token=hints.flat().join()
   if(token!==hintKey){
     hintKey=token
@@ -85,6 +110,7 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
   const x=Math.round(p.x/60),z=Math.round(p.z/60)
   const alongX=Math.abs(p.z-z*60)<Math.abs(p.x-x*60)
   const bends=p.z>-120 && p.z<0 && Math.abs(p.x+30)<14
-  put('#street',p.z<-286?'The waterfront':bends?'Lombard turns':(alongX?cross[z+4]:roads[x+4])||'San Francisco')
-  drawMap(p,yaw,ride,cars,parks,windingCenter)
+  const gardens=p.z>-120 && p.z<0 && Math.abs(p.x-30)<14
+  put('#street',p.z<-286?'The waterfront':bends?'Lombard turns':gardens?'Terrace gardens':(alongX?cross[z+4]:roads[x+4])||'San Francisco')
+  drawMap(p,yaw,ride,cars,parks,windingCenter,route)
 }
