@@ -111,3 +111,54 @@ test('distant animals use fewer triangles and keep the same animated rig when ma
   assert.equal(skin.visible,true)
   assert.equal(distant.visible,false)
 })
+
+test('each head and all four flippers share a closed skin throughout the cycle at both detail levels',()=>{
+  const {dock,skin,seek}=setup()
+  const distant=dock.getObjectByName('California sea lions (distant)')
+  for(const [mesh,maxTriangles,maxVertices] of [[skin,18050,11621],[distant,5418,3157]]){
+    const {index,attributes:{position,skinIndex,skinWeight}}=mesh.geometry
+    assert.ok(index.count/3<=maxTriangles && position.count<=maxVertices)
+    // Walk indexed edges from the pelvis. Overlapping but separate lofts
+    // cannot reach the fully weighted vertices of the head and flippers.
+    const fans=Array.from({length:position.count},()=>new Map())
+    const faces=[]
+    for(let i=0;i<index.count;i+=3){
+      const [a,b,c]=index.array.subarray(i,i+3)
+      const face={a,b,c,normal:new T.Vector3()}
+      for(const [x,y] of [[a,b],[b,c],[c,a]]){
+        assert.ok(!fans[x].has(y),'edge reused in the same direction')
+        fans[x].set(y,face)
+      }
+    }
+    const edges=[],points=[]
+    for(const root of skin.children){
+      const bones=mesh.skeleton.bones
+      const start=skinIndex.array.indexOf(bones.indexOf(root))/4
+      const connected=new Set([start]),joints=new Set()
+      for(const i of connected){
+        points[i]=new T.Vector3()
+        for(let k=0;k<4;k++){
+          if(skinWeight.getComponent(i,k)>.99)joints.add(bones[skinIndex.getComponent(i,k)])
+        }
+        for(const [j,face] of fans[i]){
+          connected.add(j)
+          const opposite=fans[j].get(i)
+          assert.ok(opposite,'open skin edge')
+          if(i<j)edges.push([face.normal,opposite.normal])
+          if(face.a===i)faces.push(face)
+        }
+      }
+      for(const joint of root.children){
+        assert.ok(joints.has(joint))
+        for(const child of joint.children)assert.ok(joints.has(child))
+      }
+    }
+    for(let step=0;step<seaLionCycle*5;step++){
+      seek(step/5)
+      points.forEach((point,i)=>mesh.getVertexPosition(i,point))
+      for(const {a,b,c,normal} of faces)T.Triangle.getNormal(points[a],points[b],points[c],normal)
+      // Catch folds where adjacent triangles turn almost back-to-back.
+      for(const [a,b] of edges)assert.ok(a.dot(b)>-.9)
+    }
+  }
+})
