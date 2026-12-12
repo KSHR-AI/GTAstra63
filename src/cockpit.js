@@ -31,10 +31,61 @@ const ivory=finish(0xffe6b4,.65,0,.19),ink=finish(0x241f20,.71),oxide=finish(0xa
 const chrome=finish(0xede4d2,.23,.73),brass=finish(0xcca16b,.31,.57)
 const slate=finish(0x283139,.51,0,-1),cream=finish(0xffefd4,.6,0,-1)
 const amber=finish(0xf9a645,.46),bronze=finish(0xc29d76,.27,.74)
-const standardTrim={dash:leather,wheel:hide,yarn:thread}
+// The standard kit is shared with the sedan. These tags select its coupe
+// upholstery while preserving the original finish channels for the sedan.
+const upholstery=(mat,id)=>[...mat.slice(0,5),id]
+const standardTrim={
+  dash:upholstery(leather,-5),wheel:upholstery(hide,-7),
+  yarn:upholstery(thread,-8),hood:upholstery(leather,-6),
+}
 const estateTrim={dash:saddle,wheel:saddle,yarn:stitch,estate:true}
 const roadsterTrim={dash:slate,wheel:slate,yarn:amber,roadster:true}
 const steps=(n,fn)=>Array.from({length:n+1},(_,i)=>fn(i/n))
+
+let grainMap
+function upholsteryGrain(){
+  if(grainMap)return grainMap
+  const size=256,cells=32
+  // Periodic, irregular embossing. Store the height and both slopes so
+  // mipmaps can average the relief as it recedes under the windscreen.
+  let seed=23979
+  const centres=Array.from({length:cells*cells*2},()=>{
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0
+    return .16+.68*(seed/4294967296)
+  })
+  const heights=new Float32Array(size*size)
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const u=x*cells/size,v=y*cells/size
+    const bx=Math.floor(u),by=Math.floor(v)
+    let closest=Infinity,next=Infinity
+    for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+      const cx=bx+dx,cy=by+dy
+      const index=((cy+cells)%cells*cells+(cx+cells)%cells)*2
+      const d=(cx+centres[index]-u)**2+(cy+centres[index+1]-v)**2
+      if(d<closest){next=closest;closest=d}
+      else if(d<next)next=d
+    }
+    const gap=Math.sqrt(next)-Math.sqrt(closest)
+    heights[y*size+x]=T.MathUtils.smoothstep(gap,.015,.39)
+  }
+  const pixels=new Uint8Array(size*size*4)
+  const sample=(x,y)=>heights[((y+size)%size)*size+(x+size)%size]
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const i=(y*size+x)*4
+    pixels[i]=255*sample(x,y)
+    pixels[i+1]=128+126*(sample(x+1,y)-sample(x-1,y))
+    pixels[i+2]=128+126*(sample(x,y+1)-sample(x,y-1))
+    pixels[i+3]=255
+  }
+  grainMap=new T.DataTexture(pixels,size,size)
+  grainMap.wrapS=grainMap.wrapT=T.RepeatWrapping
+  grainMap.magFilter=T.LinearFilter
+  grainMap.minFilter=T.LinearMipmapLinearFilter
+  grainMap.generateMipmaps=true
+  grainMap.anisotropy=4
+  grainMap.needsUpdate=true
+  return grainMap
+}
 
 // Sample the nearest light in each row from street-lamps.js. XY is the
 // incident direction on the cabin floor, Z the strength. The wet glass and
@@ -153,20 +204,36 @@ function interiorMaterial(lights) {
     shader.fragmentShader=vary+`
       uniform int digits[3],driveMode;
       uniform float cabNight;
+      uniform bool coupeCabin;
+      uniform sampler2D upholsteryMap;
       uniform vec3 accent,roadLight;
       uniform vec2 wheelUp;
       uniform vec4 needleAxes;
       uniform mat4 cabWorld;
+      vec2 upholsteryProjection(vec3 p,bool grip) {
+        return grip ? p.xy+p.z*vec2(.42,.61) : vec2(p.x,p.z+.8*p.y);
+      }
     `+
       shader.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
         float circuit = vSurface.z;
+        // Interpolation can round even a constant tag across a triangle.
+        int materialId = int(floor(.5-circuit));
+        bool vinyl = coupeCabin && materialId == 5;
+        bool pad = coupeCabin && materialId == 6;
+        bool grip = coupeCabin && materialId == 7;
+        bool yarn = coupeCabin && materialId == 8;
+        bool upholstery = vinyl || pad || grip;
+        if (materialId >= 5) circuit = materialId == 8 ? 0. : -1.;
         // Emboss the hide in part space. Project the slope of each pebble
         // into screen space and filter it out where the surface recedes.
         vec3 dx = dFdx(vLocal), dy = dFdy(vLocal);
         float footprint = max(length(dx),length(dy));
         float grain = 0.;
         vec2 relief = vec2(0.);
+        float contact = 1.;
+        float roughnessBias = 0.;
+        float sheenScale = 1.;
         #ifdef ASTRA_ESTATE
         float detail = 1.-smoothstep(.001,.004,fwidth(vLocal.y));
         if (circuit < -3.5) {
@@ -180,7 +247,44 @@ function interiorMaterial(lights) {
           diffuseColor.rgb *= 1. + .19*sin(ring) + .12*sin(1.7*ring) - .23*pore*detail;
         } else
         #endif
-        if (circuit < -.5) {
+        if (upholstery) {
+          // Use metre-scale projections on the dash and the rotating rim.
+          // Both axes use the same repeat length, in metres.
+          float repeatLength = vinyl ? .070 : pad ? .124 : .092;
+          vec2 uv = upholsteryProjection(vLocal,grip)/repeatLength;
+          vec2 du = upholsteryProjection(dx,grip)/repeatLength;
+          vec2 dv = upholsteryProjection(dy,grip)/repeatLength;
+          vec3 emboss = textureGrad(upholsteryMap,uv,du,dv).rgb;
+          grain = (emboss.r-.62)*(vinyl ? .14 : pad ? .36 : .23);
+          diffuseColor.rgb *= 1.+grain;
+          vec2 slope = emboss.gb-vec2(128./255.);
+          relief = vec2(dot(slope,du),dot(slope,dv))*(vinyl ? .045 : pad ? .19 : .115)
+            /max(.0001,max(length(du),length(dv)));
+          if (vinyl) {
+            float seam = -.483-.037*pow(abs(vLocal.x)/.768,4.);
+            float join = 1.-smoothstep(.001,.018,abs(vLocal.z-seam));
+            float windscreen = smoothstep(-.79,-.70,vLocal.z);
+            float underHood = 1.-smoothstep(.255,.335,abs(vLocal.x+.4));
+            contact = (.51+.49*windscreen)*(1.-.34*join)
+              *(1.-.34*underHood*(1.-smoothstep(-.65,-.47,vLocal.z)));
+            diffuseColor.rgb *= vec3(.58,.62,.60);
+            roughnessBias = .21;
+            sheenScale = .42;
+          } else if (pad) {
+            float lip = smoothstep(-.492,-.392,vLocal.z);
+            contact = mix(.76,1.,smoothstep(.68,.89,vLocal.y))*(1.-.25*lip);
+            diffuseColor.rgb *= mix(vec3(1.52,1.02,.75),vec3(1.19,.89,.72),lip);
+            roughnessBias = .053+.083*lip;
+            sheenScale = .77;
+          } else {
+            float held = smoothstep(.41,.92,abs(vLocal.x)/.169);
+            float roll = smoothstep(.155,.172,length(vLocal.xy));
+            contact = mix(.58,1.,roll);
+            roughnessBias = .078-.16*held*roll;
+            sheenScale = .56+.48*held*roll;
+            diffuseColor.rgb *= vec3(.84,.78,.71)*(1.+.13*held*roll);
+          }
+        } else if (circuit < -.5) {
           vec3 cell = mat3(.19,.8,.6, -.8,.36,-.48, -.6,-.48,.64)*vLocal*346.;
           vec3 seed = fract(floor(cell)*vec3(.1031,.103,.0973));
           seed += dot(seed, seed.yzx+33.33);
@@ -198,10 +302,17 @@ function interiorMaterial(lights) {
           diffuseColor.rgb *= on ? accent : vec3(.018);
           if (on) totalEmissiveRadiance += accent * (id>=10 ? mix(1.3,.56,cabNight) : mix(.74,.31,cabNight));
           else if (id<10) totalEmissiveRadiance += accent*.032*cabNight;
+        } else if (yarn) {
+          // Fine twisted yarn with a muted dye and a lit ridge. Fade the
+          // fibres out before the stitch becomes narrower than a pixel.
+          float fibre = cos(2870.*dot(vLocal,vec3(.79,.36,.49)));
+          float resolve = 1.-smoothstep(.00035,.00088,footprint);
+          diffuseColor.rgb *= vec3(.64,.58,.49)*(1.+.18*fibre*resolve);
+          contact = .86;
         } else {
           totalEmissiveRadiance += diffuseColor.rgb*circuit*mix(1.,.39,cabNight);
         }
-      `).replace('#include <roughnessmap_fragment>','float roughnessFactor = vSurface.x + .17*grain;')
+      `).replace('#include <roughnessmap_fragment>','float roughnessFactor = vSurface.x + .17*grain + roughnessBias;')
       .replace('#include <metalnessmap_fragment>','float metalnessFactor = vSurface.y;')
       .replace('#include <normal_fragment_maps>',`
         #include <normal_fragment_maps>
@@ -222,7 +333,7 @@ function interiorMaterial(lights) {
         vec3 reflected=vSurface.y*((.48+1.55*aperture+.78*abs(n.y))*sky+.078*sodium);
         if(circuit<-.5){
           float sheen=.055+.26*max(n.y,0.)+.28*edge*edge+.38*aperture;
-          reflected+=(sky*sheen+sodium*(.013+.028*aperture))*(1.+.73*grain);
+          reflected+=(sky*sheen+sodium*(.013+.028*aperture))*(1.+.73*grain)*sheenScale;
         }
         if(abs(vLocal.z)<.06 && abs(vLocal.x)<.22){
           if(circuit<.5){
@@ -269,7 +380,7 @@ function interiorMaterial(lights) {
             }
           }
         }
-        outgoingLight+=reflected;
+        outgoingLight=(outgoingLight+reflected)*contact;
         #include <opaque_fragment>
       `)
   }
@@ -343,7 +454,7 @@ function speedWindow(b) {
 
 // Fold the skin over the stock dash and sew a second strip into the
 // return. Each thread follows the local curvature of the padded edge.
-function binnacle(b,{estate,dash,yarn}){
+function binnacle(b,{estate,dash,yarn,hood:upholsteredHood}){
   const half=estate ? .273 : .282
   const hood=steps(32,t=>{
     const a=(t-.5)*pi
@@ -360,7 +471,7 @@ function binnacle(b,{estate,dash,yarn}){
     return [-.4+x-fold*Math.sign(x)*edge,y-fold*(1.-edge*.8),depth-.013*edge]
   }
   // The aft lip returns into the shadow around the gauge plate.
-  b.patch(dash,hood.map(p=>[
+  b.patch(upholsteredHood??dash,hood.map(p=>[
     section(p,-.68,.062),section(p,-.609,.006),section(p,-.523,0),
     section(p,-.455,.001),section(p,-.425,.004),section(p,-.402,.012),
     section(p,-.394,.019),section(p,-.392,.023)
@@ -659,7 +770,7 @@ function wheelCover(b,{estate,roadster,wheel,yarn}=standardTrim) {
   }
   const count=96
   b.patch(wheel,steps(count,section))
-  if(!estate)b.patch(yarn,[-.011,.011].map(t=>section(t).map(([x,y,z])=>[x*1.005,y*1.005,z*1.035])))
+  if(!estate)b.patch(yarn===standardTrim.yarn?thread:yarn,[-.011,.011].map(t=>section(t).map(([x,y,z])=>[x*1.005,y*1.005,z*1.035])))
   // The join is inset from the centre of the grip, with each pair of
   // stitches crossing the leather binding towards the hub.
   const point=(theta,r)=>[Math.sin(theta)*r,Math.cos(theta)*r]
@@ -754,6 +865,7 @@ export function createCockpit() {
   const digits=new Int32Array(3)
   const roadLight=object.userData.roadLight=new T.Vector3()
   const lights={digits:{value:digits},accent:{value:new T.Color()},driveMode:{value:4},grade:{value:0},
+    coupeCabin:{value:false},upholsteryMap:{value:upholsteryGrain()},
     radioOn:{value:false},spectrum:{value:new Float32Array(20)},
     cabNight:night,cabWorld:{value:object.matrixWorld},roadLight:{value:roadLight},
     wheelUp:{value:new T.Vector2()},needleAxes:{value:new T.Vector4()}}
@@ -782,6 +894,7 @@ export function createCockpit() {
   const kits=[standard,standard]
   let lastVariant=-1,lastSpeed=-1,gear=0,lastOpening
   function update(speed,steering,variant,time,roadPitch=0,spectrum=null) {
+    lights.coupeCabin.value=variant===0
     lights.radioOn.value=!!spectrum
     if(spectrum)lights.spectrum.value=spectrum
     const mph=Math.abs(speed)*2.236936
