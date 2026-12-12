@@ -45,6 +45,9 @@ import {headlights} from './headlights.js'
 import {setupWeather} from './weather.js'
 import {wetReflections} from './wet-reflection.js'
 import {drizzle} from './drizzle.js'
+import {createOnFoot} from './on-foot.js'
+import {footfalls} from './footfalls.js'
+import {footWater} from './foot-water.js'
 import {footShadows} from './foot-shadows.js'
 import {syncCharacterWeather} from './character-surface.js'
 import {photoMode} from './photo-mode.js'
@@ -128,7 +131,7 @@ player.position.set(startX,ground(startX,startZ)+.02,startZ)
 player.visible=!replay
 let transfer=null, doorBlockedUntil=0, steering=0, lookDelay=0, recent=[]
 
-let ride=null,yaw=startYaw,pitch=startPitch,speed=0,time=0,jump=0,vertical=0,ammo=12,reload=0,aim=0,fire=0,step=0
+let ride=null,yaw=startYaw,pitch=startPitch,speed=0,time=0,ammo=12,reload=0,aim=0,fire=0
 player.rotation.y=-yaw
 function addCar(x,z,a,variant,color,auto=0){
  const obj=car(color,variant,cars.length,weather)
@@ -183,6 +186,7 @@ function collision(hit){
  debris.strike(hit)
 }
 function stepTires(dt){
+ waterSteps.step(dt,weather.wet.value,settings.reduced)
  debris.step(dt,settings.reduced)
  const active=transfer?null:ride
  tracks.step(active,time,slide.gripLoss,weather.wet.value)
@@ -199,6 +203,15 @@ const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 const tram=createCableLine(), coach=createCableCar()
 if(!touring)scene.add(coach.object)
 const traffic=createTraffic({cars,crowd,pose,seed:trafficSeed,tram})
+const walker=createOnFoot(player,ground,p=>
+ wall(p.x,p.z,.4)||blocksTram(tram,p)||cars.some(c=>clearance(p,c)<1.28))
+const soles=footfalls(player,ground)
+const waterSteps=footWater(scene,ground,weather)
+function resetWalk(){
+ walker.reset()
+ soles.reset()
+ player.userData.footfall=null
+}
 const walkers=crowd.map(({p,dir})=>({start:p.clone(),dir}))
 // Leave the coach at the platform while the player is reading the controls
 // on the direct boarding link. Replays and captures always run to schedule.
@@ -247,6 +260,8 @@ function restore(data,restartTrip=false){
  leaveStand()
  drivingView.detach()
  slide.reset()
+ resetWalk()
+ waterSteps.clear()
  tracks.clear()
  smoke.clear()
  debris.clear()
@@ -288,7 +303,7 @@ function restore(data,restartTrip=false){
  else player.userData.animate(time,0)
  traffic.rebuild({p:player.position,ride,tramState:data.cable})
  journey.reset(data.cable)
- speed=steering=jump=vertical=aim=step=fire=lookDelay=reload=0
+ speed=steering=aim=fire=lookDelay=reload=0
  ammo=12
  tracking.reset(data===initial)
  return true
@@ -410,10 +425,11 @@ function nearest(best=5.2){
  return result
 }
 function interact(){
- if(transfer||replay||tram.riding)return
+ if(transfer||replay||tram.riding||walker.busy)return
  if(scope.active)return leaveStand()
- const stand=!ride&&!jump&&standAt(player.position)
+ const stand=!ride&&standAt(player.position)
  if(stand){
+  resetWalk()
   scope.begin(stand)
   keys.clear()
   speed=aim=0
@@ -450,7 +466,8 @@ function interact(){
  }
  doorBlockedUntil=0
  slide.reset()
- steering=speed=jump=vertical=aim=0
+ resetWalk()
+ steering=speed=aim=0
 }
 function refill(){
  if(!reload&&ammo<12){reload=1;sound('reload')}
@@ -485,10 +502,10 @@ function keyCode(e){
  return /^[a-z]$/i.test(e.key)?'Key'+e.key.toUpperCase():e.key
 }
 function leap(){
- if(!ride&&!transfer&&!tram.riding&&!jump){vertical=6;sound('jump')}
+ if(!ride&&!transfer&&!tram.riding)walker.jump()
 }
 function cableAction(){
- if(!ride&&!transfer&&!jump)journey.interact(time)
+ if(!ride&&!transfer&&!walker.busy)journey.interact(time)
 }
 function changeCamera(){
  if(scope.active)scope.cycle()
@@ -599,6 +616,8 @@ canvas.addEventListener('webglcontextrestored',()=>{
  $('#loading')?.remove()
 })
 const held=(...list)=>list.some(k=>keys.has(k))
+const sprinting=()=>held('ShiftLeft','ShiftRight')||pad?.sprint
+const walking=()=>held('KeyQ')||pad?.walk
 function update(dt){
  daylight.step(dt)
  weather.step(dt,time+dt)
@@ -670,22 +689,17 @@ function update(dt){
  ride.obj.userData.drive(dt,speed,steering,clamp((speed-before)/dt,-24,14),slide)
  player.userData.animate(time,0,false,false,0,1)
  }else{
- const move=new V(r,0,-f).normalize().applyAxisAngle(new V(0,1,0),-yaw)
- speed=Math.min(1,Math.hypot(r,f))*(held('ShiftLeft','ShiftRight')||pad?.sprint?9:4.8)
- if(aiming)player.rotation.y=-yaw
- else if(speed)player.rotation.y=Math.atan2(-move.x,-move.z)
- for(const axis of ['x','z']){
- const v=p[axis];p[axis]+=move[axis]*speed*dt
- if(wall(p.x,p.z,.4)||blocksTram(tram,p)||(!jump&&cars.some(c=>clearance(p,c)<1.28)))p[axis]=v
- }
- const airborne=jump>0
- vertical-=17*dt;jump=Math.max(0,jump+vertical*dt)
- if(!jump){vertical=0;if(airborne)sound('land')}
- p.y=ground(p.x,p.z)+jump+.02
- if(speed&&!jump&&time>step){sound('step');step=time+(speed>6?.18:.29)}
+ speed=walker.step(dt,{f,r,yaw,aiming,sprint:sprinting(),walk:walking()})
+ if(walker.takeoff)sound('jump')
  const strideX=-Math.sin(player.rotation.y),strideZ=-Math.cos(player.rotation.y)
  const slope=ground(p.x+strideX,p.z+strideZ)-ground(p.x,p.z)
- player.userData.animate(time,speed,jump>0,aiming,slope)
+ player.userData.animate(time,speed,walker.airborne,aiming,slope)
+ const contact=soles.sample(dt,speed,walker.touchdown,weather.wet.value,settings.reduced)
+ player.userData.footfall=contact
+ if(contact){
+  sound(contact.landing?'land':'step',contact)
+  waterSteps.strike(contact)
+ }
  }
  stepTires(dt)
  if(awaitingPassenger){
@@ -695,7 +709,8 @@ function update(dt){
  traffic.update({dt,time,ride,transfer,p,camera,replay})
  const wasAboard=tram.riding
  const wasCrossing=journey.crossing
- journey.tick(dt,time,ride||transfer||jump)
+ journey.tick(dt,time,ride||transfer||walker.busy)
+ if(!wasAboard && tram.riding)resetWalk()
  if(tram.riding){
   if(wasCrossing?.enter&&!journey.crossing){
    yaw=journey.side===1?0:Math.PI
@@ -787,9 +802,10 @@ function frame(now){
    else if(!drive){
     atlas.keyLabel(!!pad)
     const route=atlas.tick(p,yaw,ride,time)
-    const onFoot=!ride&&!transfer&&!jump
+    const onFoot=!ride&&!transfer&&!walker.busy
     hud(p,yaw,ride,speed,ammo,reload,showAim,transfer?null:nearest(),cars,parks,windingCenter,menu.label,!!pad,
-     route,journey.status(time,onFoot),onFoot&&standAt(p),transfer,time<doorBlockedUntil,slide.lock>0)
+     route,journey.status(time,onFoot),onFoot&&standAt(p),transfer,time<doorBlockedUntil,
+     slide.lock>0,onFoot&&walking()&&!sprinting())
    }
    scene.userData.seconds=time
    updateAudio()

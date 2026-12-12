@@ -208,6 +208,28 @@ function checkRoute(report, result) {
   return maxGap
 }
 
+function checkFootfalls(trips, result) {
+  // Reports from earlier builds have regular pose samples only.
+  if (trips.every(trip => !trip.length)) return
+  const valid = ({mode,footfall:f}) => mode === 'walk' && (f?.side === -1 || f?.side === 1) &&
+    finite(f.x) && finite(f.y) && finite(f.z)
+  if (!trips.every(trip => trip.every(valid))) {
+    result.missing.push('invalid foot contact data')
+    return
+  }
+  const first = trips[0]
+  for (const trip of trips.slice(1)) {
+    if (trip.length !== first.length || trip.some(({step,footfall:f},index) => {
+      const {step:tick,footfall:base} = first[index]
+      return step !== tick || f.side !== base.side || Math.hypot(f.x-base.x,f.y-base.y,f.z-base.z) > .001
+    })) {
+      result.failures.push('foot contacts differ between Wharf trips')
+      return
+    }
+  }
+  result.footfallsPerLoop = first.length
+}
+
 function checkLoops(report, result) {
   // Validate the global clocks before partitioning. A reordered or stray
   // entry must not disappear when each trip is put back on its local clock.
@@ -220,19 +242,22 @@ function checkLoops(report, result) {
     }
   }
   let maxGap = 0
-  const transfers = []
+  const transfers = [], contacts = []
   for (let i=0; i<report.loopCount; i++) {
     const offset = i * lapSteps
     const local = (rows,first) => rows.filter(row => row.step >= offset+first && row.step < offset+first+lapSteps)
       .map(row => ({...row,step:row.step-offset}))
     const lap = { failures:[], missing:[] }
-    const gap = checkRoute({...report, steps:lapSteps, inputs:local(report.inputs,0), poses:local(report.poses,1)}, lap)
+    const poses = local(report.poses,1)
+    contacts.push(poses.filter(p => Object.hasOwn(p,'footfall')))
+    const gap = checkRoute({...report, steps:lapSteps, inputs:local(report.inputs,0), poses}, lap)
     for (const key of ['failures','missing']) {
       for (const issue of lap[key]) result[key].push('Loop ' + (i+1) + ' ' + issue)
     }
     if (lap.transfers) for (const t of lap.transfers) transfers.push({...t, step:t.step+offset})
     maxGap = gap === null || maxGap === null ? null : Math.max(gap,maxGap)
   }
+  checkFootfalls(contacts, result)
   if (transfers.length === 4 * report.loopCount) result.transfers = transfers
   return maxGap
 }

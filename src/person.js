@@ -2,6 +2,7 @@ import * as T from 'three'
 import { pedestrian, pedestrianStyle, pedestrianCount, gaitPeriod, fingerFlex } from './pedestrian.js'
 import { driverPose,holdRail } from './driver-pose.js'
 import { strideTracker } from './player-stride.js'
+import { jumpPose } from './jump-pose.js'
 import { garment, cargoPocket, knitBand } from './character-cloth.js'
 import { jacketMaterial, surfaces } from './character-surface.js'
 import { sculptFace, facialMotion, expression } from './character-face.js'
@@ -285,8 +286,9 @@ export function person(variant=0) {
   }))
   const {lerp,clamp,smoothstep}=T.MathUtils
   let tracker=id?null:strideTracker(root,limbs)
+  const jump=id?null:jumpPose(hips,chest,head,limbs)
   if(id)for(const leg of limbs)leg.hand=leg.fore.children.find(o=>o.isMesh)
-  let phase=id*.137, last, pace=0, gait=0, relaxed=1
+  let phase=id*.137, last, pace=0, gait=0, relaxed=1, lastHeight
   function animate(time,speed=0,jumping=false,aiming=false,slope=0,seated=0,doorReach=0,side=-1,transfer=null) {
     relaxed=jumping||aiming ? 0 : 1-smoothstep(speed,1.5,4.8)
     expression(face,id,time,relaxed)
@@ -301,6 +303,10 @@ export function person(variant=0) {
     const tuck=Math.sin(Math.PI*sit)
     const wheel=tracker && sit?(contact?.cabin??root.parent)?.getObjectByName('Steering wheel'):null
     const steer=wheel?clamp(wheel.rotation.z,-1,1)*sit:0
+    const flight=jump && !transfer && !sit && !latch && !root.userData.rail && root.userData.flight
+    // Leave the stride available to blend into at touchdown. Scripted
+    // poses without a flight controller still accept the jumping flag.
+    if(flight)jumping=false
     const walking=!jumping && !aiming && !(sit || latch || contact)
     // Traffic passes local speeds. Contact tracking measures world metres,
     // so convert at the skeleton boundary, including on the first frame.
@@ -329,6 +335,7 @@ export function person(variant=0) {
     const reach=contact?0:distance*stance*.5*(1-sit-latch)
     if(tracker?.departing)phase=tracker.launch(reach,distance,stance)
     phase=(phase+dt*advance)%1
+    if(jump)phase=jump.advance(flight,phase,stance,advance,tracker.lead,dt)
     const cycle=phase*2*Math.PI
     const wave=Math.cos(cycle)
     const breath=Math.sin(time*2.8+id)*.011
@@ -344,6 +351,12 @@ export function person(variant=0) {
     const clearance=sole/Math.cos(grade)
     let height=femur+tibia+sole-.003+sway*(-.058+.036*bounce+run*(-.012-.081*bounce))
     height-=idle*(.022+.003*Math.cos(time*2.8))
+    // A planted heel can be well behind the hips as a sprint slows.
+    // Ease back up from that low stance when the heel releases. Do this
+    // before solving either leg so both shoes still meet the street.
+    const grounded=!id && walking && !flight && !transfer && !root.userData.rail
+    if(grounded && !tracker.reset && lastHeight!==undefined)
+      height=Math.min(height,lastHeight+dt*(1.32+.19*pace))
     for(const leg of limbs){
       const t=(phase+(leg.s<0?.5:0))%1
       const swing=clamp((t-stance)/(1-stance),0,1)
@@ -358,6 +371,7 @@ export function person(variant=0) {
       leg.pitch=-arc*arc*stride*(.44+run*.78)*(1.19-swing)
       if(tracker && walking)tracker.settle(leg,swing)
       else leg.balance=0
+      if(flight && walking)jump.pushOff(leg,actual)
       if(approach){
         leg.step*=1-approach
         leg.lift*=1-approach
@@ -366,12 +380,13 @@ export function person(variant=0) {
       leg.balance*=1-approach
       leg.plantX=leg.s*(.093+.019*leg.balance)
       let target=leg.step+pivot
-      if(!id)target=tracker.pivot(leg,target,dt,walking && !approach)
+      if(!id)target=tracker.pivot(leg,target,dt,walking && !approach && !flight?.height)
       leg.forward=target-leg.s*hipTravel
       leg.lateral=leg.plantX-leg.s*.093-hips.position.x
       leg.roll=0
       if(tracker && root.userData.ground && (walking || contact?.progress<.1)){
         tracker.place(leg,target,root.userData.ground)
+        if(flight)leg.ankle+=flight.height
         if(contact){
           // Ease the support plane from the street into the cabin frame.
           const align=smoothstep(contact.progress,0,.1)
@@ -386,7 +401,14 @@ export function person(variant=0) {
       // The supporting foot controls the maximum hip height. Keep the
       // recovering leg within reach by bringing the ankle up in flight.
       const extension=Math.sqrt(Math.max(0,(femur+tibia-.004)**2-leg.forward**2-leg.lateral**2))
-      const excess=height-extension-leg.ankle
+      let excess=height-extension-leg.ankle
+      // The forward heel follows a squared arc. Ease into its reach
+      // limit before contact, especially when braking down a hill.
+      if(grounded && excess>0 && leg.step>0 && leg.lift<.16){
+        const lower=excess*(1-smoothstep(Math.sqrt(leg.lift),.03,.4))
+        height-=lower
+        excess-=lower
+      }
       if(tracker && (leg.lift<.005 || tracker.settling))height=Math.min(height,extension+leg.ankle)
       else if(excess>-.02){
         const raised=stride*(excess>.02?excess:(excess+.02)**2/.08)
@@ -394,7 +416,9 @@ export function person(variant=0) {
         leg.lift+=raised
       }
     }
+    lastHeight=grounded?height:undefined
     height-=.146*latch
+    if(flight)height-=jump.drop
     if(contact)height-=.056*smoothstep(contact.progress,.146,.215)*(1-smoothstep(contact.progress,.285,.36))
     // Unweight the seat during a passenger-side crossover, keeping the
     // head tucked below the roof as the hips pass over the center console.
@@ -475,6 +499,7 @@ export function person(variant=0) {
         fore.rotation.x=.09
       }
     }
+    if(flight)jump.pose(flight,aiming)
     if(id && walking){
       // The trunk follows the pelvis, with a small delay in the swing of
       // the arms. Keep the gaze stable as the shoulders rise and fall.

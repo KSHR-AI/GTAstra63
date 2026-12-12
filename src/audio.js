@@ -1,5 +1,5 @@
 // All samples are synthesized locally. No AudioContext exists before a gesture.
-import { block, parks } from './world.js'
+import { parks } from './world.js'
 import { exposure, bayExposure, streetExposure, seeded } from './acoustics.js'
 import { createCableAudio } from './cable-audio.js'
 import { createVehicleAudio } from './vehicle-audio.js'
@@ -9,10 +9,10 @@ import { createCafeAudio } from './cafe-audio.js'
 import { createWaterfrontAudio } from './waterfront-audio.js'
 import { createNightAudio } from './night-audio.js'
 import { night } from './daylight.js'
-import { driveHalfWidth, isDrive, pathCenter, windingCenter } from './street-surface.js'
+import { createFootAudio, surfaceAt } from './foot-audio.js'
 
-let context, output, master, exterior, cabin, vehicle, impacts
-let city, wind, surf, level=1, foot=.1, surface='step', pace=0
+let context, output, master, exterior, cabin, vehicle, impacts, footsteps
+let city, wind, surf, level=1, surface='asphalt', pace=0
 let nextTraffic=0, trafficWave, bay, bayGain, street=1
 let fieldTime=-1, launch, cableAudio, waterfront, rainAudio, cafeAudio, nightAudio
 const variation=seeded(631)
@@ -30,13 +30,6 @@ const layers = {
   close: [[.24,.27,112,54,.22], [.1,.14,540,260,.77,.018], [.07,.093,1810,770,.65,.045], [.4,.08,78,71,.14,.049]],
   jump: [[.14,.07,280,680,1], [.065,.076,96,55,.31]],
   reload: [[.071,.14,1380,650,.6], [.12,.13,670,450,.75,.19], [.08,.14,460,180,.69,.29]],
-  step: [[.086,.08,98,54,.28], [.09,.048,1210,820,1,.018]],
-  concrete: [[.09,.085,152,96,.32], [.06,.042,2370,910,.91,.009], [.07,.042,310,130,.74,.052]],
-  tile: [[.075,.065,189,110,.21], [.052,.051,2140,1340,.74,.006], [.11,.028,475,301,.46,.046]],
-  brick: [[.11,.088,125,86,.43], [.1,.064,1440,460,.93,.01], [.04,.049,1960,530,.91,.063]],
-  grass: [[.1,.046,84,57,.56], [.21,.046,1190,285,1,.028], [.064,.025,3200,830,1,.062]],
-  plank: [[.18,.091,137,128,.23], [.12,.047,364,311,.33,.009], [.06,.055,1330,580,1,.025]],
-  timber: [[.29,.09,116,84,.3], [.15,.054,288,237,.27,.008], [.08,.046,1400,680,1,.019], [.17,.022,429,317,.58,.075]],
   seam: [[.13,.069,131,59,.43], [.065,.043,1340,620,.87,.014], [.18,.023,597,573,.19,.02]],
   bird: [[.118,.029,2480,3990,.012], [.096,.018,3680,2620,.018,.116], [.16,.027,2890,3890,.014,.27]],
   cricket: [[.053,.012,4170,4110,.063], [.05,.011,4160,4110,.053,.042], [.04,.009,4150,4100,.082,.083]],
@@ -140,6 +133,7 @@ function start(Context) {
   }
   vehicle=createVehicleAudio(context,output,{gain,lowpass,noise,engineTone,pan,target})
   impacts=createImpactAudio(context,output)
+  footsteps=createFootAudio(context,output)
   rainAudio=createRainAudio(context,output,{texture,gain,lowpass,pan,target})
   cafeAudio=createCafeAudio(context,output,{gain,lowpass,pan,target})
   city=noise(cabin,190)
@@ -159,6 +153,7 @@ function start(Context) {
       targets.set(master.gain,0)
       vehicle.silence()
       impacts.silence()
+      footsteps.silence()
       rainAudio()
       cafeAudio()
       nightAudio?.()
@@ -220,36 +215,20 @@ export function sound(event,hit) {
   }
   if(!context||!level||document.hidden)return
   if(event==='crash')return impacts.play(hit)
-  if(event!=='land'&&!Object.hasOwn(layers,event))return
+  if(event==='step'||event==='land'){
+    if(context.state==='running')footsteps.play(event,hit,surface,pace)
+    return
+  }
+  if(!Object.hasOwn(layers,event))return
   const now=context.currentTime
   if(now-lastPlayed.get(event)<.04)return
   lastPlayed.set(event,now)
   const rate=.92+(originalEffects(event)?Math.random():variation())*.16
-  if(event==='step'||event==='land'){
-    foot=-foot
-    if(event==='land')play(surface,output,rate*.8,1.75)
-    else play(surface,output,rate,pace>6?1.32:1,foot)
-  }else play(event,output,rate)
+  play(event,output,rate)
 }
 
 export function engine(speed,time=context?.currentTime) {
   if(context)vehicle.engine(speed,time)
-}
-
-function material(x,z) {
-  if(z<=-300){
-    // Timber rings longer between the pier's rows of piles.
-    const span=(-300-z)/4.95
-    return Math.abs(span-Math.round(span))<.15?'plank':'timber'
-  }
-  if(z<=-286)return 'concrete'
-  const a=block(x), b=block(z)
-  const span=Math.max(Math.abs(x-a),Math.abs(z-b))
-  if(span>22)return 'step'
-  if(isDrive(a,b)&&Math.abs(x-windingCenter(z))<=driveHalfWidth)return 'brick'
-  if(span>18||!parks.has(a+','+b))return 'concrete'
-  if(a===30&&Math.abs(x-pathCenter(a,z-b))<2)return 'brick'
-  return 'grass'
 }
 
 // Sample both ends of each axle. A crossing can catch the front tires,
@@ -453,6 +432,7 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,ins
     waterfront()
     vehicle.silence()
     impacts.silence()
+    footsteps.silence()
     rainAudio()
     cafeAudio()
     nightAudio?.()
@@ -463,7 +443,7 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,ins
   target(master.gain,level,.025)
   pace=Math.abs(speed)
   const room=cafeAudio(ride||tram?.riding?null:p,yaw,time,baristaTime)
-  surface=room>.5?'tile':material(p.x,p.z)
+  surface=room>.5?'tile':surfaceAt(p.x,p.z)
   const wet=weather?.wet.value??0
   if(ride){
     const rough=surface==='brick'||surface==='grass'

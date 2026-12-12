@@ -65,6 +65,8 @@ Compare these fields in the exported `startup` block. Times are in milliseconds 
 
 For the memory check choose **Wharf memory check** or use the ten-trip link. Simulation time, actors and the camera reset at each departure. The tab, renderer and loaded district stay alive. Each return samples the same point after the final draw. The file retains all 72,000 simulation steps in a single timeline with 40 vehicle transfers. The checker verifies each trip. Compare `startup.loops` after the first warm-up lap and investigate any continued rise in tracked storage, geometry, texture or program counts. A partial GL estimate omits some allocations. The optional JS heap includes the growing recording and can fluctuate with garbage collection. Record process and driver memory independently.
 
+**Matching footfalls per trip** counts the shoe contacts on one round trip when all ten trips agree. The checker compares the planted foot, the simulation tick within the trip and the contact position to within 1 mm. A mismatch flags a change in the walk, even when the cars stop at the same places. Older recordings without shoe contacts omit this measurement.
+
 For a functional check only, append `&step` to the ten-trip link. This still runs every simulation tick but draws once per five simulation seconds. It can miss short-lived rendering problems. Both startup and repeated trips are diagnostic runs.
 
 ## Compare camera paths

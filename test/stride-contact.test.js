@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector3 } from 'three'
 import { person } from '../src/person.js'
+import { createOnFoot } from '../src/on-foot.js'
 
 const sole=foot=>foot.localToWorld(new Vector3(0,-.086,-.05))
 
@@ -55,5 +56,44 @@ test('a slow analogue push-off retains support until the actual swing',()=>{
     player.position.z-=.22/60
     player.userData.animate(.1+i/60,.22)
     assert.ok(sole(foot).distanceTo(contact)<.001)
+  }
+})
+
+test('a planted sole stays put as the controller accelerates, turns and brakes',()=>{
+  const cases={
+    walk:{walk:true},run:{},sprint:{sprint:true},
+    curve:{turn:2.2},shuffle:{turn:2.2,walk:true,input:.24}
+  }
+  for(const hz of [30,60,120])for(const grade of [-.3,0,.3]){
+    for(const [mode,{walk,sprint,turn=0,input=1}] of Object.entries(cases)){
+      const player=person(), ground=(x,z)=>-grade*z
+      player.position.y=.02
+      player.userData.ground=ground
+      player.userData.animate(0,0,false,false,grade)
+      const walker=createOnFoot(player,ground,()=>false)
+      const feet=[-1,1].map(s=>{
+        const foot=player.getObjectByName('foot'+s)
+        return {foot,last:sole(foot),contacts:0}
+      })
+      for(let i=1;i<=2*hz;i++){
+        const speed=walker.step(1/hz,{
+          f:i<hz?input:0,r:0,yaw:turn*Math.min(1,i/hz),sprint,walk
+        })
+        player.userData.animate(i/hz,speed,false,false,grade*Math.cos(player.rotation.y))
+        for(const shoe of feet){
+          const point=sole(shoe.foot)
+          const loaded=point.y-ground(point.x,point.z)<.005
+          if(loaded && shoe.last){
+            assert.ok(point.distanceTo(shoe.last)<.01,`${mode} at ${hz} Hz, grade ${grade}, frame ${i}`)
+            if(speed>.1)shoe.contacts++
+          }
+          shoe.last=loaded?point:null
+        }
+      }
+      for(const shoe of feet){
+        assert.ok(shoe.contacts>hz*.08)
+        assert.ok(shoe.last,'both shoes settled')
+      }
+    }
   }
 })

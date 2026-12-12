@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Scene, Vector3 } from 'three'
 import { createCornerDrive, cornerSpawn } from '../src/corner-drive.js'
+import { createOnFoot } from '../src/on-foot.js'
 import { seedDistrict } from '../src/district.js'
 import { createTraffic, clearance } from '../src/traffic.js'
 import { createCableLine, blocksTram } from '../src/cable-line.js'
@@ -38,6 +39,8 @@ function trip(stress) {
   const player = person(), tram = createCableLine()
   const {x,z} = cornerSpawn
   player.position.set(x,ground(x,z)+.02,z)
+  player.rotation.y = -cornerSpawn.yaw
+  player.userData.ground = ground
   scene.add(player)
   seedDistrict({
     stress,
@@ -60,7 +63,14 @@ function trip(stress) {
   const presses = []
   const distance = c => Math.hypot(c.p.x-player.position.x,c.p.z-player.position.z)
   const samples = []
-  for (let tick=0; tick<5400; tick++) {
+  let tick = 0
+  function checkWalker(p) {
+    assert.ok(!wall(p.x,p.z,.4) && !blocksTram(tram,p) && cars.every(c=>clearance(p,c)>=1.28),
+      'walker blocked at tick '+tick)
+    return false
+  }
+  const walker = createOnFoot(player,ground,checkWalker)
+  for (; tick<5400; tick++) {
     play(tick,keys,()=>{
       presses.push(tick)
       assert.ok(!transfer)
@@ -75,6 +85,7 @@ function trip(stress) {
       assert.ok(route)
       transfer = beginTransfer(coupe,player,route,!ride)
       ride = ride ? null : coupe
+      walker.reset()
       speed = steering = 0
     })
     time += dt
@@ -99,13 +110,12 @@ function trip(stress) {
       pose(ride)
       ride.obj.userData.drive(dt,speed,steering,clamp((speed-before)/dt,-24,14))
     } else {
-      const move = new Vector3(r,0,-f).normalize().applyAxisAngle(new Vector3(0,1,0),-yaw)
-      for (const axis of ['x','z']) {
-        p[axis] += move[axis]*4.8*dt
-        assert.ok(!wall(p.x,p.z,.4) && !blocksTram(tram,p) && cars.every(c=>clearance(p,c)>=1.28),
-          'walker blocked at tick '+tick)
-      }
-      p.y = ground(p.x,p.z)+.02
+      const aiming = keys.has('Aim')
+      const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight')
+      speed = walker.step(dt,{f,r,yaw,sprint,walk:keys.has('KeyQ'),aiming})
+      if (!speed) checkWalker(p)
+      const slope = ground(p.x-Math.sin(player.rotation.y),p.z-Math.cos(player.rotation.y))-ground(p.x,p.z)
+      player.userData.animate(time,speed,walker.airborne,aiming,slope)
     }
     traffic.update({dt,time,ride,transfer,p})
     if (!transfer) {

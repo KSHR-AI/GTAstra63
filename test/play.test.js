@@ -110,8 +110,10 @@ test('settings validate saved bindings and use the OS motion preference by defau
  const defaults=preferences(null,true)
  assert.equal(defaults.reduced,true)
  const data={mapping:{...defaults.mapping,KeyE:'KeyQ'},volume:2,sensitivity:.1}
+ delete data.mapping.KeyQ
  const next=preferences(data)
  assert.equal(next.mapping.KeyE,'KeyQ')
+ assert.equal(next.mapping.KeyQ,'KeyE')
  assert.equal(next.volume,1)
  assert.equal(next.sensitivity,.25)
  for(const bad of ['KeyH','Space','<x>','ArrowUp']){
@@ -128,7 +130,7 @@ test('standard pad maps axes, analog triggers and button edges without repeats',
  try{
   Object.defineProperty(globalThis,'navigator',{configurable:true,value:{getGamepads:()=>pads}})
   const poll=createController()
-  buttons[2].pressed=buttons[3].pressed=buttons[8].pressed=buttons[9].pressed=true
+  buttons[4].pressed=buttons[2].pressed=buttons[3].pressed=buttons[8].pressed=buttons[9].pressed=true
   buttons[7].value=.75
   buttons[6].value=.25
   const input=poll()
@@ -139,6 +141,7 @@ test('standard pad maps axes, analog triggers and button edges without repeats',
   assert.ok(input.use&&input.pause&&input.map&&input.camera)
   const held=poll()
   assert.ok(!held.use&&!held.pause&&!held.map&&!held.camera)
+  assert.ok(held.walk)
   pads.pop()
   assert.equal(poll(),null)
   pads.push(pad)
@@ -216,7 +219,7 @@ test('adding the map, cockpit, cable, weather, photo and clip shortcuts preserve
  old.KeyE='KeyT'
  const settings=preferences({mapping:old})
  for(const [key,value] of Object.entries(old))assert.equal(settings.mapping[key],value)
- assert.equal(new Set(Object.values(settings.mapping)).size,16)
+ assert.equal(new Set(Object.values(settings.mapping)).size,17)
  assert.deepEqual(preferences(settings),settings)
 })
 
@@ -227,5 +230,5 @@ test('a layout that already uses B to move gets an independent clip shortcut',()
  const {mapping}=preferences({mapping:old})
  assert.equal(mapping.KeyW,'KeyB')
  assert.equal(mapping.KeyB,'KeyW')
- assert.equal(new Set(Object.values(mapping)).size,16)
+ assert.equal(new Set(Object.values(mapping)).size,17)
 })

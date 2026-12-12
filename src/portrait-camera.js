@@ -46,6 +46,13 @@ export function portraitCamera(camera){
     return false
   }
 
+  function clearAngle(offset,distance){
+    for(let i=1;i<=24;i++)for(const sign of [-1,1]){
+      const angle=yaw+sign*i*Math.PI/24
+      if(place(angle,offset,distance))return angle
+    }
+  }
+
   function compose(){
     if(!saved)return
     const aspect=camera.aspect
@@ -57,9 +64,21 @@ export function portraitCamera(camera){
     let distance=desired,angle=yaw,offset=right,limited=false
     if(!place(angle,offset,distance)){
       limited=true
+      // Whole-body shots need enough room for the requested framing
+      // even with the widest lens. Try another bearing before cropping
+      // a runner to their jacket as a cable car moves past.
+      let nearest=radius
+      if(shot&&!vehicle&&!shot.point){
+        const minimum=Math.min(desired,Math.max(radius,height/(2*Math.tan(Math.PI*33/180))))
+        const bearing=place(angle,offset,minimum)?angle:clearAngle(offset,minimum)
+        if(bearing!==undefined){
+          angle=bearing
+          nearest=minimum
+        }
+      }
       // Don't squeeze the camera inside the subject. Relinquish pan before
       // looking for another clear bearing around a close wall or cable car.
-      if(!place(angle,offset,radius)){
+      if(nearest===radius&&!place(angle,offset,radius)){
         if(offset&&place(angle,0,radius)){
           let lo=0,hi=1
           for(let i=0;i<8;i++){
@@ -70,14 +89,10 @@ export function portraitCamera(camera){
           offset=right*lo
         }else{
           offset=0
-          let found=false
-          for(let i=1;i<=24&&!found;i++)for(const sign of [-1,1]){
-            angle=yaw+sign*i*Math.PI/24
-            if(place(angle,offset,radius)){found=true;break}
-          }
+          angle=clearAngle(offset,radius)
           // Leave the last safe camera in place if an enclosed subject
           // has no valid exterior shot, keeping HUD measurements available.
-          if(!found){
+          if(angle===undefined){
             const d=camera.position.distanceTo(subject)
             const h=2*d*Math.tan(camera.getEffectiveFOV()*Math.PI/360)
             frame={distance:d,height:h,width:h*aspect,focalLength:Math.round(camera.getFocalLength()*camera.zoom),
@@ -86,7 +101,7 @@ export function portraitCamera(camera){
           }
         }
       }
-      let lo=radius,hi=desired
+      let lo=nearest,hi=desired
       for(let i=0;i<9;i++){
         const d=(lo+hi)/2
         if(place(angle,offset,d))lo=d

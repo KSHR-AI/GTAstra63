@@ -185,6 +185,7 @@ function summarize(file, data) {
     stat('Camera samples', result.camera.samples)
   }
   if (Number.isFinite(result.maxTireGapM)) stat('Max tire gap (mm)', format(result.maxTireGapM*1000))
+  if (result.footfallsPerLoop) stat('Matching footfalls per trip', result.footfallsPerLoop)
   if (sustained && !stepped) {
     const change = sustained.medianIntervalChangePct
     stat('Minutes 2–6 (ms)', format(sustained.warmed.medianMs))

@@ -156,6 +156,7 @@ const trim=`
 export function wetPaving(materials,weather){
   if(!weather?.wet)return materials
   const hollows={value:drainageMap()}
+  weather.hollows=hollows
   const defaults={value:0}
   // Narrow raised trim sheds water. Keep it dark and glossy without
   // calculating the large-surface pooling and projected reflections.

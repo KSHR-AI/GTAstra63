@@ -4,6 +4,7 @@ import { Scene, Vector3, MeshLambertMaterial, PerspectiveCamera } from 'three'
 import { createWharfDrive } from '../src/wharf-drive.js'
 import { createDrive } from '../src/replay.js'
 import { vehicleMotion } from '../src/vehicle-motion.js'
+import { createOnFoot } from '../src/on-foot.js'
 import { followCamera } from '../src/follow-camera.js'
 import { pier } from '../src/pier.js'
 import { seedDistrict } from '../src/district.js'
@@ -91,7 +92,14 @@ function trip(stress) {
   assert.equal(wagon.variant,2)
   assert.deepEqual([wagon.p.x,wagon.p.z,wagon.a],[-6.6,-279,Math.PI])
 
-  for (let tick=0; tick<7200; tick++) {
+  let tick = 0
+  function checkWalker(p) {
+    assert.ok(!wall(p.x,p.z,.4) && !blocksTram(tram,p) && cars.every(c=>clearance(p,c)>=1.28),
+      'walker blocked at tick '+tick)
+    return false
+  }
+  const walker = createOnFoot(player,ground,checkWalker)
+  for (; tick<7200; tick++) {
     play(tick,keys,()=>{
       assert.ok(!transfer)
       let vehicle = ride
@@ -113,6 +121,7 @@ function trip(stress) {
       assert.ok(route)
       transfer = beginTransfer(vehicle,player,route,!ride)
       ride = ride ? null : vehicle
+      walker.reset()
       speed = steering = 0
     })
     time += dt
@@ -148,23 +157,19 @@ function trip(stress) {
       pose(ride)
       ride.obj.userData.drive(dt,speed,steering,clamp((speed-before)/dt,-24,14))
     } else {
-      const move = new Vector3(r,0,-f).normalize().applyAxisAngle(new Vector3(0,1,0),-yaw)
-      speed = Math.min(1,Math.hypot(r,f))*(keys.has('ShiftLeft') ? 9 : 4.8)
-      if (speed) {
-        player.rotation.y = Math.atan2(-move.x,-move.z)
+      const {x,z} = p, aiming = keys.has('Aim')
+      const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight')
+      speed = walker.step(dt,{f,r,yaw,sprint,walk:keys.has('KeyQ'),aiming})
+      if (!speed) checkWalker(p)
+      else {
+        const move = new Vector3(p.x-x,0,p.z-z).normalize()
         const facing = new Vector3(0,0,-1).applyQuaternion(player.quaternion)
         assert.ok(facing.dot(move)>.9999, 'player turned away from travel at tick '+tick)
       }
-      for (const axis of ['x','z']) {
-        p[axis] += move[axis]*speed*dt
-        assert.ok(!wall(p.x,p.z,.4) && !blocksTram(tram,p) && cars.every(c=>clearance(p,c)>=1.28),
-          'walker blocked at tick '+tick)
-      }
-      p.y = ground(p.x,p.z)+.02
       // The exported replay samples every sixth tick. Check the frames
       // between those samples too, especially the first step after a door.
       const slope=ground(p.x-Math.sin(player.rotation.y),p.z-Math.cos(player.rotation.y))-ground(p.x,p.z)
-      player.userData.animate(time,speed,false,false,slope)
+      player.userData.animate(time,speed,walker.airborne,aiming,slope)
       for(const shoe of shoes){
         const sole=shoe.foot.localToWorld(new Vector3(0,-.086,-.054))
         const gap=sole.y-ground(sole.x,sole.z)
@@ -197,7 +202,7 @@ function trip(stress) {
   }
   for(const shoe of shoes)assert.ok(shoe.grounded>1000)
   assert.deepEqual(presses,[30,2430,4280,5797])
-  assert.deepEqual(completed,[128,2529,4378,5895])
+  assert.deepEqual(completed,[127,2529,4378,5895])
   assert.deepEqual(crossings,[-240,-180,-120,-60,0,60])
   assert.ok(!ride && !transfer)
   assert.ok(Math.hypot(coupe.p.x-.1881,coupe.p.z+278.5696)<.01)

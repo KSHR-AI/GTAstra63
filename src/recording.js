@@ -18,7 +18,7 @@ const tripSteps = wharfSeconds * 60
 
 const controls = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight',
-  'ShiftLeft', 'ShiftRight', 'KeyZ', 'KeyX', 'KeyE', 'Space', 'Aim', 'Fire',
+  'ShiftLeft', 'ShiftRight', 'KeyQ', 'KeyZ', 'KeyX', 'KeyE', 'Space', 'Aim', 'Fire',
   'KeyF', 'KeyR', 'KeyH', 'KeyG', 'KeyC', 'KeyT'
 ])
 const round = value => Math.round(value * 1e5) / 1e5
@@ -91,13 +91,17 @@ export function createTrace({ player, camera, cars, seconds, scripted, circuit=f
     afterStep({ride, transfer, speed, yaw, pitch, steering, tram, scope, slide}) {
       const step = ++trace.steps
       const mode = tram?.riding ? 'cable' : transfer ? (transfer.enter ? 'enter' : 'exit') : ride ? 'drive' : 'walk'
+      const flight=mode==='walk'&&player.userData.flight
+      const footfall=mode==='walk'&&player.userData.footfall
       const sampledCollision = collisions.samples.at(-1)?.step === step - 1
       const inTurn=route==='slide' && step>=startTurn && step<=stopTurn
-      if (step % cadence && mode === lastMode && !sampledCollision && !inTurn) return
+      if (step % cadence && mode === lastMode && !sampledCollision && !inTurn && !flight && !footfall) return
       lastMode = mode
       const vehicle = ride || transfer?.car
       const wheels = vehicle?.obj.userData.wheelHeights
       poses.push({
+        ...(flight?{flight:{...flight}}:{}),
+        ...(footfall?{footfall}:{}),
         ...(scope?.active ? {lookout:{bearing:scope.bearing,zoom:round(scope.zoom)}} : {}),
         ...(tram && !scripted ? {cable:{position:vector(tram.p),speed:round(tram.velocity),station:tram.stopped?tram.current:null,next:tram.next}} : {}),
         step, mode, position: vector(ride?.p || player.position), speed: round(speed),

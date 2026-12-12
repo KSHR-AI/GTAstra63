@@ -5,10 +5,13 @@ import {axle,radius,track} from './car-model.js'
 // driver's head follows the cabin springs and the hub follows the road.
 export function photoShots(player,ride,door){
   const face=player.getObjectByName('head').localToWorld(new Vector3(0,.157,-.048))
+  const height=player.userData.flight?.height??0
   if(!ride)return [
     {name:'Portrait',yaw:.24,pitch:.026,scale:.53,point:face,sharp:.135},
     {name:'Full length',yaw:-.49,pitch:-.061,scale:2.95,up:-.54},
-    {name:'Street',yaw:Math.PI-.39,pitch:.072,scale:4.52,up:-.28}
+    {name:'Street',yaw:Math.PI-.39,pitch:.072,scale:4.52,up:-.28},
+    {name:'Stride',yaw:-1.34,pitch:-.058,scale:3.32,up:-.58-height*.37},
+    {name:'Overhead',yaw:Math.PI-.47,pitch:.96,scale:3.12,up:-.83-height*.42}
   ]
   const hub=ride.obj.localToWorld(new Vector3(-track,radius+ride.obj.userData.wheelHeights[0],-axle))
   const wheel={name:'Front wheel',yaw:-1.13,pitch:-.021,scale:.495,point:hub,sharp:.39}

@@ -137,7 +137,31 @@ test('ten trips reuse the Wharf checks on global clocks at both draw cadences',(
     assert.equal(checked.transfers.length,40)
     assert.equal(checked.transfers.at(-1).step,9*7200+5798)
     assert.equal(checked.maxTireGapM,.02)
+    assert.equal(checked.footfallsPerLoop,undefined)
   }
+})
+
+test('ten trips compare foot identity, tick and position when the recording includes contacts',()=>{
+  const r = report(true,true)
+  const contacts = r.poses.filter(p=>p.step%7200===12)
+  for (const [i,p] of contacts.entries()) p.footfall = {side:1,x:-1.6,y:53+1e-12*i,z:74}
+  assert.equal(checkDrive(r).footfallsPerLoop,1)
+  const p = contacts[4]
+  for (const change of [{side:-1},{x:-1.602},null]) {
+    const original = p.footfall
+    if (change) p.footfall = {...original,...change}
+    else delete p.footfall
+    const result = checkDrive(r)
+    assert.equal(result.footfallsPerLoop,undefined)
+    assert.ok(result.failures.includes('foot contacts differ between Wharf trips'))
+    p.footfall = original
+  }
+  const later = r.poses.find(q=>q.step===p.step+6)
+  later.footfall = p.footfall
+  delete p.footfall
+  assert.ok(checkDrive(r).failures.includes('foot contacts differ between Wharf trips'))
+  later.footfall = {side:1,x:0,z:0}
+  assert.ok(checkDrive(r).missing.includes('invalid foot contact data'))
 })
 
 test('a good first lap cannot mask later transfer, input, return and contact errors',()=>{

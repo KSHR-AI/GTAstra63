@@ -197,3 +197,24 @@ test('depth of field follows the lens, widens for vehicles and caps blur at macr
   assert.ok(car[0]>face[0]&&car[1]>face[1])
   assert.ok(car.every(Number.isFinite))
 })
+
+test('a passing cable car leaves the Stride and Overhead shots wide enough for the whole runner',()=>{
+  const player=new Group(),head=new Group(),camera=cameraFor(),view=portraitCamera(camera)
+  head.name='head'
+  player.add(head)
+  const tram=createCableLine()
+  const x=-1.6,z=tram.p.z
+  player.position.set(x,0,z)
+  view.start(new Vector3(x,1.48,z),.45,flat,(a,b)=>blocksTram(tram,{x:a,z:b},.18))
+  const angles=photoShots(player)
+  for(const name of ['Stride','Overhead']){
+    const frame=view.frameShot(angles.find(shot=>shot.name===name))
+    assert.equal(frame.shot,name)
+    assert.ok(frame.height>2.7)
+    for(const y of [0,1.91]){
+      const p=new Vector3(x,y,z).project(camera)
+      assert.ok(Math.abs(p.y)<1 && Math.abs(p.x)<1)
+    }
+    assert.ok(!blocksTram(tram,camera.position,.18))
+  }
+})

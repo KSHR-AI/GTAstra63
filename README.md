@@ -10,7 +10,9 @@ For a copy you can open from disk, run `npm run portable`. Copy `dist/Grand Thef
 
 ## Free roam
 
-Move or drive with WASD or the arrows. Shift sprints. Space jumps on foot and brakes while driving. E takes the nearest car or gets out. Once seated, press C to switch between the chase camera and the driver’s seat. Drag the right mouse button to look around, or use Z and X to turn. Left click or F fires, R reloads. H hides or restores the HUD.
+Move or drive with WASD or the arrows. Hold **Q** to walk, release it to jog or hold **Shift** to sprint. Space jumps on foot and brakes while driving. E takes the nearest car or gets out. Once seated, press C to switch between the chase camera and the driver’s seat. Drag the right mouse button to look around, or use Z and X to turn. Left click or F fires, R reloads. H hides or restores the HUD.
+
+Walk along the [wet cable car tracks](http://127.0.0.1:4173/?weather=rain) or cross to the sidewalk. Listen for changes in the footfalls on rails, stone, grass and the timber pier. On wet pavement, each planted shoe leaves a brief print and throws spray. Reduced camera motion disables the spray and keeps the camera closer to street level while jumping.
 
 While driving, hold **Shift** as you steer to pull the handbrake. Release it and steer back toward the road to regain grip. Space remains the foot brake. The rear tires leave tracks on the street. Reduced camera motion also turns off tire smoke.
 
@@ -44,13 +46,13 @@ Start at Russian Hill, take the gold coupe and drive over the crest. Turn left a
 
 Press **Esc** or the pause button to save, load, restart, switch graphics, reduce camera motion, adjust sound and look sensitivity or remap movement, interaction, map and car camera keys. Saving uses one slot per browser origin. Loading restores your location, view, selected car and the district’s vehicle positions. Your vehicle resumes stopped and pedestrians restart their routines. Restarting on foot preserves the last manual save. Clearing site data deletes it.
 
-On a standard gamepad use the left stick to move and steer, the right stick to look, right and left triggers to accelerate and reverse, A to jump or brake, B to sprint or pull the handbrake, Y to enter or exit, X to switch cameras, RB for the cable car and Menu to pause. Select opens the map. Left and right on the directional pad switch map layers. Move up or down on the directional pad to select a destination and press A to navigate or B to go back. Some browsers need a keyboard or mouse gesture to enable sound.
+On a standard gamepad use the left stick to move and steer, the right stick to look, right and left triggers to accelerate and reverse, LB to walk, A to jump or brake, B to sprint or pull the handbrake, Y to enter or exit, X to switch cameras, RB for the cable car and Menu to pause. Select opens the map. Left and right on the directional pad switch map layers. Move up or down on the directional pad to select a destination and press A to navigate or B to go back. Some browsers need a keyboard or mouse gesture to enable sound.
 
 ## Photo mode
 
 Press **P** or choose **Photo mode** from the pause menu when on foot, in a car or partway through opening a car door. The city freezes while you compose the picture. The driver stays visible in exterior photos from the cockpit. **Esc** or the photo shortcut returns to the original camera and resumes the action. You can also [start in Photo Mode](http://127.0.0.1:4173/?photo).
 
-Press **C** or click **Angle** to cycle through portrait, full-length and street views on foot. In a car, try the front wheel, driver, rear, rear wheel and front views. During entry or exit the first angle frames the open side of the car. The portrait and driver views focus on the face. The wheel views follow the left hubs, including changes in suspension height. In tight parking spaces or on steep slopes the camera moves closer or changes angle to avoid obstacles.
+Press **C** or click **Angle** to cycle through portrait, full-length, street, stride and overhead views on foot. Try **Stride** during a jump to see the runner in profile, or **Overhead** as a shoe touches a puddle. In a car, try the front wheel, driver, rear, rear wheel and front views. During entry or exit the first angle frames the open side of the car. The portrait and driver views focus on the face. The wheel views follow the left hubs, including changes in suspension height. In tight parking spaces or on steep slopes the camera moves closer or changes angle to avoid obstacles.
 
 Drag or use the arrow keys to orbit. Shift-drag or use WASD to pan, scroll or press + and − to zoom, and press R to reset. On a touchscreen, use two fingers to pan and pinch. Toggle **Grid** for thirds and **Depth** to soften the background. The depth effect uses an additional rendering pass on stills in Air. It has no effect on the simulation.
 

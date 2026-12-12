@@ -46,6 +46,9 @@ export function strideTracker(root,limbs){
       for(const leg of limbs){
         leg.delay=leg===firstLeg?0:.127
         leg.from=leg.step
+        leg.fromX=leg.plantX
+        leg.pinned=false
+        leg.recovery=0
         // Fold a long airborne stride inward before lowering the heel.
         // A grounded shoe keeps all of its original forward reach.
         leg.landing=lerp(leg.from,clamp(leg.from,-.26,.26),smoothstep(leg.lift,.007,.1))
@@ -86,9 +89,11 @@ export function strideTracker(root,limbs){
       const arc=Math.sin(Math.PI*t)
       const land=leg.delay?1-smoothstep(elapsed,0,.1):1-t
       const initial=leg.delay?lerp(leg.landing,leg.from,land):leg.from
-      const travel=Math.hypot(initial-rest,.03*(1-leg.spread))
+      const restX=.112*leg.s
+      const travel=Math.hypot(initial-rest,restX-leg.fromX,.01*(1-leg.spread))
       leg.step=lerp(initial,rest,t)
       leg.balance=lerp(leg.spread,1,t)
+      leg.restX=lerp(leg.fromX,restX,t)
       // If a run stops in flight, land the lower shoe before asking it
       // to take a recovery step. Never hang on to its airborne height.
       leg.lift=leg.height*land+arc*Math.min(.083,.27*travel)
@@ -100,47 +105,56 @@ export function strideTracker(root,limbs){
     }
   }
 
-  // A sharp turn or a grade break changes the nominal ankle position.
+  // A turn, grade break or change of stride length moves the nominal ankle.
   // Keep the supporting sole over its old world point until toe-off.
   // A reversal can take that point behind the other leg in one tick.
   // In that case push off early and carry the foot into the next swing.
   function pivot(leg,target,dt,enabled){
-    const offset=.054,duration=.116
+    const offset=.054,duration=.116,loaded=leg.lift<.004
     if(reset || !tracked || !enabled){
       leg.support=leg.pinned=false
       leg.recovery=0
-      return target
+      if(!enabled)return target
     }
+    if(!moving && elapsed<.32)leg.plantX=leg.restX
     const gradeShift=target-leg.step
-    const cut=leg.support && (Math.abs(yaw)>.06 || Math.abs(leg.gradeShift-gradeShift)>.02)
-    leg.gradeShift=gradeShift
-    if(leg.pinned || (cut && moving && leg.lift<.008)){
+    if(leg.support && moving && loaded){
       const dx=leg.contactX-x, dz=leg.contactZ-z
       const across=dx*cos-dz*sin
       const ahead=-dx*sin-dz*cos-offset
-      const drift=Math.hypot(across-leg.plantX,ahead-target)
-      if(leg.pinned || drift>.012){
-        const side=leg.s*clamp(leg.s*across,.055,.31)
-        const reach=Math.sqrt(.42**2-(side-leg.s*.093)**2)
-        leg.pinned=leg.lift<=.008 && side===across && Math.abs(ahead)<=reach
-        leg.sideShift=side-leg.plantX
-        leg.stepShift=clamp(ahead,-reach,reach)-target
-        if(!leg.pinned)leg.recovery=duration
+      const side=leg.s*clamp(leg.s*across,.055,.31)
+      const reach=Math.sqrt(.42**2-(side-leg.s*.093)**2)
+      leg.pinned=side===across && Math.abs(ahead-gradeShift)<=reach
+      leg.sideShift=side-leg.plantX
+      leg.stepShift=clamp(ahead-gradeShift,-reach,reach)-leg.step
+      if(!leg.pinned){
+        leg.recovery=duration
+        leg.pushOff=true
       }
+    }else if(leg.pinned){
+      // On a normal toe-off blend out the correction during the swing.
+      // Keep the stride's own lift instead of adding a second hop.
+      leg.pinned=false
+      leg.recovery=duration
+      leg.pushOff=false
     }
     let weight=leg.pinned?1:0
     if(leg.recovery>0){
       leg.recovery=Math.max(0,leg.recovery-dt)
       const t=leg.recovery/duration
       weight=smoothstep(t,0,1)
-      leg.lift=Math.max(leg.lift,.064*Math.sin(Math.PI*t))
+      if(leg.pushOff)leg.lift=Math.max(leg.lift,.064*Math.sin(Math.PI*t))
+      // Braking can bring the shoe down before the blend finishes.
+      else if(loaded)leg.recovery=0
     }
     if(weight){
       leg.plantX+=weight*leg.sideShift
       target+=weight*leg.stepShift
+      // A stop on the next frame must recover from the actual ankle.
+      leg.step=target-gradeShift
     }
     if(!leg.pinned){
-      leg.support=!leg.recovery && leg.lift<.008
+      leg.support=!leg.recovery && loaded
       leg.contactX=x+leg.plantX*cos-(target+offset)*sin
       leg.contactZ=z-leg.plantX*sin-(target+offset)*cos
     }
