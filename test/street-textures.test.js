@@ -11,8 +11,9 @@ function district(){
   const ctx={
     save(){},restore(){},scale(){},translate(){},rotate(){},clip(){},
     arc(){},ellipse(){},fill(){},fillRect(){},beginPath(){},moveTo(){},
-    lineTo(){},bezierCurveTo(){},stroke(){},putImageData(){},
+    lineTo(){},rect(){},bezierCurveTo(){},stroke(){},putImageData(){},
     createLinearGradient:()=>({addColorStop(){}}),
+    createRadialGradient:()=>({addColorStop(){}}),
     getImageData(x,y,w,h){
       const data=new Uint8ClampedArray(w*h*4)
       if(w<1024)return {data}
