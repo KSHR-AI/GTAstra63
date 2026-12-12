@@ -4,6 +4,7 @@
 #openAtlas:disabled{pointer-events:none}
 #guidance:not([hidden]){position:absolute;bottom:75px;left:calc(100% + 14px);display:flex;align-items:center;gap:10px;background:var(--glass);padding:9px 14px 9px 10px;text-shadow:none;text-align:left;border-radius:6px;min-width:max-content}
 #guidance b{display:grid;place-items:center;line-height:1;width:33px;height:33px;background:var(--accent);color:var(--ink);border-radius:5px;font-size:24px}
+#guidance b.control{width:auto;min-width:33px;padding-inline:7px;font-size:14px}
 #guidance b.pointing::before{content:"";width:17px;height:21px;background:currentColor;clip-path:polygon(50% 0,100% 100%,50% 76%,0 100%);rotate:var(--turn)}
 #guidance small{display:block;color:var(--accent);font-variant-numeric:tabular-nums;margin-top:3px}
 #atlas{width:min(1080px,95vw);max-height:96vh;padding:0;overflow:hidden;background:#141e27}

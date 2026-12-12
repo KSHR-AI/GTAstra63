@@ -115,7 +115,7 @@ function vehicleButton(item,place,p,inCar){
   item.append(label,shape)
 }
 
-export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
+export function cityMap({parks,state,pause,enabled,shortcut,service,request,label}){
   const dialog=$('atlas'),svg=$('cityChart'),button=$('openAtlas'),list=$('destinations')
   const info=$('routeInfo'),guidance=$('guidance')
   let tab,transit,places,base,selected,index,active,guide,last,route,arrivedUntil=0
@@ -259,7 +259,7 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
       list.children[i].focus()
     }
   }
-  function tick(p,yaw,ride,time,onFoot=!ride){
+  function tick(p,yaw,ride,time,{onFoot,near,speed,pad}){
     if(ride && active?.id!==undefined && state().cars[active.id]===ride)reset()
     if(!active){
       if(!guidance.hidden&&time>=arrivedUntil)guidance.hidden=true
@@ -269,11 +269,14 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
     // Update short walking legs before the player can overshoot a jamb.
     const interval=route?.segments[0]?.cue ? .1 : .85
     if(!last||last.car!==!!ride||Math.hypot(p.x-last.x,p.z-last.z)>interval){
+      const previous=last?.car===!!ride?last:null
       last={x:p.x,z:p.z,car:!!ride}
-      route=guide(last)
+      route=guide(last,previous)
     }
-    const arrived=atDestination(route,p,onFoot)
-    const {symbol,text,meters,angle}=instruction(route,ride?.a??yaw)
+    const nearId=active.id!==undefined&&near?state().cars.indexOf(near):undefined
+    const arrived=atDestination(route,p,onFoot,nearId)
+    const {symbol,text,meters,angle,control}=instruction(route,ride?.a??yaw,speed)
+    const key=control&&(pad?(control==='Space'?'A':'Y'):label(control))
     function showText(selector,value){
       const el=guidance.querySelector(selector)
       if(el.textContent!==value)el.textContent=value
@@ -281,14 +284,15 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
     const bearing=!arrived&&angle!==undefined
     const arrow=guidance.querySelector('b')
     arrow.classList.toggle('pointing',bearing)
+    arrow.classList.toggle('control',!!key&&!arrived)
     if(bearing){
       const rotation=Math.round(angle*180/Math.PI)+'deg'
       if(arrow.style.getPropertyValue('--turn')!==rotation)arrow.style.setProperty('--turn',rotation)
     }
-    showText('b',arrived?'✓':bearing?'':symbol)
-    showText('span',arrived?active.name:text)
+    showText('b',arrived?'✓':bearing?'':key||symbol)
+    showText('span',arrived?active.plate||active.name:text)
     const remaining=bearing&&meters<1?'< 1 m':distance(meters)
-    showText('small',arrived?'Arrived':bearing?remaining+' · '+active.name:remaining)
+    showText('small',arrived?'Arrived':bearing||key?remaining+' · '+active.name:remaining)
     guidance.hidden=false
     if(arrived){
       active=route=null

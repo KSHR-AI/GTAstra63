@@ -21,7 +21,7 @@ test('arrival requires a usable interior, even when the player is beside the pin
       assert.equal(route.distance===0,ready(x,z),'reselecting inside never sends you outside')
     }
     const drive=directions(place,true)({x:0,z:place.approach.z})
-    assert.equal(instruction(drive,0).symbol,'P')
+    assert.equal(instruction(drive,0).control,'KeyE')
     assert.equal(atDestination(drive,place),false)
     assert.equal(drive.segments.at(-1).to,place)
   }

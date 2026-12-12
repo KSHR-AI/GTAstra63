@@ -66,6 +66,6 @@ test('shop and pier directions end on foot, without sending visitors back into t
     assert.equal(wall(half.x,half.z,.4),false)
     assert.equal(wall(place.x,place.z,.4),false)
     if(place.stand)assert.equal(standAt(place),place.stand)
-    else assert.equal(instruction(directions(place,true)(from),0).symbol,'P')
+    else assert.equal(instruction(directions(place,true)(from),0).control,'KeyE')
   }
 })

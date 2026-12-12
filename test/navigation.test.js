@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {directions,instruction,landmarks,waypoint} from '../src/navigation.js'
+import {atDestination,directions,instruction,landmarks,sights,waypoint} from '../src/navigation.js'
 import {wall,windingCenter} from '../src/world.js'
 
 const [crest,bends,gardens,market,pier,downtown,south]=landmarks
@@ -39,10 +39,10 @@ test('a pier trip switches to walking at the seawall and keeps the return journe
   const start=guide(crest)
   assert.equal(start.segments.find(seg=>seg.walk).from.z,-281)
   const stop=instruction(guide({x:0,z:-281}),0)
-  assert.equal(stop.text,'Continue on foot')
-  assert.equal(stop.symbol,'P')
+  assert.equal(stop.text,'Exit and walk')
+  assert.equal(stop.control,'KeyE')
   assert.equal(Math.round(stop.meters),70)
-  assert.equal(instruction(guide({x:0,z:-272}),0).text,'Park and walk')
+  assert.equal(instruction(guide({x:0,z:-272}),0,8).text,'Brake to exit')
   const back= directions(crest,false)(pier)
   assert.equal(back.segments[0].walk,true)
   assert.equal(back.segments.at(-1).name,'Hyde St')
@@ -67,4 +67,65 @@ test('custom waypoints snap to playable paths and route a partial block directly
   assert.equal(route.segments.length,1)
   assert.ok(route.distance>7&&route.distance<8)
   assert.deepEqual(waypoint({x:-4,z:-395}),{name:'Hyde Street Pier',x:0,z:-364})
+})
+
+test('straight travel keeps the next turn through Francisco in either lane, driving or walking',()=>{
+  for(const driving of [true,false])for(const x of [-3.4,1.1]){
+    const guide=directions(sights.find(s=>s.name==='Juniper Waterworks'),driving)
+    let previous={x,z:-67},remaining=Infinity
+    for(let z=-66;z<=-54;z++){
+      const p={x,z},route=guide(p,previous)
+      const cue=instruction(route,Math.PI)
+      assert.equal(route.segments[0].name,'Hyde St')
+      assert.equal(cue.text,'Juniper Street')
+      assert.equal(cue.symbol,'↰')
+      assert.ok(cue.meters<remaining&&cue.meters>478)
+      remaining=cue.meters
+      previous=p
+    }
+  }
+})
+
+test('an eastbound trip stays on Chestnut, but turning off course or missing a turn reroutes immediately',()=>{
+  const east=directions(downtown,true)
+  for(let x=-65;x<=-55;x++){
+    const route=east({x,z:2},{x:x-1,z:2})
+    assert.equal(route.segments[0].name,'Chestnut St')
+    assert.equal(instruction(route,Math.PI/2).text,'Financial District')
+  }
+  const guide=directions(sights.find(s=>s.name==='Juniper Waterworks'),true)
+  const wrong=guide({x:1.5,z:-58},{x:.5,z:-58})
+  assert.equal(wrong.segments[0].name,'Francisco St')
+  assert.equal(instruction(wrong,Math.PI/2).text,'Turn around')
+  assert.equal(instruction(wrong,-Math.PI/2).text,'Hyde St')
+  const missed=guide({x:1.1,z:421},{x:1.1,z:420})
+  assert.equal(instruction(missed,Math.PI).text,'Turn around')
+  assert.equal(instruction(guide({x:1.1,z:419},{x:1.1,z:418}),Math.PI).text,'Juniper Street')
+})
+
+test('the pier handoff follows the exit speed gate without suggesting Photo Mode',()=>{
+  const guide=directions(pier,true)
+  for(const z of [-269,-281]){
+    const route=guide({x:1.1,z})
+    for(const speed of [-4,-.05,.05,9]){
+      assert.deepEqual(instruction(route,0,speed),{control:'Space',text:'Brake to exit',meters:route.distance})
+    }
+    for(const speed of [-.04,0,.04]){
+      assert.deepEqual(instruction(route,0,speed),{control:'KeyE',text:'Exit and walk',meters:route.distance})
+    }
+    assert.equal(instruction(directions(pier,false)({x:1.1,z}),0).control,undefined)
+  }
+  assert.equal(instruction(guide({x:1.1,z:-220}),0,12).control,undefined)
+})
+
+test('the offered car must match the waypoint, even at the edge of interaction range',()=>{
+  const estate={id:59,name:'Marina Estate',plate:'GFR636',x:-6.6,z:-279,walk:true}
+  const p={x:-1.6,z:-279}
+  const guide=directions(estate,false)
+  assert.equal(atDestination(guide(p),p,true,59),true)
+  assert.equal(atDestination(guide(p),p,false,59),false)
+  assert.equal(atDestination(guide(p),p,true),false)
+  const close={x:-3,z:-279}
+  assert.equal(atDestination(guide(close),close,true,58),false)
+  assert.equal(atDestination(guide(close),close,true,59),true)
 })
