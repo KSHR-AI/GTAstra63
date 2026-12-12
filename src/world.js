@@ -117,11 +117,11 @@ export function wall(x,z,r=0,heading=0,base=-Infinity,hit){
   return blockFace(hit,x-a+16+rx,a+16+rx-x,z-(b===-270?-275.2:b-16)+rz,b+16+rz-z)
 }
 
-// A new wall, stoop or prop can cover an old save. Search outward with
-// the same footprint used by movement. Don't shift legal parking spots.
+// An old save can now be inside a wall, prop or another actor. Check the
+// starting point with the same rules as every candidate in the search.
 export function freePosition(p,r,heading=0,occupied=()=>false){
-  if(!wall(p.x,p.z,r,heading))return p
   const clear=(x,z)=>!wall(x,z,r,heading)&&!occupied(x,z)
+  if(clear(p.x,p.z))return p
   // A gap between two props can fit the centre without leaving a way out.
   const dx=Math.sin(heading)*.5,dz=-Math.cos(heading)*.5
   for(let distance=.125;distance<=24;distance+=.125){

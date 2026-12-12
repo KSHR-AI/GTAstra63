@@ -49,6 +49,37 @@ export function clearance(point,c) {
   return gap(point.x,point.z,c)
 }
 
+// Reserve legal positions before finding alternatives. On return from a
+// smaller roster an unseen car may now share a spot with the player or a
+// shared car. The driver's seat takes precedence regardless of vehicle ID.
+export function restorePositions({cars,player,ride,yaw}) {
+  const vehicles = cars.map(p=>({p,a:p.a}))
+  const driver = vehicles[ride]
+  const placed = [], displaced = []
+  function occupied(p,a) {
+    if (!driver && clearance(player,{p,a})<1.28) return true
+    return placed.some(c=>distance2(p,c.p)<4.46**2 && vehicleGap(p,a,c)<1.96)
+  }
+  function reserve(car) {
+    const {p,a} = car
+    if (wall(p.x,p.z,2.2,a) || occupied(p,a)) displaced.push(car)
+    else placed.push(car)
+  }
+  if (driver) reserve(driver)
+  for (const c of vehicles) if (c!==driver) reserve(c)
+  // Only relocated cars need to clear the next steps. Use the same 2.5 m
+  // segment as a vehicle spine, starting at the walker and extending ahead.
+  const path = {x:player.x+1.25*Math.sin(yaw),z:player.z-1.25*Math.cos(yaw)}
+  for (const c of displaced) {
+    c.p = freePosition(c.p,2.2,c.a,(x,z)=>occupied({x,z},c.a) ||
+      !driver && vehicleGap(path,yaw,{p:{x,z},a:c.a})<1.28)
+    placed.push(c)
+  }
+  const start = driver?.p ?? freePosition(player,.4,0,
+    (x,z)=>placed.some(c=>gap(x,z,c)<1.28))
+  return {player:start,cars:vehicles.map(c=>c.p)}
+}
+
 // One bucket per 16 m square, reusing storage and the query buffer. The
 // city is under 64 cells wide. Callers finish a query before starting another.
 function spatialIndex() {

@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto'
 import {seedDistrict} from '../src/district.js'
 import {createOnFoot} from '../src/on-foot.js'
 import {ground,wall,freePosition} from '../src/world.js'
+import {clearance,restorePositions} from '../src/traffic.js'
 import {advanceVehicle} from '../src/vehicle-impact.js'
 import {snapshot,loadSave,writeSave,stageRestart,resumeRestart,validSave} from '../src/saves.js'
 
@@ -189,6 +190,104 @@ test('an explicit v1 overwrite or fresh start does not resurrect a previous Juni
   assert.deepEqual(back.cars[83],initial.cars[83])
   assert.deepEqual(back.recent,[])
   assert.equal(localStorage.getItem(slot),overwritten)
+})
+
+test('walking into a hidden roadster on v1 leaves the player free to move on return',t=>{
+  storage(t)
+  const initial=district(),live=state(initial)
+  const spot={x:5.5,z:14}
+  live.player.position={x:5.5,z:17.2}
+  Object.assign(live.cars[83],{p:spot,a:0,damage:[{x:.96,z:1,force:.51}]})
+  live.recent=[83]
+  assert.ok(writeSave(live))
+  const raw=localStorage.getItem(slot)
+  assert.ok(stageRestart(live,'current'))
+  const old=state(base.resumeRestart(83,'base'))
+  old.player.position={...spot}
+  old.time+=1
+  assert.ok(base.stageRestart(old,'base'))
+  const back=resumeRestart(85,'current',initial)
+  assert.deepEqual(back.cars[83],snapshot(live).cars[83])
+  assert.equal(localStorage.getItem(slot),raw)
+  assert.deepEqual(loadSave(85,initial).player,live.player.position)
+
+  // Check the same pose from a manual slot written by an affected build.
+  assert.ok(writeSave(state(back)))
+  for(const save of [back,loadSave(85,initial)]){
+    const before=structuredClone(save)
+    const {cars,player}=restorePositions(save)
+    assert.deepEqual(player,spot)
+    assert.deepEqual(save,before)
+    assert.deepEqual(cars.slice(0,83),save.cars.slice(0,83))
+    const vehicles=cars.map((p,i)=>({p,a:save.cars[i].a}))
+    const blocked=p=>wall(p.x,p.z,.4)||vehicles.some(c=>clearance(p,c)<1.28)
+    assert.ok(!blocked(player))
+    assert.ok(Math.hypot(cars[83].x-spot.x,cars[83].z-spot.z)<1.5)
+    assert.ok(!wall(cars[83].x,cars[83].z,2.2,0))
+    const actor={position:{...player},rotation:{},userData:{}}
+    const walk=createOnFoot(actor,ground,blocked)
+    for(let i=0;i<20;i++)walk.step(1/60,{f:1,r:0,yaw:0})
+    assert.ok(actor.position.z<spot.z-1)
+  }
+})
+
+test('shared cars and seated players keep their spots when the Juniper roster rejoins',t=>{
+  storage(t)
+  for(const stress of [false,true]){
+    const initial=district(stress),count=initial.cars.length,hidden=count-2
+    assert.deepEqual(restorePositions(initial),{cars:initial.cars,player:initial.player})
+    const live=state(initial),spot={x:5.5,z:14}
+    Object.assign(live.cars[hidden],{p:spot,a:0})
+    assert.ok(stageRestart(live,'current'))
+    const old=state(base.resumeRestart(hidden,'base'))
+    old.ride=old.cars[0]
+    old.ride.p={...spot}
+    old.time+=1
+    assert.ok(base.stageRestart(old,'base'))
+    const back=resumeRestart(count,'current',initial)
+    assert.equal(back.ride,0)
+    // Try the same conflict parked, driving the shared car, then driving
+    // the higher-ID roadster. Never relocate the car under the driver.
+    for(const id of [-1,0,hidden]){
+      const trip=state(back)
+      trip.ride=trip.cars[id]
+      trip.player.position={x:-1.6,z:74}
+      assert.ok(writeSave(trip))
+      const save=loadSave(count,initial)
+      const {cars,player}=restorePositions(save)
+      const kept=id===hidden?hidden:0,other=kept===0?hidden:0
+      assert.deepEqual(cars[kept],save.cars[kept])
+      if(id!==-1)assert.equal(player,cars[id])
+      else assert.deepEqual(player,trip.player.position)
+      assert.ok(Math.abs(cars[other].x-spot.x)>=1.96)
+      assert.ok(!wall(cars[other].x,cars[other].z,2.2,0))
+      for(let i=0;i<count;i++)if(i!==other)assert.equal(cars[i],save.cars[i])
+    }
+  }
+})
+
+test('legal close parking and parallel lanes survive a restore without nudging neighbors',()=>{
+  const data=district()
+  Object.assign(data.cars[0],{x:3.4,z:14,a:0})
+  Object.assign(data.cars[83],{x:5.5,z:14,a:0})
+  data.player={x:6.8,z:14}
+  assert.deepEqual(restorePositions(data),{cars:data.cars,player:data.player})
+})
+
+test('relocating a bumper covering the player leaves the approach clear in either direction',()=>{
+  for(const yaw of [0,Math.PI]){
+    const data=district()
+    Object.assign(data.cars[83],{x:5.5,z:14,a:0})
+    data.yaw=yaw
+    data.player={x:5.5,z:14+Math.cos(yaw)*1.356325}
+    const {player,cars}=restorePositions(data)
+    assert.deepEqual(player,data.player)
+    const moved={p:cars[83],a:0}
+    const actor={position:{...player},rotation:{},userData:{}}
+    const walk=createOnFoot(actor,ground,p=>wall(p.x,p.z,.4)||clearance(p,moved)<1.28)
+    for(let i=0;i<30;i++)walk.step(1/60,{f:1,r:0,yaw})
+    assert.ok((player.z-actor.position.z)*Math.cos(yaw)>2)
+  }
 })
 
 test('moving after downgrade, a stale receipt or a broken copy cannot redirect a new trip',t=>{

@@ -73,6 +73,17 @@ test('loading a pre-collision save moves only overlapping actors to a free spot'
   assert.ok(foot.x<6.3 && !wall(foot.x,foot.z,.4))
 })
 
+test('an occupied starting point needs clearance even on an empty street',()=>{
+  const p={x:5.5,z:14}
+  const busy=(x,z)=>Math.hypot(x-p.x,z-p.z)<1.28
+  for(const radius of [.4,2.2]){
+    const restored=freePosition(p,radius,0,busy)
+    assert.ok(!busy(restored.x,restored.z))
+    assert.ok(!wall(restored.x,restored.z,radius))
+    assert.equal(freePosition(restored,radius,0,busy),restored)
+  }
+})
+
 test('generated streets and wharf stay solid in both presets with the drive route clear',t=>{
   const previous=globalThis.document
   t.after(()=>{

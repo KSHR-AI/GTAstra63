@@ -24,8 +24,9 @@ New saves keep the original angle separately when it exceeds the range accepted 
 
 1. Save near Russian Hill and try the same check at Juniper Waterworks. Use the procedure under **Rehearse an update and rollback** to switch to the 83-car release (`a8e6329`). Check the live restart in the original tab and **Load save** in a second tab on the same site.
 2. The earlier game keeps shared locations and vehicle IDs. It uses a nearby sidewalk or a free curb inside its map for positions it cannot reach. If the car exists only in Juniper, you arrive on foot. No other car takes its ID.
-3. Change the weather in the older game. Return through **Restart and update** in the original tab within three minutes. Check that the location and car return with the new weather. Repeat after walking a few steps. Your new position takes precedence and the two Juniper vehicles retain their parking locations and bodywork.
+3. Change the weather in the older game. Return through **Restart and update** in the original tab within three minutes. Check that the location and car return with the new weather. Repeat after walking a few steps. The two Juniper vehicles keep their bodywork and return to their parking locations when those spots are clear.
 4. Load your manual save. It restores the original weather and full 85-car trip, even after closing the tab. Starting a fresh trip at Russian Hill in the older game discards the live Juniper history.
+5. Park the Juniper roadster on Hyde, step away and switch to the older game. Walk or drive into the spot where the roadster was parked and return through **Restart and update**. You should keep your position or driver's seat. The roadster moves to a nearby clear spot. Check that you can move forward.
 
 The current release writes the old and expanded trips together in one manual slot. **Save game** in the old version replaces that slot with an old-format save. Avoid saving over a Juniper trip there. If you used an earlier preview that only wrote 85 cars, load it and save once on this release before rolling back. A manual save is separate from the short-lived, single-use restart in each tab.
 

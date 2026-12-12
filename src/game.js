@@ -7,7 +7,7 @@ import {atmosphere} from './sky'
 import {cornerSpawn} from './corner-drive.js'
 import {replay,stress,corner,replayView} from './replay'
 import * as T from 'three'
-import {world,height,ground,wall,freePosition,clamp,parks,windingCenter} from './world'
+import {world,height,ground,wall,clamp,parks,windingCenter} from './world'
 import {person} from './person'
 import {car,cullCars} from './car'
 import {sound,mix} from './audio'
@@ -16,7 +16,7 @@ import {drive,recording,trafficSeed,createRecorder} from './recording.js'
 import {registerOffline,applyUpdate,BUILD_ID} from './offline.js'
 import {snapshot,loadSave,writeSave,stageRestart,resumeRestart} from './saves.js'
 import {createController,setupSettings} from './settings.js'
-import {createTraffic,clearance} from './traffic.js'
+import {createTraffic,clearance,restorePositions} from './traffic.js'
 import {seedDistrict} from './district.js'
 import {blocksTram,createCableLine,saveTram} from './cable-line.js'
 import {cableRide} from './cable-ride.js'
@@ -319,16 +319,11 @@ function restore(data,restartTrip=false){
  scene.add(player)
  player.visible=true
  player.rotation.set(0,-data.yaw,0)
+ // Replay loops start at the exact seed positions. Saves may need migration.
+ const positions=restartTrip?data:restorePositions(data)
  cars.forEach((c,i)=>{
   const {a,auto,velocity}=data.cars[i]
-  // A trip starts at the exact seed positions. Saves may need migration.
-  const {x,z}=restartTrip?data.cars[i]:freePosition(data.cars[i],2.2,a,(x,z)=>{
-   if(data.ride===-1&&Math.hypot(data.player.x-x,data.player.z-z)<3)return true
-   return cars.some((other,j)=>{
-    const p=j<i?other.p:data.cars[j]
-    return i!==j&&Math.hypot(p.x-x,p.z-z)<4.6
-   })
-  })
+  const {x,z}=positions.cars[i]
   c.p.set(x,0,z)
   Object.assign(c,{a,auto,velocity:restartTrip?undefined:velocity})
   setDamage(c,copyDamage(data.cars[i].damage??[]))
@@ -342,7 +337,7 @@ function restore(data,restartTrip=false){
   n.panic=n.stun=0
  })
  ride=cars[data.ride]??null
- const {x,z}=ride?.p??freePosition(data.player,.4,0,(x,z)=>cars.some(c=>clearance({x,z},c)<1.28))
+ const {x,z}=ride?.p??positions.player
  player.position.set(x,ground(x,z)+.02,z)
  yaw=data.yaw;pitch=data.pitch;time=data.time
  if(data!==initial||restartTrip)skyControls.restore(data.sky)
