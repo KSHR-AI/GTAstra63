@@ -249,8 +249,8 @@ export function seaLions(scene){
   scene.add(water)
   water.add(deck)
   pontoon(scene,water,deck)
-  const {skin,rigs}=colony(animals)
-  deck.add(skin)
+  const {skin,distant,rigs}=colony(animals)
+  deck.add(skin,distant)
   const press=contact(deck),wake=wash(water),p=[],swimmer=new T.Vector3()
   function move(time){
     const t=time%seaLionCycle
@@ -261,6 +261,8 @@ export function seaLions(scene){
       let {x,z,size,yaw,upright}=animals[i]
       const {root,chest,head,jaw,fins,feet,eyes}=rigs[i]
       const a=time*(1.24+.08*i)+i*2.76
+      const attention=.57*a+i*.83
+      const glance=smoothstep(sin(attention),-.32,.45)-smoothstep(sin(attention+1.8),.57,.94)
       let bark=0
       if(i===0||i===2)for(const [phase,,v] of seaLionCalls){
         if((v>Z)!==(i===0))continue
@@ -291,8 +293,8 @@ export function seaLions(scene){
       // folded in and raise the free flipper into the air.
       chest.rotation.set(.95*roll,.044*sin(a*.45)+.07*paddle*sin(a*3),
         .013*sin(a)+.103*bark+.09*paddle*cos(a*3)+.24*lift,'YZX')
-      chest.scale.y=1+.027*sin(a)
-      head.rotation.set(.065*sin(a*.71)-.37*roll,(.24+.16*upright)*sin(.58*a)+.075*sin(a),
+      chest.scale.set(1,1+.037*sin(a),1+.016*sin(a-.24))
+      head.rotation.set(.065*sin(a*.71)-.37*roll,(.22+.17*upright)*glance+.027*sin(a),
         .087*cos(a*.82)+.16*upright+.21*bark+.23*paddle+.21*lift)
       jaw.rotation.z=-.61*bark
       const blink=smoothstep(cos(a*.91+.4*sin(a*.36)),.988,.999)
@@ -303,7 +305,7 @@ export function seaLions(scene){
         const stretch=smoothstep(sin(a*.68+s*2.3),.87,1)
         fins[j].rotation.set(-s*(.22*stretch+.033*sin(a)+paddle*(.34+.43*sin(a*3)))+
           (j? -1.87:.44)*roll,s*(.11*stretch+.51*paddle*cos(a*3)),.008*cos(a)-.071*bark-.038*roll-.16*lift)
-        feet[j].rotation.set(-s*(.31*stretch+.09*paddle),s*.19*paddle*sin(a*3),-.11*stretch+.19*paddle*sin(a*3))
+        feet[j].rotation.set(-s*(.31*stretch+.09*paddle),s*.19*paddle*sin(a*3),-.11*stretch+.19*paddle*sin(a*3-.72))
       }
     }
     water.updateMatrixWorld(true)
@@ -316,8 +318,14 @@ export function seaLions(scene){
     const d=camera.position.distanceToSquared(water.position)
     water.visible=d<130**2
     if(!water.visible)return
+    // Compare distance in focal-length units so binocular magnification
+    // keeps the fine silhouette even from a more distant stand.
+    const focal=Math.abs(camera.projectionMatrix.elements[5])
+    const limit=(skin.visible?33:29)*Math.max(1,focal/2.4)
+    skin.visible=d<limit*limit
+    distant.visible=!skin.visible
     const seconds=scene.userData.seconds??scene.userData.skyClock?.value??0
-    const time=d>44**2?Math.floor(seconds*12)/12:seconds
+    const time=distant.visible?Math.floor(seconds*12)/12:seconds
     if(time!==last){move(time);last=time}
   }
   return water

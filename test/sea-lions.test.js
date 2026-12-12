@@ -91,3 +91,23 @@ test('the colony culls away from the pier and stays within its draw budget',()=>
   seek(13)
   assert.equal(dock.visible,true)
 })
+
+test('distant animals use fewer triangles and keep the same animated rig when magnified',()=>{
+  const {camera,dock,skin,seek}=setup()
+  const distant=dock.getObjectByName('California sea lions (distant)')
+  assert.equal(distant.skeleton,skin.skeleton)
+  assert.ok(distant.geometry.index.count<skin.geometry.index.count/3)
+  camera.position.set(6,2.6,-319)
+  seek(7.5)
+  assert.equal(skin.visible,false)
+  assert.equal(distant.visible,true)
+  const swimmer=skin.children.at(-1)
+  const previous=swimmer.position.x
+  seek(7.75)
+  assert.notEqual(swimmer.position.x,previous)
+  camera.zoom=4
+  camera.updateProjectionMatrix()
+  seek(7.75)
+  assert.equal(skin.visible,true)
+  assert.equal(distant.visible,false)
+})
