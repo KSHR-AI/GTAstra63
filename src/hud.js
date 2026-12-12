@@ -1,3 +1,4 @@
+import {southCrossings,southEnd,southWidth} from './south-ridge.js'
 import {isChinatown} from './jade-layout.js'
 import {roads,cross,walkLine} from './navigation.js'
 import {vehicleName} from './vehicle-directory.js'
@@ -7,11 +8,12 @@ let hintKey,previous,streetMap
 
 function bakeMap(parks,windingCenter){
   const sheet=document.createElement('canvas')
-  sheet.width=sheet.height=1600
+  sheet.width=1600
+  sheet.height=1840
   const c=sheet.getContext('2d')
   c.translate(800,800)
   c.scale(2,2)
-  c.fillStyle='#406474';c.fillRect(-400,-400,800,800)
+  c.fillStyle='#406474';c.fillRect(-400,-400,800,920)
   c.fillStyle='#b8bdbd';c.fillRect(-300,-300,600,600);c.fillRect(-7,-370,14,70)
   for(let x=-270;x<=270;x+=60)for(let z=-270;z<=270;z+=60){
     const park=parks.has(x+','+z)
@@ -23,6 +25,11 @@ function bakeMap(parks,windingCenter){
       c.fillStyle='#35404c'
       for(let i=-18;i<16;i+=13)for(let j=-18;j<16;j+=13)c.fillRect(x+i,z+j,11,11)
     }
+  }
+  c.fillStyle='#b8bdbd';c.fillRect(-southWidth,300,2*southWidth,southEnd-300)
+  for(const x of [-90,-30,30,90])for(const z of [330,390,450]){
+    c.fillStyle=x===30&&z===450?'#516a59':'#3d4b56'
+    c.fillRect(x-22,z-22,44,44)
   }
   c.strokeStyle='#e9cf99';c.lineWidth=6
   c.beginPath();c.moveTo(-30,0)
@@ -48,7 +55,7 @@ function drawMap(p,yaw,ride,cars,parks,windingCenter,route,tram){
   c.translate(180,180);c.rotate(-yaw)
   c.scale(ride?1.6:2.3,ride?1.6:2.3)
   c.translate(-p.x,-p.z)
-  c.drawImage(streetMap,-400,-400,800,800)
+  c.drawImage(streetMap,-400,-400,800,920)
   for(const car of cars){
     if(car===ride||Math.abs(car.p.x-p.x)>115||Math.abs(car.p.z-p.z)>115)continue
     c.save();c.translate(car.p.x,car.p.z);c.rotate(car.a)
@@ -150,11 +157,11 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
     put('#line b',waiting?.name||(tram.stopped?tram.current:tram.next))
   }
   if(previous!==prompt){$('#prompt').innerHTML=prompt;previous=prompt}
-  put('#location',watch?'Paloma Cinema':isChinatown(p.x,p.z)?'Chinatown':p.z<-300?'Hyde Street Pier':p.z<-205?'Fisherman’s Wharf':p.x>125?'Financial District':p.x<-105?'Pacific Heights':p.z>125?'Nob Hill':'Russian Hill')
+  put('#location',watch?'Paloma Cinema':isChinatown(p.x,p.z)?'Chinatown':p.z<-300?'Hyde Street Pier':p.z<-205?'Fisherman’s Wharf':p.z>=300?'Juniper Ridge':p.x>125?'Financial District':p.x<-105?'Pacific Heights':p.z>125?'Nob Hill':'Russian Hill')
   const x=Math.round(p.x/60),z=Math.round(p.z/60)
   const alongX=Math.abs(p.z-z*60)<Math.abs(p.x-x*60)
   const bends=p.z>-120 && p.z<0 && Math.abs(p.x+30)<14
   const gardens=p.z>-120 && p.z<0 && Math.abs(p.x-30)<14
-  put('#street',watch?'Now playing · Last Ferry':p.z<-286?'The waterfront':bends?'Lombard turns':gardens?'Terrace gardens':(alongX?cross[z+4]:roads[x+4])||'San Francisco')
+  put('#street',watch?'Now playing · Last Ferry':p.z<-286?'The waterfront':bends?'Lombard turns':gardens?'Terrace gardens':(alongX?(z>=5?southCrossings[z-5]?.[1]:cross[z+4]):roads[x+4])||'San Francisco')
   drawMap(p,yaw,ride,cars,parks,windingCenter,route,tram)
 }

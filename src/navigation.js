@@ -1,3 +1,4 @@
+import {southCrossings,southStreets,waterworks} from './south-ridge.js'
 // A small street graph shared by the full map and the moving radar. Sample
 // bends from the same centre lines that place the bricks and garden walls.
 import {windingCenter,pathCenter,height} from './street-surface.js'
@@ -32,7 +33,8 @@ export const sights=[
   viewpoint('Sea lion dock',stands[0]),
   viewpoint('Gull 63',stands[1]),
   // Approach from Lombard along the pavement, clear of the curb hydrant.
-  {name:'Jade Gate',x:131.26,z:49.3,walk:true}
+  {name:'Jade Gate',x:131.26,z:49.3,walk:true},
+  waterworks
 ]
 const junctions=new Map()
 const nodes=[], links=[]
@@ -69,6 +71,9 @@ for(const [i,v] of grid.entries()){
   street(roads[i],[-281,...grid,288].map(z=>[v,z]))
   street('Promenade',[[v,-281],[v,-291]],true)
 }
+for(const [z,name] of southCrossings)street(name,(z===420?[-120,-60,0,30,60,120]:southStreets).map(x=>[x,z]))
+for(const x of southStreets)street(roads[x/60+4],[[x,288],...southCrossings.map(([z])=>[x,z])])
+street(waterworks.name,[[30,420],[30,432]],true)
 street('Promenade',[-288,...grid,288].map(x=>[x,-291]),true)
 street('Hyde Street Pier',[[0,-291],[0,-364]],true)
 export const driveLine=[],walkLine=[]

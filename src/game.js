@@ -1,3 +1,4 @@
+import {southView} from './south-ridge.js'
 import {fieldScope,standAt,viewerPanel} from './lookout.js'
 import {lens,presentAir} from './lens.js'
 import {streetReflections} from './reflections.js'
@@ -132,6 +133,7 @@ scene.add(player)
 const spawn=drive?null:params.get('view')
 const views={
  overlook:[287,58,1.38,.075],west:[-287,117,-1.85,.12],ridge:[-1.6,286,Math.PI,.094],
+ south:southView,
  cafe:[10.32,90,Math.PI/2,-.04],
  chinatown:[120,70,0,.034],lanterns:[121.6,39,-.087,.053],
  jade:[131.26,49.3,-.71,-.094],tea:[131.27,34.12,.64,-.084],
@@ -153,13 +155,13 @@ let transfer=null, doorBlockedUntil=0, steering=0, lookDelay=0, recent=[]
 
 let ride=null,yaw=startYaw,pitch=startPitch,speed=0,time=0,ammo=12,reload=0,aim=0,fire=0
 player.rotation.y=-yaw
-function addCar(x,z,a,variant,color,auto=0){
+function addCar(x,z,a,variant,color,auto=0,ridge=false){
  const obj=car(color,variant,cars.length,weather)
  obj.position.set(x,0,z);scene.add(obj)
- const c={obj,p:obj.position,a,auto,variant,color}
+ const c={obj,p:obj.position,a,auto,variant,color,ridge}
  cars.push(c);pose(c)
 }
-seedDistrict({stress,touring,addCar,pedestrian,trafficSeed})
+seedDistrict({stress,touring,addCar,pedestrian,trafficSeed,south:!scripted})
 scene.userData.updateHeadlights=headlights(scene,cars,player,ground)
 const updateCrowd=installCrowdRenderer(crowd,player)
 const updateDrivers=installRoadDrivers(scene,cars)

@@ -9,6 +9,8 @@ import {shoreline} from './water-reflection.js'
 import {bay} from './bay.js'
 import {pier} from './pier.js'
 import {overlook} from './overlook.js'
+import {southBlock,southEnd,southWidth} from './south-ridge.js'
+import {southScenery} from './south-scenery.js'
 import {height,pathCenter,windingCenter,driveHalfWidth,isDrive,pavementRise,driveRise,promenadeRise,terraces} from './street-surface.js'
 import {streetGeometry} from './street-mesh.js'
 import {cullStreets} from './visibility.js'
@@ -25,6 +27,8 @@ export const block=v=>Math.floor(v/60)*60+30
 
 export function ground(x,z){
   if(z<=-286)return promenadeRise(x,z)
+  if(z>308 && z<480 && Math.abs(x)>=128 && Math.abs(x)<=southWidth && Math.abs(z-60*Math.round(z/60))>8)return height(x,z)+.15*Math.min(1,(Math.abs(z-60*Math.round(z/60))-8)/2)
+  if(z>=488 && Math.abs(x)<=southWidth)return height(x,z)+.15*Math.min(1,(z-488)/2)
   const a=block(x),b=block(z)
   const span=Math.max(Math.abs(x-a),Math.abs(z-b))
   const entry=isHydeFrontageBlock(a,b) ? hydeGround(x,z,b) : undefined
@@ -62,7 +66,11 @@ export function wall(x,z,r=0,heading=0,base=-Infinity,hit){
   const rx=r>1 ? .98+(r-.98)*Math.abs(Math.sin(heading)) : r
   const rz=r>1 ? .98+(r-.98)*Math.abs(Math.cos(heading)) : r
   if(Math.abs(x)>294-rx)return plane(hit,-Math.sign(x),0)
-  if(z>294-rz)return plane(hit,0,-1)
+  if(z>294-rz && Math.abs(x)+rx>southWidth){
+    if(z>=294)return plane(hit,-Math.sign(x),0)
+    return plane(hit,0,-1)
+  }
+  if(z>southEnd-rz)return plane(hit,0,-1)
   // Zero-radius probes sample structural walls only. Cars stop at the
   // promenade before the benches and other fixtures on the boardwalk.
   if(z< -286 && r>1)return plane(hit,0,1)
@@ -71,6 +79,13 @@ export function wall(x,z,r=0,heading=0,base=-Infinity,hit){
     // The shore curb begins at -299.42. Walkers can reach its lamps
     // and pass between fixtures up to the timber rails on the pier.
     return z< -369+r || (z< -299.42+r && Math.abs(x)>7.3-r)
+  }
+  if(z>300){
+    const bounds=southBlock(x,z)
+    if(!bounds)return false
+    const {left,right,front,back}=bounds
+    if(x<=left-rx || x>=right+rx || z<=front-rz || z>=back+rz)return false
+    return blockFace(hit,x-left+rx,right+rx-x,z-front+rz,back+rz-z)
   }
   const a=block(x),b=block(z)
   if(Math.abs(a)===30 && (b===-30 || b===-90)){
@@ -127,6 +142,7 @@ export function world(scene){
   seaLions(scene)
   scene.userData.reflectBay=shoreline(scene)
   const streets=streetGeometry(parks)
+  southScenery(scene,materials)
   cullStreets(scene,streets.values())
   for(const [kind,geometry] of streets){
     const mesh=new T.Mesh(geometry,materials[kind])

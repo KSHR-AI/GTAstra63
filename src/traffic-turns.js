@@ -6,11 +6,14 @@ const length = quarter*radius
 const routes = new Map()
 
 function circuit(ids,west,north,east,south) {
-  const corners = [
+  const corners = rectangle(west,north,east,south)
+  for (const id of ids) routes.set(id,corners)
+}
+function rectangle(west,north,east,south){
+  return [
     corner(west,north,0,-1),corner(east,north,1,0),
     corner(east,south,0,1),corner(west,south,-1,0)
   ]
-  for (const id of ids) routes.set(id,corners)
 }
 function corner(x,z,dx,dz) {
   // The two lane centrelines have slightly different offsets.
@@ -55,8 +58,10 @@ circuit([47,101],180,-60,240,120)
 
 // Signed metres from the entry tangent. A position on the arc is entirely
 // specified by its yaw and pivot, including when restored at zero speed.
+const ridgeCircuit=rectangle(-60,360,60,480)
+
 export function localTurn(id,c) {
-  const route = routes.get(id)
+  const route = c.ridge ? ridgeCircuit : routes.get(id)
   if (!route) return
   const arm = Math.floor((c.a+1e-8)/quarter)
   const path = route[(arm%4+4)%4]
