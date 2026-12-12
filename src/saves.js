@@ -10,6 +10,8 @@ const version=1
 const validPosition=(v,limit)=>v && Number.isFinite(v.x)&&Math.abs(v.x)<=300 &&
   Number.isFinite(v.z)&&v.z>=limit && v.z<=300
 const position=({x,z})=>({x,z})
+const eyePitch=value=>Number.isFinite(value)&&value>=-1.25&&value<=1.38
+const legacyPitch=value=>Math.max(-1,Math.min(1,value))
 
 export function snapshot({cars,player,ride,yaw,pitch,time,cable,recent,inside,firstPerson,sky}){
   return {
@@ -27,9 +29,12 @@ export function snapshot({cars,player,ride,yaw,pitch,time,cable,recent,inside,fi
 
 export function validSave(data,count){
   if(!data || data.version!==version || !Array.isArray(data.cars) || data.cars.length!==count)return false
-  if(![data.time,data.yaw,data.pitch,data.savedAt].every(Number.isFinite) || data.time<0 ||
-    data.pitch<(data.firstPerson?-1.25:-1) || data.pitch>(data.firstPerson?1.38:1) ||
+  if(![data.time,data.yaw,data.savedAt].every(Number.isFinite) || data.time<0 ||
+    !eyePitch(data.pitch) || (!data.firstPerson&&Math.abs(data.pitch)>1) ||
     !validPosition(data.player,-370))return false
+  const exact=data.firstPersonPitch
+  if(exact!==undefined && (!data.firstPerson || !eyePitch(exact) ||
+    Math.abs(exact)<=1 || data.pitch!==legacyPitch(exact)))return false
   if(!Number.isInteger(data.ride) || data.ride < -1 || data.ride>=count)return false
   if(data.ride!==-1 && data.cars[data.ride]?.auto!==0)return false
   if(data.inside!==undefined && typeof data.inside!=='boolean')return false
@@ -117,39 +122,87 @@ function upgrade(data,count,initial){
   return validSave(data,count)?data:null
 }
 
+// Early version-1 readers reject the entire game outside ±1 radian. Keep
+// that field readable, carrying any extra range only where it is needed.
+// Validate before encoding so a broken camera can't replace a good save.
+function forStorage(state){
+  const data=snapshot(state)
+  if(!validSave(data,state.cars.length))return null
+  if(Math.abs(data.pitch)>1){
+    data.firstPersonPitch=data.pitch
+    data.pitch=legacyPitch(data.pitch)
+  }
+  return data
+}
+
+function read(data,count,initial){
+  const save=upgrade(data,count,initial)
+  if(save?.firstPersonPitch!==undefined){
+    save.pitch=save.firstPersonPitch
+    delete save.firstPersonPitch
+  }
+  return save
+}
+
 export function loadSave(count,initial){
   try{
     const data=JSON.parse(localStorage.getItem(key))
-    return upgrade(data,count,initial)
+    return read(data,count,initial)
   }catch{return null}
 }
 
 export function writeSave(state){
-  const data=snapshot(state)
-  if(!validSave(data,state.cars.length))return false
+  const data=forStorage(state)
+  if(!data)return false
   try{localStorage.setItem(key,JSON.stringify(data));return true}catch{return false}
 }
 
 // Keep a one-use, tab-local resume point for an explicitly requested update.
 // A failed installation, duplicate tab or ordinary visit must not replace a save.
 const resumeKey='astra.updating'
+const viewKey='astra.updating.view'
+const lifetime=180000
 export function stageRestart(state,build){
-  const save=snapshot(state)
-  if(!validSave(save,state.cars.length))return false
+  const save=forStorage(state)
+  if(!save)return false
   try{
+    sessionStorage.removeItem(viewKey)
     sessionStorage.setItem(resumeKey,JSON.stringify({build,save}))
-    return true
   }catch{return false}
+  // A rollback can consume the restart, then create a fresh one without
+  // first-person fields. Remember just the view for a quick return from
+  // the same spot in this tab. The manual slot is never consulted.
+  if(save.firstPerson && save.ride===-1 && !save.cable){
+    const {savedAt,player,yaw}=save
+    try{sessionStorage.setItem(viewKey,JSON.stringify({savedAt,player,yaw,pitch:state.pitch}))}
+    catch{} // The trip is already safe even if there's no room for an extra view.
+  }
+  return true
+}
+
+function restoreView(save,view){
+  if(!save || save.firstPerson!==undefined || save.ride!==-1 || save.cable || !view)return
+  const {savedAt,player,yaw,pitch}=JSON.parse(view)
+  if(!Number.isFinite(savedAt) || savedAt>save.savedAt || Date.now()-savedAt>=lifetime ||
+    !player || player.x!==save.player.x || player.z!==save.player.z || yaw!==save.yaw ||
+    !eyePitch(pitch) || legacyPitch(pitch)!==save.pitch)return
+  save.firstPerson=true
+  save.pitch=pitch
 }
 
 export function resumeRestart(count,build,initial){
   try{
     const item=sessionStorage.getItem(resumeKey)
+    const view=sessionStorage.getItem(viewKey)
+    sessionStorage.removeItem(viewKey)
     if(!item)return null
     sessionStorage.removeItem(resumeKey)
     const entry=JSON.parse(item)
     if(entry.build===build)return null
     const age=Date.now()-entry.save.savedAt
-    return age>=0&&age<180000?upgrade(entry.save,count,initial):null
+    if(!(age>=0&&age<lifetime))return null
+    const save=read(entry.save,count,initial)
+    try{restoreView(save,view)}catch{} // An unreadable optional view must not cost the trip.
+    return save
   }catch{return null}
 }
