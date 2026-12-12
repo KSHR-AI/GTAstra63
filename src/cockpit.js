@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {mirrorPose} from './car-model.js'
+import {doorFront,doorRear,mirrorPose} from './car-model.js'
 import {nextGear,engineRPM} from './vehicle-audio.js'
 import {night} from './daylight.js'
 
@@ -379,7 +379,7 @@ function binnacle(b,{estate,dash,yarn}){
   }
 }
 
-function dashboard(b,style=standardTrim) {
+function dashboard(b,style,doorRanges) {
   const {estate,roadster,dash,yarn}=style
   // Padded dashboard lip and contrasting saddle stitch parallel to the seam.
   const lip=[[-.783,.823],[-.694,.844],[-.552,.846],[-.505,.841],[-.47,.828],[-.456,.802],[-.455,.661],[-.504,.642]]
@@ -391,15 +391,21 @@ function dashboard(b,style=standardTrim) {
     return [[x,h,-.806],[x,h-.006,-.774],[x,roadster?.851:.862,-.734],[x,.841,-.69],[x,.794,-.65]]
   }))
   if(!roadster)for(const s of [-1,1]) {
-    b.patch(leather,steps(8,t=>{
-      const z=t-.783
-      return [[s*.803,.893,z],[s*.771,.882,z],[s*.747,.852,z],[s*.74,.756,z],[s*.763,.705,z]]
-    }))
-    b.box(estate?ash:satin,s*.739,.792,-.335,.009,.012,.876)
+    const start=b.positions.length
+    // The rear edge becomes visible over the driver's shoulder on exit.
+    // Wrap the padded lip back into the door card just before its latch.
+    const end=doorRear-.024
+    const section=(z,roll=0)=>[[s*.803,.893-.04*roll,z],[s*(.771+.021*roll),.882-.04*roll,z],
+      [s*(.747+.039*roll),.852-.027*roll,z],[s*(.74+.041*roll),.756,z],[s*(.763+.018*roll),.705,z]]
+    b.patch(leather,[...steps(8,t=>section(T.MathUtils.lerp(doorFront+.017,end-.045,t))),
+      section(end-.016,.24),section(end-.005,.56),section(end,1)])
+    const front=doorFront+.027,rear=end-.05,center=(front+rear)/2,width=rear-front
+    b.box(estate?ash:satin,s*.739,.792,center,.009,.012,width)
     if(estate){
-      b.box(walnut,s*.741,.773,-.335,.009,.028,.876)
-      b.box(chrome,s*.739,.757,-.335,.009,.004,.876)
+      b.box(walnut,s*.741,.773,center,.009,.028,width)
+      b.box(chrome,s*.739,.757,center,.009,.004,width)
     }
+    doorRanges.push([start,b.positions.length])
     b.box(shadow,s*.758,.697,-.721,.106,.337,.102)
   }
   const seam=x=>-.483-.037*(x/.768)**4
@@ -434,6 +440,43 @@ function dashboard(b,style=standardTrim) {
   b.frame=cluster.clone().multiply(new T.Matrix4().makeTranslation(0,.026,0))
   speedWindow(b)
   b.frame=null
+}
+
+// Keep the door returns in the panel draw. Only their vertex ranges change
+// as the doors swing. Rebuild from the closed pose so repeated trips and
+// switching cars halfway through a swing cannot accumulate drift.
+function panelKit(style=standardTrim){
+  const batch=new Batch(),doorRanges=[]
+  dashboard(batch,style,doorRanges)
+  const panel=batch.geometry()
+  const {position,normal}=panel.attributes
+  const v=new T.Vector3()
+  panel.computeBoundingSphere()
+  const strips=doorRanges.map(([start,end])=>{
+    const points=position.array.slice(start,end),normals=normal.array.slice(start,end)
+    let angle=0
+    return door=>{
+      const opening=door?.rotation.y??0
+      if(opening===angle)return
+      angle=opening
+      if(opening){
+        for(let i=0;i<points.length;i+=3){
+          v.fromArray(points,i).sub(door.position).applyQuaternion(door.quaternion).add(door.position)
+          v.toArray(position.array,start+i)
+          panel.boundingSphere.expandByPoint(v)
+          v.fromArray(normals,i).applyQuaternion(door.quaternion).toArray(normal.array,start+i)
+        }
+      }else{
+        position.array.set(points,start)
+        normal.array.set(normals,start)
+      }
+      for(const attribute of [position,normal]){
+        attribute.addUpdateRange(start,end-start)
+        attribute.needsUpdate=true
+      }
+    }
+  })
+  return {panel,strips}
 }
 
 // The exterior shell supplies the door cards, console and lower dash.
@@ -715,8 +758,8 @@ export function createCockpit() {
     cabNight:night,cabWorld:{value:object.matrixWorld},roadLight:{value:roadLight},
     wheelUp:{value:new T.Vector2()},needleAxes:{value:new T.Vector4()}}
   const material=interiorMaterial(lights)
-  const shell=new Batch(),hands=new Batch(),rim=new Batch()
-  dashboard(shell)
+  const hands=new Batch(),rim=new Batch()
+  const standard=panelKit()
   needle(hands)
   wheelCover(rim)
   const dials=hands.mesh(material,'Tachometer needle')
@@ -731,9 +774,11 @@ export function createCockpit() {
   cover.position.set(-.4,.765,-.305)
   cover.rotation.x=-.32
   const mirror=driverMirror()
-  const panel=shell.mesh(material,'Instrument panel')
+  const panel=new T.Mesh(standard.panel,material)
+  panel.name='Instrument panel'
   object.add(panel,dials,speedometer,cover,mirror)
-  const standard={panel:panel.geometry,cover:cover.geometry,material}
+  standard.cover=cover.geometry
+  standard.material=material
   const kits=[standard,standard]
   let lastVariant=-1,lastSpeed=-1,gear=0,lastOpening
   function update(speed,steering,variant,time,roadPitch=0,spectrum=null) {
@@ -751,13 +796,12 @@ export function createCockpit() {
       // Keep the same five meshes, including the live mirror target. Build
       // each alternate trim once, only on the first drive.
       if(!kits[variant]){
-        const dash=new Batch(),wheel=new Batch()
+        const wheel=new Batch()
         const style=variant===2?estateTrim:roadsterTrim
-        dashboard(dash,style)
         wheelCover(wheel,style)
         const surface=style.estate?interiorMaterial(lights):material
         if(style.estate)surface.defines.ASTRA_ESTATE=1
-        kits[variant]={panel:dash.geometry(),cover:wheel.geometry(),material:surface}
+        kits[variant]={...panelKit(style),cover:wheel.geometry(),material:surface}
       }
       const kit=kits[variant]
       panel.geometry=kit.panel
@@ -771,6 +815,9 @@ export function createCockpit() {
     // The reflective insert shares the moving shell's pivot. Compute
     // its absolute pose so no drift accumulates across repeated entries.
     const door=object.parent?.getObjectByName('Left door')
+    const {strips}=kits[variant]
+    strips[0]?.(door)
+    strips[1]?.(object.parent?.getObjectByName('Right door'))
     const opening=door?.rotation.y??0
     if(opening!==lastOpening){
       const {x,y,z,yaw}=mirrorPose(variant)
