@@ -70,6 +70,30 @@ function device(t){
   return mock
 }
 
+test('clip audio takes a temporary tap after volume and never disconnects the speakers',async t=>{
+  const mock=device(t)
+  const {clipAudio}=await import('../src/audio.js?clip')
+  assert.equal(clipAudio(),undefined)
+  const {audio}=mock,master=audio.destination.input
+  let taps=0,stopped=0
+  const track={stop(){stopped++}}
+  const dest={stream:{getAudioTracks(){return [track]}}}
+  audio.createMediaStreamDestination=()=>dest
+  master.connect=node=>{assert.equal(node,dest);taps++}
+  master.disconnect=node=>{assert.equal(node,dest);taps--}
+  const clip=clipAudio()
+  assert.equal(clip.track,track)
+  assert.equal(taps,1)
+  clip.close()
+  clip.close()
+  assert.equal(taps,0)
+  assert.equal(stopped,1)
+  assert.equal(audio.destination.input,master)
+  master.connect=()=>{throw Error('unavailable')}
+  assert.equal(clipAudio(),undefined)
+  assert.equal(stopped,2)
+})
+
 test('local audio follows the listener, wheel contacts and tab lifecycle',t=>{
   const mock=device(t)
   const p={x:0,z:74,y:51}, ride={p,a:0}

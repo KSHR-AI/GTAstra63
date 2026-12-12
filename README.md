@@ -52,9 +52,19 @@ Drag or use the arrow keys to orbit. Shift-drag or use WASD to pan, scroll or pr
 
 **Space** or **Save PNG** downloads the rendered picture without controls or grid lines, at the current drawing resolution. If the browser blocks the automatic download, use **Download again**. The shortcut to start Photo Mode can be reassigned in the keyboard settings. The framing keys inside Photo Mode are fixed. If they overlap your shortcut, use Esc to exit.
 
+## Record a gameplay clip
+
+Press **B** in free roam or choose **Record clip** in the pause menu. Press **B** again or click **Stop**. Choose **Save clip** on the street or **Save last clip** in the pause menu. Download a take before recording another one or reloading the page. Only the latest successful clip is kept in the current tab.
+
+The recording includes the game canvas and game sound when available. It leaves the HUD out of the picture and uses neither the microphone nor desktop capture. It stays on your device. The browser chooses a supported MP4 or WebM format. A browser without canvas recording support disables the button.
+
+Clips run for up to 30 seconds. Pausing, opening the map or Photo Mode, hiding the tab, resizing the window or changing graphics finishes a take early. The recorder requests up to 30 frames per second. Actual frame delivery depends on the renderer and encoder. A failed recording leaves the previous clip available. You can remap B under **Keyboard and controller**.
+
 ## Time of day and weather
 
-Press **N** or use **Esc → Time of day** to switch between Day and Night without moving your character, resetting traffic or changing the weather. The light changes over four seconds of play. The browser remembers the choice when storage is available. The shortcut can be remapped.
+Press **N** to cycle through Day, Sunset and Night, or choose a time under **Esc → Time of day**. The sky and shadows change over up to four seconds of play and stay at the selected time. You keep your position, traffic and weather. The browser remembers the choice when storage is available. The shortcut can be remapped.
+
+For the sunset view, [start on Russian Hill](http://127.0.0.1:4173/?light=sunset), follow the cable tracks downhill, leave the car at the seawall and walk to the end of the pier. At the west rail, press **E** by the binoculars and pan right from the fishing boat to the bridge. You can record through the binoculars.
 
 Try the [nighttime descent from Russian Hill](http://127.0.0.1:4173/?light=night), [Hyde in the rain](http://127.0.0.1:4173/?light=night&weather=rain&view=hyde) or [Sunset Coffee after dark](http://127.0.0.1:4173/?light=night&view=cafe). Use `?light=afternoon` for late sun or `?light=noon` for the alternative daytime sun direction. These links take precedence over saved settings.
 

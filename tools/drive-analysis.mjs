@@ -402,7 +402,7 @@ export function checkDrive(report) {
   result.route = route
   result.kind = long ? 'sustained' : route
   result.weather = condition(report, 'weather', ['clear','fog','rain'])
-  result.light = condition(report, 'light', ['afternoon','noon','night'])
+  result.light = condition(report, 'light', ['afternoon','noon','sunset','night'])
   if (!result.weather) missing.push('invalid or inconsistent weather')
   else if (result.weather !== 'clear') diagnostic.push('Non-reference weather')
   if (!result.light) missing.push('invalid or inconsistent lighting')

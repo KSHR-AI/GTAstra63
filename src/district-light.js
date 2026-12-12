@@ -2,19 +2,29 @@ import {DataTexture,FloatType,Matrix4,RedFormat,ShaderChunk,Vector3} from 'three
 import {staticView} from './visibility.js'
 import {streetLamps} from './street-lamps.js'
 import {receiveHeadlights} from './headlights.js'
-import {night} from './daylight.js'
+import {night,sunset} from './daylight.js'
 import {actorSpill} from './wharf-light.js'
 import {streetShade,diffuseSky} from './street-shade.js'
 import {cafeX,cafeY,cafeZ} from './cafe-layout.js'
 
 // The moving shadow camera resolves handrails and leaves at street level.
-// Beyond it use one fixed orthographic depth map of the building volumes.
-// Sun direction is constant throughout a game, even when the weather turns.
-export function buildingDepth(walls,sun){
-  const wide=896,high=sun.y>.6?896:448,center=44
-  const width=1536,height=width*high/wide
-  const step=wide/width
+// Beyond it pack the two static projections into one sampler. Low rays
+// need half as many vertical rows as afternoon sunlight. Crossing dusk
+// blends distant shadows without rebuilding either map while driving.
+export function buildingDepth(walls,sun,low){
+  const width=1536,rows=sun.y>.6?width:width/2,height=rows+(low?width/4:0)
   const data=new Float32Array(width*height).fill(-1000)
+  const matrix=projectWalls(walls,sun,data,width,rows)
+  const evening=low ? projectWalls(walls,low,data.subarray(rows*width),width,height-rows) : matrix
+  const texture=new DataTexture(data,width,height,RedFormat,FloatType)
+  texture.name='Building shadow depths'
+  texture.needsUpdate=true
+  return {matrix,texture,evening,rows}
+}
+
+function projectWalls(walls,sun,data,width,height){
+  const wide=896,high=wide*height/width,center=44
+  const step=wide/width
   const u=new Vector3().crossVectors(new Vector3(0,1,0),sun).normalize()
   const v=new Vector3().crossVectors(sun,u)
   const matrix=new Matrix4().set(
@@ -48,10 +58,7 @@ export function buildingDepth(walls,sun){
       }
     }
   }
-  const texture=new DataTexture(data,width,height,RedFormat,FloatType)
-  texture.name='Building shadow depths'
-  texture.needsUpdate=true
-  return {matrix,texture}
+  return matrix
 }
 
 const lighting=ShaderChunk.lights_fragment_begin.replace(
@@ -61,19 +68,19 @@ const lighting=ShaderChunk.lights_fragment_begin.replace(
 const declarations=`
 varying vec3 districtPoint;
 uniform sampler2D buildingDepth,marineField,skyMask;
-uniform mat4 buildingProjection;
+uniform mat4 buildingProjection,eveningProjection;
+uniform int dayRows;
+uniform float horizonWeight;
+uniform vec3 lightBearing;
 uniform float marineMist,marineClock;
 uniform float afterDark,streetWet,skyCover;
 
-float districtSun(float local,vec4 uvw){
-  vec3 edge=abs(uvw.xyz/uvw.w*2.-1.);
-  float farWeight=smoothstep(.72,.975,max(max(edge.x,edge.y),edge.z));
-  if(farWeight<=0.)return local;
-  vec3 p=(buildingProjection*vec4(districtPoint,1.)).xyz;
-  vec2 size=vec2(textureSize(buildingDepth,0));
-  vec2 samplePoint=p.xy*size-.5;
+float wallSun(float local,mat4 projection,ivec2 size,int row){
+  vec3 p=(projection*vec4(districtPoint,1.)).xyz;
+  vec2 samplePoint=p.xy*vec2(size)-.5;
   ivec2 a=ivec2(floor(samplePoint));
-  if(any(lessThan(a,ivec2(0))) || any(greaterThanEqual(a+1,ivec2(size))))return local;
+  if(any(lessThan(a,ivec2(0))) || any(greaterThanEqual(a+1,size)))return local;
+  a.y+=row;
   vec4 depths=vec4(texelFetch(buildingDepth,a,0).r,
     texelFetch(buildingDepth,a+ivec2(1,0),0).r,
     texelFetch(buildingDepth,a+ivec2(0,1),0).r,
@@ -81,7 +88,19 @@ float districtSun(float local,vec4 uvw){
   vec4 shadow=smoothstep(vec4(.95),vec4(2.45),depths-p.z);
   vec2 part=fract(samplePoint);
   vec2 rows=mix(shadow.xz,shadow.yw,part.x);
-  return mix(local,1.-.88*mix(rows.x,rows.y,part.y),farWeight);
+  return 1.-.88*mix(rows.x,rows.y,part.y);
+}
+
+float districtSun(float local,vec4 uvw){
+  vec3 edge=abs(uvw.xyz/uvw.w*2.-1.);
+  float farWeight=smoothstep(.72,.975,max(max(edge.x,edge.y),edge.z));
+  if(farWeight<=0.)return local;
+  ivec2 bounds=textureSize(buildingDepth,0);
+  float evening=bounds.y>dayRows?horizonWeight:0.;
+  float farSun=0.;
+  if(evening<1.)farSun=(1.-evening)*wallSun(local,buildingProjection,ivec2(bounds.x,dayRows),0);
+  if(evening>0.)farSun+=evening*wallSun(local,eveningProjection,ivec2(bounds.x,bounds.y-dayRows),dayRows);
+  return mix(local,farSun,farWeight);
 }
 `
 
@@ -97,6 +116,13 @@ const fog=`
     distanceInMist*=1.+marineMist*(.52*(bank-.48)+.13-.24*altitude);
   }
   gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,smoothstep(fogNear,fogFar,distanceInMist));
+  if(horizonWeight>0. && vFogDepth>8.){
+    vec3 ray=normalize(districtPoint-cameraPosition);
+    float sunSide=max(0.,dot(ray,lightBearing));
+    float aerosol=horizonWeight*(1.-skyCover)*(1.-exp(-.0028*(vFogDepth-8.)));
+    float glow=1./(1.+16.*(1.-sunSide));
+    gl_FragColor.rgb=mix(gl_FragColor.rgb,mix(fogColor,vec3(1.,.54,.29),glow),aerosol*(.21+.56*glow));
+  }
 #else
   #include <fog_fragment>
 #endif
@@ -133,8 +159,10 @@ export function districtLight(scene){
   const lamps=streetLamps(scene)
   scene.userData.updateLamps=lamps.update
   const {walls}=staticView(scene)
-  const {texture,matrix}=buildingDepth(walls,sunDirection)
+  const [day,low]=scene.userData.sunPath??[sunDirection]
+  const {texture,matrix,evening,rows}=buildingDepth(walls,day,low)
   const uniforms={buildingDepth:{value:texture},buildingProjection:{value:matrix},
+    eveningProjection:{value:evening},dayRows:{value:rows},horizonWeight:sunset,lightBearing:{value:sunDirection},
     skyMask:{value:streetShade(walls)},skyCover:weather.cloud,
     ...lamps.uniforms,afterDark:night,streetWet:weather.wet,
     marineField:{value:cloudField},marineClock:weather.time,marineMist:weather.mist}

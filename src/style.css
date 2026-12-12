@@ -76,7 +76,22 @@ dialog button:hover,dialog button:focus-visible{background:#ffffff20}
 dialog button:disabled{opacity:.4;cursor:default}
 dialog kbd{float:right;margin:-2px 0}
 #resume{background:var(--accent);color:var(--ink)}
-#recover{grid-column:1/-1}
+#clips:not([hidden]),#lastClip:not([hidden]),#stopClip:not([hidden]){display:flex;align-items:center;gap:10px}
+#clips{position:absolute;top:calc(var(--pad) + 56px);left:var(--pad);background:var(--glass);border-radius:5px;font-size:13px;color:#fff;z-index:1}
+#clips output:empty{display:none}
+#clips output,#clips a,#stopClip{padding:10px 13px}
+#clips a,#lastClip{color:var(--accent);text-decoration:none}
+#clips a:hover,#lastClip:hover,#stopClip:hover{text-decoration:underline}
+#stopClip span{width:9px;height:9px;border-radius:2px;background:#ff6259}
+#stopClip time{font-variant-numeric:tabular-nums}
+#stopClip kbd{margin-right:0}
+#lastClip,#clipMessage{margin-top:9px;padding:9px 10px;font-size:13px}
+#lastClip{justify-content:space-between;background:#ffd07c12;border-radius:5px}
+#clipMessage:not([hidden]){display:block;color:var(--accent)}
+@media(max-width:420px){
+ #settings .actions button{padding:9px 6px;font-size:12px}
+ #settings .actions kbd{margin-right:0}
+}
 #resume kbd{border-color:#10161b88}
 #notice{font-size:13px;color:var(--accent);margin:8px 0;min-height:16px}
 #pause.update::after{content:"";position:absolute;top:-2px;right:-2px;width:9px;height:9px;border-radius:50%;background:var(--accent);border:2px solid var(--ink)}

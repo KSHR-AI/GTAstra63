@@ -26,6 +26,7 @@ import {occupiedEntry,stepOccupiedEntry} from './driver-exit.js'
 import {hud} from './hud'
 import {cityMap} from './atlas.js'
 import {setupGraphics} from './graphics.js'
+import {clipPanel} from './clip-panel.js'
 import {createGpuProfile} from './gpu-profile.js'
 import {createStartup,tenTrips} from './startup.js'
 import {installCrowdRenderer} from './crowd-renderer.js'
@@ -168,7 +169,12 @@ if(spawn==='cable'){
  tram.dwell=8.5
 }
 let paused=false,lost=false,pad=null
-const pause=value=>{paused=value;clearInput();last=performance.now()}
+const pause=value=>{
+ if(value)clips?.stop()
+ paused=value
+ clearInput()
+ last=performance.now()
+}
 const controller=createController()
 const tracking=followCamera(camera)
 const drivingView=driverCamera(camera,player,tracking,weather)
@@ -250,6 +256,7 @@ const menu=setupSettings({
  reset:()=>restore(initial)
 })
 const {settings}=menu
+const clips=scripted||recording?null:clipPanel(canvas,menu,graphicsButton)
 let launchPhoto=params.has('photo')&&!scripted&&!recording
 const probe=new V()
 function photoBlocked(x,z,y){
@@ -461,6 +468,7 @@ onkeydown=e=>{
  if(command==='KeyN')return daylight.cycle?.()
  if(command==='KeyV')return weather.cycle?.()
  if(command==='KeyP'){e.preventDefault();return openPhoto()}
+ if(command==='KeyB'){e.preventDefault();return clips?.toggle()}
  if(command.startsWith('Arrow')||command==='Space')e.preventDefault()
  session?.input(command,true)
  if(command==='KeyG')return graphicsButton.click()

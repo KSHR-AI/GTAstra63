@@ -132,7 +132,17 @@ class Exterior extends Part {
     return super.geometry()
   }
   box(mat,x,y,z,w,h,d,bevel=0){
-    if(Math.abs(z)>2.15 && d<.055){
+    if(y>1.5 && Math.max(w,d)<.2){
+      // The low roof-rack feet are mostly hidden under the long rails.
+      this.quad(mat,[x-w/2,y-h/2,z],[x+w/2,y-h/2,z],[x+w/2,y+h/2,z],[x-w/2,y+h/2,z])
+      this.quad(mat,[x,y-h/2,z-d/2],[x,y+h/2,z-d/2],[x,y+h/2,z+d/2],[x,y-h/2,z+d/2])
+    }else if(y>1.5 && Math.max(w,d)>.9){
+      // Keep a top glint and the two-sided web on each luggage rail.
+      const a=w/2,b=h/2,c=d/2
+      this.quad(mat,[x-a,y+b,z-c],[x-a,y+b,z+c],[x+a,y+b,z+c],[x+a,y+b,z-c])
+      if(w>d)this.quad(mat,[x-a,y-b,z],[x+a,y-b,z],[x+a,y+b,z],[x-a,y+b,z])
+      else this.quad(mat,[x,y-b,z-c],[x,y+b,z-c],[x,y+b,z+c],[x,y-b,z+c])
+    }else if(Math.abs(z)>2.15 && d<.055){
       const Z=z+Math.sign(z)*d/2
       this.quad(mat,[x-w/2,y-h/2,Z],[x+w/2,y-h/2,Z],[x+w/2,y+h/2,Z],[x-w/2,y+h/2,Z])
     }else if(Math.abs(x)>.88 && w<.078){
@@ -146,7 +156,9 @@ function wheel(part,x,y,z,s,detail,variant) {
   if(detail && variant===2)return estate.wheel(part,x,y,z,s,detail)
   const lathe=(profile,n=40) => part.lathe(x,y,z,profile.map(([d,r,m])=>[d*s,r,m]),n)
   if(!detail) {
-    lathe([[-.106,0],[-.106,radius,tire],[.099,radius,tread],[.121,.235,tire],[.125,0,rimFace]],12)
+    // The fleet material resolves the sidewall, rolled rim and hub on
+    // one swept face. Spend the saved ring on a rounder rolling outline.
+    lathe([[-.106,0],[-.106,radius,tire],[.102,radius,tread],[.125,0,rimFace]],20)
     return
   }
   lathe([
@@ -279,7 +291,7 @@ function sidePanel(part,s,cuts,detail,shape) {
 function sides(part,s,detail,shape) {
   const {shoulder,sideX,coupe,wagon}=shape
   for(const center of [-axle,axle]) {
-    const arc = steps(detail?24:7,t=>[center-arch*Math.cos(pi*t),radius+arch*Math.sin(pi*t)])
+    const arc = steps(detail?24:wagon?8:10,t=>[center-arch*Math.cos(pi*t),radius+arch*Math.sin(pi*t)])
     const cuts = [[center-arch-.025,bottom],...arc,[center+arch+.025,bottom]]
     const panel = center<0 ? [
       [nose,.255],[-2.14,.23],[-2.06,.204],[-1.945,bottom],...cuts,[-.9,bottom],[doorFront-.005,bottom]
@@ -340,13 +352,13 @@ function sides(part,s,detail,shape) {
 function canopy(body,panes,doors,windows,shape,detail) {
   const {coupe,wagon,shoulder,rear,roofStart,roofEnd,top,post,taper}=shape
   const paneGlass=detail?glass:tint
-  const n=detail?12:4
+  const n=detail?12:6
   const crown=u=>1-u*u
   const glassX=(t,z=0)=>.804-taper*t+.017*Math.sin(pi*t)-.06*clamp((z-1.8)/.38,0,1)
   const side=(s,z,t)=>[s*glassX(t,z),mix(shoulder(z)+.075,top,t),z]
   const bulge=coupe ? .021 : wagon ? .011 : .055
   const roof=(u,t)=>[u*glassX(1),top+(.079+bulge*Math.sin(pi*t))*crown(u),mix(roofStart,roofEnd,t)]
-  body.patch(enamel,steps(detail?7:2,t=>steps(n,v=>roof(v*2-1,t))),true)
+  body.patch(enamel,steps(detail?7:3,t=>steps(n,v=>roof(v*2-1,t))),true)
   if(detail) {
     body.patch(trim,steps(4,t=>steps(n,v=>{
       const [x,y,z]=roof(v*2-1,t)
@@ -422,9 +434,10 @@ function canopy(body,panes,doors,windows,shape,detail) {
       return [u*glassX(t,z),y+crown(u)*(mix(.026,.079,t)+(curved ? .035 : .017)*Math.sin(pi*t)),
         z+dir*(curved ? .073 : .044)*crown(u)*Math.sin(pi*t)]
     }
-    const segments=detail?7:3
+    const segments=detail?7:dir<0?4:3
     const sheet=(part,mat,a,b,l=-1,r=1)=>part.patch(mat,
-      steps(b-a>.5 ? segments:1,v=>steps(Math.abs(r-l)<.08?1:n,t=>screen(mix(l,r,t),mix(a,b,v)))))
+      steps(b-a>.5 ? segments:1,v=>steps(Math.abs(r-l)<.08?1:n,t=>screen(mix(l,r,t),mix(a,b,v)))),
+      !detail && dir<0)
     sheet(body,trim,0,.039)
     sheet(body,trim,.962,1)
     for(const side of [-1,1]) {
@@ -500,9 +513,15 @@ function mirrorHousing(door,s,detail,shape) {
   const point=(u,v,d)=>[x+Math.cos(yaw)*u+Math.sin(yaw)*d,y+v,z+Math.cos(yaw)*d-Math.sin(yaw)*u]
   const cap=shape.coupe||shape.wagon?trim:enamel
   if(!detail){
-    door.box(trim,s*.9,y-.063,-.53,.209,.038,.056)
-    door.box(cap,x,y,-.52,.187,.129,.106)
-    door.box(alloy,x,y,-.466,.157,.095,.009)
+    // Taper from the rear-facing mirror to its nose, around the same
+    // pivot as the glass on the opening door.
+    const rim=(w,h,d)=>[point(-w,-h,d),point(w,-h,d),point(w,h,d),point(-w,h,d)]
+    const shell=rim(.094,.061,0),nose=rim(.063,.039,-.108)
+    door.quad(trim,[s*.795,y-.077,-.53],[s*.951,y-.077,-.53],
+      [s*.951,y-.036,-.53],[s*.795,y-.036,-.53])
+    door.patch(cap,[[...nose,nose[0]],[...shell,shell[0]]])
+    door.quad(cap,...nose.reverse())
+    door.quad(alloy,...shell)
     return
   }
   // Taper the stalk into the underside of the cast shell.
@@ -858,8 +877,9 @@ function fascia(body,shape,detail) {
   if(detail) for(let i=0;i<6;i++) body.box(graphite,0,.482+i*.029,-2.213,.729,.01,.019)
   for(const s of [-1,1]) {
     for(const x of [.504,.704]) {
-      body.lathe(s*x,.558,-2.199,[[0,.104],[-.019,.095,alloy],[-.024,.087,chrome],
-        [-.021,.075,graphite],[-.026,0,lamp]],detail?24:10,true)
+      const rim=detail ? [[0,.104],[-.019,.095,alloy],[-.024,.087,chrome],[-.021,.075,graphite]]
+        : [[0,.104],[-.024,.077,chrome]]
+      body.lathe(s*x,.558,-2.199,[...rim,[-.026,0,lamp]],detail?24:12,true)
     }
     body.box(amber,s*.733,.327,-2.221,.141,.045,.031,bevel)
   }
@@ -882,8 +902,10 @@ function fascia(body,shape,detail) {
       body.box(ruby,x,.617,2.213,.171,.197,.025)
       body.box(red,x,.617,2.226,.155,.168,.012)
     }
-    body.lathe(s*.648,.285,2.19,[[0,.067],[.092,.067,alloy],[.1,.063,chrome],
-      [.101,.056,chrome],[.074,.054,rubber],[.073,0,black]],detail?24:8,true)
+    const exhaust=detail ? [[0,.067],[.092,.067,alloy],[.1,.063,chrome],
+      [.101,.056,chrome],[.074,.054,rubber],[.073,0,black]]
+      : [[0,.067],[.099,.067,alloy],[.101,.055,chrome],[.099,0,black]]
+    body.lathe(s*.648,.285,2.19,exhaust,detail?24:6,true)
   }
 }
 
@@ -891,9 +913,11 @@ export function bodywork(variant,detail) {
   const body=detail?new Part():new Exterior(),panes=detail?new Part():body
   const doors=new Map(),windows=new Map(),steering=new Part()
   const shape=profile(variant)
-  body.box(black,0,.399,-1.469,1.366,shape.coupe ? .494 : .374,1.31)
-  body.box(black,0,.431,1.469,1.366,.43,1.31)
-  body.box(black,0,.196,0,1.46,.074,1.92)
+  if(detail){
+    body.box(black,0,.399,-1.469,1.366,shape.coupe ? .494 : .374,1.31)
+    body.box(black,0,.431,1.469,1.366,.43,1.31)
+    body.box(black,0,.196,0,1.46,.074,1.92)
+  }else body.box(black,0,.405,0,1.366,.5,4.23)
   for(const s of [-1,1]) {
     doors.set(s,detail?new Part():body)
     windows.set(s,detail?new Part():body)
@@ -919,13 +943,28 @@ export function distantBody(variant){
   const part=new Exterior(true)
   const {coupe,wagon,rear,roofStart,roofEnd,top,post,taper,shoulder}=profile(variant)
   const timber=finish(0x81482b,.37,.04,-6)
-  const stations=[nose,-2.06,-1.76,doorFront,rear,2.083,tail]
+  const stations=[nose,-2.06,-1.76,doorFront,rear,tail]
   const belt=z=>shoulder(z)+.075
   const edge=z=>.804-.06*clamp((Math.abs(z)-1.8)/.38,0,1)
   const eaves=.804-taper
   const roof=(x,z,rise=0)=>[x*eaves,top+(1-x*x)*(.079+rise),z]
-  part.patch(enamel,[roofStart,(roofStart+roofEnd)/2,roofEnd].map((z,i)=>
-    [-1,0,1].map(x=>roof(x,z,i===1?(coupe ? .021 : wagon ? .011 : .055):0))),true)
+  if(!coupe && !wagon){
+    // Carry the commuter's panoramic roof through the last switch.
+    // Share edges with the painted rails instead of floating a second
+    // surface over the crown. Meet the straight header at either end.
+    const tile=(mat,xs,rows)=>part.patch(mat,rows.map(t=>xs.map(x=>{
+      const p=roof(x,mix(roofStart,roofEnd,t),.055*Math.sin(pi*t))
+      if(t===0 || t===1)p[1]=top+.079*(1-Math.abs(x))
+      return p
+    })),true)
+    const across=[-1,-.81,0,.81,1],middle=[.12,.5,.78]
+    tile(enamel,across,[0,.12])
+    tile(enamel,across,[.78,1])
+    tile(enamel,[-1,-.81],middle)
+    tile(grille,[-.81,0,.81],middle)
+    tile(enamel,[.81,1],middle)
+  }else part.patch(enamel,[roofStart,(roofStart+roofEnd)/2,roofEnd].map((z,i)=>
+    [-1,0,1].map(x=>roof(x,z,i===1?(coupe ? .021 : .011):0))),true)
   const skin=(s,z)=>{
     const corner=T.MathUtils.smoothstep(Math.abs(z),1.84,2.19)
     const x=.939-.107*corner
@@ -935,7 +974,8 @@ export function distantBody(variant){
     part.patch(enamel,stations.map(z=>skin(s,z)),s<0)
     const bottomEdge=(z)=>[s*edge(z),belt(z),z]
     const topEdge=z=>roof(s,z)
-    const pane=(mat,a,b,c,d)=>part.quad(mat,bottomEdge(a),topEdge(b),topEdge(c),bottomEdge(d))
+    const pane=(mat,a,b,c,d)=>part.patch(mat,
+      [[bottomEdge(a),topEdge(b)],[bottomEdge(d),topEdge(c)]],s<0)
     pane(enamel,doorFront,roofStart,roofStart+.066,doorFront+.066)
     pane(tint,doorFront+.066,roofStart+.066,post,doorRear)
     pane(trim,doorRear,post,post+.067,doorRear+.067)
@@ -952,9 +992,13 @@ export function distantBody(variant){
     // of the side panel, with a dark edge representing the wheel opening.
     for(const z of [-axle,axle]){
       const tyre=(x,r,a)=>[s*x,radius+r*Math.sin(a),z+r*Math.cos(a)]
-      part.patch(tread,steps(4,t=>[tyre(.717,radius,-pi*t),tyre(.959,radius,-pi*t)]),s>0)
-      const ring=steps(7,(_,i)=>tyre(.961,radius,i*pi/4))
-      for(let i=1;i<7;i+=2)part.quad(rimFace,ring[0],ring[i],ring[i+1],ring[i+2])
+      const ring=steps(11,(_,i)=>tyre(.961,radius,i*pi/6))
+      // Follow the lower four facets only. Run the inner corners into
+      // the floor pan so the tyres meet the sill from a low rear view.
+      part.patch(tread,ring.slice(7).map(([x,y,z],i)=>
+        [[s*.717,i===0 || i===4 ? bottom+.01:y,z],[x,y,z]]),s<0)
+      if(s>0)ring.reverse()
+      for(let i=1;i<11;i+=2)part.quad(rimFace,ring[0],ring[i],ring[i+1],ring[i+2])
     }
     const mirror=mirrorPose(variant,s)
     part.quad(trim,[s*.82,mirror.y-.082,-.52],[s*1.082,mirror.y-.06,-.52],
@@ -964,7 +1008,7 @@ export function distantBody(variant){
   for(const dir of [-1,1]){
     const front=dir<0,z=front?nose:tail,base=front?doorFront:rear
     const deck=at=>[-1,0,1].map(x=>[x*edge(at),belt(at)+.026*(1-x*x),at])
-    part.patch(enamel,(front?[z,-2.06,-1.76,base]:[base,2.083,z]).map(deck),true)
+    part.patch(enamel,(front?[z,-2.06,-1.76,base]:[base,z]).map(deck),true)
     const lower=deck(base),upper=[-1,0,1].map(x=>roof(x,front?roofStart:roofEnd))
     const bowed=lower.map(([x,y,z],i)=>[
       (x+upper[i][0])*.5,(y+upper[i][1])*.5+(i===1 ? .031 : 0),

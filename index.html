@@ -25,6 +25,11 @@ addEventListener('error', event => {
 <div id="line" hidden><strong>H</strong><div><small></small><b></b></div></div>
 <div id="prompt"></div><div id="cross"></div>
 <output id="forecast" hidden aria-live="polite"></output>
+<div id="clips" hidden>
+  <button id="stopClip" aria-label="Stop recording" hidden><span></span><time></time>Stop <kbd>B</kbd></button>
+  <a id="saveClip" hidden download>Save clip ↓</a>
+  <output role="status"></output>
+</div>
 <footer><div id="hints"></div><button id="graphics" type="button" aria-keyshortcuts="G"><kbd aria-hidden="true">G</kbd>Graphics <b></b></button></footer>
 <div id="viewfinder">
   <div class="view-scale"><span id="rail"></span><b>Hyde Street Pier</b><output id="bearing" aria-live="off"></output></div>
@@ -70,8 +75,11 @@ addEventListener('error', event => {
     <button id="openPhoto">Photo mode <kbd>P</kbd></button>
     <button id="save">Save game</button>
     <button id="load">Load save</button>
+    <button id="recordClip" title="Record up to 30 seconds of gameplay">Record clip <kbd>B</kbd></button>
     <button id="recover" title="Return on foot with the original traffic and cars">Restart at Russian Hill</button>
   </div>
+  <a id="lastClip" hidden download>Save last clip ↓<small></small></a>
+  <output id="clipMessage" hidden role="status"></output>
   <div id="notice" role="status" aria-live="polite"></div>
   <div id="upgrade" hidden>
     <div id="updateReady">New version ready <button id="updateGame">Update game</button></div>
@@ -86,7 +94,8 @@ addEventListener('error', event => {
     <div id="lighting" role="group" aria-label="Time of day">
       <span>Time of day <kbd>N</kbd></span>
       <span>
-        <button data-sky="day"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 17h20M5 21h14M6 17a6 6 0 0 1 12 0M12 3v4M2 7l3 3M22 7l-3 3"/></svg>Day</button>
+        <button data-sky="day"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>Day</button>
+        <button data-sky="sunset"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 17h20M5 21h14M6 17a6 6 0 0 1 12 0M12 3v4M2 7l3 3M22 7l-3 3"/></svg>Sunset</button>
         <button data-sky="night"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 14a9 9 0 0 1-10.7-11A9.2 9.2 0 1 0 20.6 14ZM18 3v5M15.5 5.5h5"/></svg>Night</button>
       </span>
     </div>

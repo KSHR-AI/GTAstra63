@@ -1,6 +1,6 @@
 # Compare the hill drive on two Macs
 
-Open the same production build in a foreground tab on both machines. Add one of the following query strings to the game address. Ordinary free roam has no recorder. The drive feeds fixed controls to the player, vehicle and traffic simulation. Walking, door transitions, steering, braking and camera follow all run in the game.
+Open the same production build in a foreground tab on both machines. Add one of the following query strings to the game address. Ordinary free roam does not collect performance reports. The B shortcut records a local video in free roam and is disabled during performance measurements. The drive feeds fixed controls to the player, vehicle and traffic simulation. Walking, door transitions, steering, braking and camera follow all run in the game.
 
 | Query | What to check |
 | --- | --- |
@@ -14,6 +14,8 @@ Open the same production build in a foreground tab on both machines. Add one of 
 | `?replay=wharf&reference&quality=air` | The same round trip at 1280 × 720 |
 | `?replay=wharf&reference&quality=max&weather=rain` | Rainy wharf round trip at 1920 × 1080 |
 | `?replay=wharf&reference&quality=air&weather=rain` | Rainy wharf round trip at 1280 × 720 |
+| `?replay=drive&reference&quality=max&light=sunset` | Low sun, long shadows and the reflected sky in Max |
+| `?replay=drive&reference&quality=air&light=sunset` | Compare the pier lights and reflected sun in Air |
 | `?replay=drive&reference&quality=max&light=night` | Repeat the descent at night in Max |
 | `?replay=drive&reference&quality=air&light=night` | Repeat the descent at night in Air |
 | `?replay=downtown&reference&quality=max` | 3 minutes following a downtown sidewalk |
@@ -30,7 +32,7 @@ Open the same production build in a foreground tab on both machines. Add one of 
 
 Append `&stress=2` for a separate run with a second layer of ambient traffic and walkers. The regular district has 78 vehicles and 86 pedestrians. The stress district has 132 vehicles and 158 pedestrians. The `&smoke` option also works with live recording and all three camera paths. Keep profiled, smoke and accelerated runs out of performance comparisons. The cinematic tour stages its own scene.
 
-Recordings and replays start on a clear afternoon and ignore your saved free-roam weather and time of day. Add `&weather=fog` or `&weather=rain` to hold that weather for the whole run. Add `&light=noon` for midday lighting or `&light=night` for moonlight and streetlamps. Only the clear afternoon hill drive can earn a reference grade, even when other runs use the same fixed buffer.
+Performance recordings and replays start on a clear afternoon and ignore your saved free-roam weather and time of day. Add `&weather=fog` or `&weather=rain` to hold that weather for the whole run. Add `&light=noon` for midday lighting, `&light=sunset` for the low sun or `&light=night` for moonlight and streetlamps. Only the clear afternoon hill drive can earn a reference grade, even when other runs use the same fixed buffer.
 
 Compare runs with matching weather and lighting. The offline companion groups reports by these conditions. Both the JSON and command-line results include `weather` and `light`. For older reports the checker uses `capabilities.light` when available and assumes clear weather and afternoon lighting for missing fields. Conflicting values make a report incomplete.
 

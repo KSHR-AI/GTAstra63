@@ -177,6 +177,30 @@ function play(name,bus,rate,volume=1,side=0) {
   source.start()
 }
 
+// Fork only the existing in-game mix after the master volume. The speaker
+// connection stays in place when the temporary recording track is released.
+export function clipAudio(){
+  sound('unlock')
+  if(!context?.createMediaStreamDestination)return
+  const source=master
+  let destination,track
+  try{
+    destination=context.createMediaStreamDestination()
+    track=destination.stream.getAudioTracks()[0]
+    if(!track)return
+    source.connect(destination)
+  }catch{
+    track?.stop()
+    return
+  }
+  return {track,close(){
+    if(!destination)return
+    source.disconnect(destination)
+    track.stop()
+    destination=null
+  }}
+}
+
 export function sound(event) {
   if(event==='unlock'){
     const Context=globalThis.AudioContext || globalThis.webkitAudioContext

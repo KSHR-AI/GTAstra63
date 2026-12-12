@@ -45,7 +45,7 @@ export function lunarRelief(field){
 export const marineSky=`
   varying vec3 v;
   uniform vec3 sun,fogColor;
-  uniform float t,day,cover,marine,night;
+  uniform float t,day,cover,marine,night,sunset;
   uniform sampler2D field,lunar;
 
   // Stereographic coordinates keep points fixed to the celestial sphere
@@ -83,6 +83,23 @@ export const marineSky=`
     return c;
   }
 
+  // The long path through the marine layer removes blue from the direct
+  // beam first. Keep the length finite where the eye grazes the horizon.
+  vec3 eveningAir(float y,float facing,float glow){
+    float column=inversesqrt(y*y+.009);
+    vec3 extinction=exp(-vec3(.12,.235,.435)*column);
+    vec3 scatter=vec3(.032,.065,.217)+vec3(.24,.31,.406)*(1.-extinction);
+    float low=exp(-4.78*y);
+    vec3 horizon=mix(vec3(.305,.203,.33),vec3(.987,.289,.081),facing*facing);
+    vec3 air=mix(horizon,scatter,extinction);
+    // Backscattered pink light above the blue-grey anti-solar horizon.
+    float rose=(1.-facing)*smoothstep(.005,.135,y)*low;
+    air+=vec3(.842,.202,.151)*rose;
+    air+=vec3(.573,.225,.076)*glow*low;
+    air=mix(air,vec3(.045,.093,.283),.94*smoothstep(.04,.517,y));
+    return air;
+  }
+
   void main(){
     vec3 d=normalize(v);
     float pixel=max(.000001,length(dFdy(d)));
@@ -109,14 +126,27 @@ export const marineSky=`
     vec3 dark=mix(vec3(.003,.009,.024),shore,exp(-vec3(7.3,5.9,4.63)*y));
     dark+=vec3(.22,.063,.024)*dusk*glow*exp(-6.*y);
     vec3 c=mix(dark,air,daylight);
-    vec3 body=vec3(0.);
-    if(night>.001){
-      float points=stars(d,pixel);
-      body=(moon(d,angle,pixel)+points*vec3(.124,.147,.178))*night*night;
-    }
     float sunDisc=1.-smoothstep(.0045-.62*pixel,.0045+.62*pixel,sqrt(2.*angle));
     float halo=.81/(1.+angle*152.)+2.0/(1.+angle*1790.);
-    body+=source*daylight*(halo+10.*sunDisc);
+    vec3 body=source*daylight*(halo+10.*sunDisc);
+    float facing=0.;
+    if(sunset>0.){
+      facing=1./(1.+angle*1.8);
+      c=mix(c,eveningAir(y,facing,glow),sunset);
+      // A warm aerosol aureole surrounds the much smaller, brighter limb.
+      // Smooth over a pixel even in the low-resolution vehicle reflections.
+      float disc=1.-smoothstep(.0064-.62*pixel,.0064+.62*pixel,length(d-sun));
+      vec3 corona=vec3(1.,.573,.232)*(.364/(1.+angle*170.)+1.09/(1.+angle*2780.));
+      body=mix(body,corona+vec3(6.4,4.45,1.96)*disc,sunset);
+    }
+    // The light direction moves back up to the moon during blue hour.
+    // Extinguish the solar disc before revealing the larger lunar limb.
+    body*=1.-smoothstep(.39,.64,night);
+    if(night>.71){
+      float moonlight=night*smoothstep(.71,.951,night);
+      float points=stars(d,pixel);
+      body=(moon(d,angle,pixel)+points*vec3(.124,.147,.178))*moonlight*moonlight;
+    }
 
     // Sheared high cirrus and a broken cloud deck at two different heights.
     // The different height offsets compress the layers near the horizon.
@@ -128,6 +158,16 @@ export const marineSky=`
     float strands=texture2D(field,high*vec2(1.73,2.81)+.069*wisp).r;
     float veil=smoothstep(.475,.716,wisp+.38*(strands-.48))*smoothstep(.013,.17,y);
     vec3 silk=mix(vec3(.029,.057,.112),mix(vec3(.88,.925,1.),vec3(1.1,.88,.72),glow),daylight);
+    if(sunset>0.){
+      // High streamers catch the last direct light above the cooler bank.
+      // Shear the existing turbulence along the coast at a different speed.
+      vec2 wind=d.xz/(.173+y)*vec2(.105,.702)+vec2(.083+t*.00054,.061*warp);
+      float streak=texture2D(field,wind+vec2(.096*warp,.061*(strands-.48))).r;
+      float curls=smoothstep(.452,.718,streak+.225*(strands-.48)+.124*(wisp-.48));
+      veil=mix(veil,(1.25*curls+.23*veil)*smoothstep(.017,.128,y),sunset);
+      vec3 feather=mix(vec3(.74,.301,.393),vec3(1.31,.533,.214),facing);
+      silk=mix(silk,mix(feather,vec3(.461,.344,.49),smoothstep(.11,.63,y)),sunset);
+    }
     c=mix(c,silk,veil*.43);
 
     uv+=vec2(.108,.082)*warp;
@@ -148,8 +188,21 @@ export const marineSky=`
     vec3 moonlit=mix(vec3(.036,.072,.144),vec3(.009,.018,.046),depth);
     moonlit+=vec3(.076,.105,.161)*edge*glow+city*vec3(.038,.014,.004)*depth;
     vec3 cloud=mix(moonlit,cumulus,daylight)+vec3(.147,.042,.019)*dusk*(1.-depth)*glow;
+    if(sunset>0.){
+      // On the sunward face the thin folds transmit amber. Broader layers
+      // absorb it, leaving the underside lit by the violet upper sky.
+      float loft=smoothstep(.116,.608,y);
+      vec3 shade=mix(vec3(.212,.116,.161),vec3(.092,.106,.199),loft);
+      shade+=vec3(.21,.056,.022)*glow;
+      vec3 peach=mix(vec3(.806,.328,.301),vec3(1.51,.511,.133),facing);
+      peach=mix(peach,vec3(.514,.264,.322),loft*.89);
+      float lit=1.-smoothstep(.033,.768,depth);
+      vec3 sunsetCloud=mix(shade,peach,lit);
+      sunsetCloud+=vec3(.74,.389,.136)*edge*(.47+glow);
+      cloud=mix(cloud,sunsetCloud,sunset);
+    }
     c=mix(c,cloud,bank*.92);
-    c+=body*(1.-veil*.43)*(1.-bank*.86);
+    c+=body*(1.-veil*.43)*(1.-bank*(.86+.129*sunset*depth));
 
     if(cover>0.){
       // A lower fast-moving stratus deck catches light from the city

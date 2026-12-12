@@ -9,6 +9,7 @@ import {shopMaterial} from './shop-paint.js'
 import {paintRooms,paintDisplay,cityMaterial} from './city-windows.js'
 import {skyline,masonry,crown} from './skyline.js'
 import {cafeAddress} from './cafe-layout.js'
+import {roofline} from './roofline.js'
 
 const colors = [
   ['#719d9a', '#f6ead6', '#254e55'], ['#c87f67', '#f6e8d4', '#733e42'],
@@ -18,6 +19,25 @@ const colors = [
 ]
 const stores = ['PACIFIC BOOKS', 'HILLTOP WINES', 'BAY MARKET', 'LUCKY NOODLES', 'FERRY RECORDS', 'TIDE & CO.']
 const awnings = ['#224a4b', '#523445', '#286751', '#a53528', '#244265', '#313541']
+
+// Repaint the upper storeys by address without another atlas or instance
+// stream. Preserve the original door, sign and lamp colours at street level.
+function weatheredPaint(material){
+  const compile=material.onBeforeCompile,key=material.customProgramCacheKey()
+  material.customProgramCacheKey=()=>key+' upper storeys'
+  material.onBeforeCompile=(shader,renderer)=>{
+    compile.call(material,shader,renderer)
+    shader.vertexShader=shader.vertexShader.replace('#include <color_vertex>',`
+      #include <color_vertex>
+      #ifdef USE_INSTANCING
+        vec2 lotPaint=fract(mat2(.1573,-.1937,.0449,.1363)*instanceMatrix[3].xz);
+        vec3 finish=mix(vec3(1.14,1.04,.81),vec3(.73,.95,1.15),lotPaint.x);
+        float aboveShop=clamp((position.y-4.56)*.31,0.,1.);
+        vColor.rgb*=mix(vec3(1.),finish*(.79+.34*lotPaint.y),aboveShop);
+      #endif`)
+  }
+  return material
+}
 
 // A building shares one atlas across every floor, including the angled bay panels.
 function facade(index, shop, downtown, random) {
@@ -175,7 +195,11 @@ function model(index, shop, downtown, random,weather) {
     color.set(paint)
     const under=(b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2])<0
     if(under)color.multiplyScalar(.48)
-    for (let i = 0; i < 4; i++) rgb.push(color.r, color.g, color.b)
+    for (let i = 0; i < 4; i++){
+      // A little grime and shade beneath the upper cornices.
+      if(i===2 && tile>0 && tile<4)color.multiplyScalar(.86)
+      rgb.push(color.r,color.g,color.b)
+    }
     const top = tile < 0 ? 12 / 1024 : 1 - (tile * 200 + 2) / 1024
     const bottom = tile < 0 ? top : top - 196 / 1024
     if (tile < 0) uvs.push(.5,top,.5,top,.5,top,.5,top)
@@ -477,7 +501,7 @@ function model(index, shop, downtown, random,weather) {
     }
   }
   const detail = finishGeometry()
-  return {mesh, detail, roof, material:cityMaterial(map,shop,downtown,plinth,rise,weather)}
+  return {mesh, detail, roof, material:weatheredPaint(cityMaterial(map,shop,downtown,plinth,rise,weather))}
 }
 
 // One compact stream per draw. The light stream can also hold a CPU-only
@@ -637,7 +661,7 @@ export function buildings(scene, plots, height) {
       ? cornerShop(index,cornerPaint ??= shopMaterial(scene.userData.streetEnv))
       : shop || downtown
       ? model(index, shop, downtown, random,scene.userData.weather)
-      : victorian(index, paint ??= houseMaterial(houses,scene.userData.streetEnv,reflections))
+      : victorian(index, paint ??= weatheredPaint(houseMaterial(houses,scene.userData.streetEnv,reflections)))
     const shell=buildingPasses(scene,view,mesh,material,items.length)
     const group=shell.source
     group.userData.streetReflection = true
@@ -659,10 +683,13 @@ export function buildings(scene, plots, height) {
       return {matrix,box:mesh.boundingBox.clone().applyMatrix4(matrix).expandByScalar(.01),
         trim:detail.boundingBox.clone().applyMatrix4(matrix).expandByScalar(.01)}
     })
-    batches.push({shell,near,group,items,instances})
+    batches.push({shell,near,group,items,instances,index,shop,downtown,wharf,corner,roof})
   }
+  const roofs=height&&roofline(batches)
+  if(roofs)scene.add(roofs)
+  const cullRoofs=roofs&&tileIndices(roofs.geometry)
   if (paint && scene.userData.streetEnv && scene.userData.sunDirection) {
-    reflections.value = streetElevations(batches,scene.userData.sunDirection)
+    reflections.value = streetElevations(batches,scene.userData.sunPath?.[0] ?? scene.userData.sunDirection)
   }
 
   const previous = scene.onBeforeRender
@@ -674,6 +701,7 @@ export function buildings(scene, plots, height) {
     // grade aren't valid occluders for an eye mirrored across the water.
     const bay=!camera.layers.isEnabled(0)
     if(!bay && cullContact)cullContact(view)
+    if(!bay && cullRoofs)cullRoofs(view)
     for (const batch of batches) {
       const {shell,near,group,instances}=batch
       if(bay && !group.layers.test(camera.layers))continue

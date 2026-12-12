@@ -198,7 +198,7 @@ test('an update resumes in the same car exactly once without touching the manual
  }finally{globalThis.sessionStorage=old}
 })
 
-test('adding map, cockpit, cable, weather and photo shortcuts preserves previous custom bindings',()=>{
+test('adding the map, cockpit, cable, weather, photo and clip shortcuts preserves previous bindings',()=>{
  const old=preferences().mapping
  delete old.KeyM
  delete old.KeyC
@@ -206,6 +206,8 @@ test('adding map, cockpit, cable, weather and photo shortcuts preserves previous
  delete old.KeyV
  delete old.KeyP
  delete old.KeyN
+ delete old.KeyB
+ old.KeyZ='KeyB'
  old.KeyW='KeyN'
  old.KeyS='KeyP'
  old.KeyX='KeyV'
@@ -214,6 +216,16 @@ test('adding map, cockpit, cable, weather and photo shortcuts preserves previous
  old.KeyE='KeyT'
  const settings=preferences({mapping:old})
  for(const [key,value] of Object.entries(old))assert.equal(settings.mapping[key],value)
- assert.equal(new Set(Object.values(settings.mapping)).size,15)
+ assert.equal(new Set(Object.values(settings.mapping)).size,16)
  assert.deepEqual(preferences(settings),settings)
+})
+
+test('a layout that already uses B to move gets an independent clip shortcut',()=>{
+ const old=preferences().mapping
+ delete old.KeyB
+ old.KeyW='KeyB'
+ const {mapping}=preferences({mapping:old})
+ assert.equal(mapping.KeyW,'KeyB')
+ assert.equal(mapping.KeyB,'KeyW')
+ assert.equal(new Set(Object.values(mapping)).size,16)
 })

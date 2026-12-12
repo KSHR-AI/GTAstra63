@@ -24,6 +24,16 @@ const source=`
     return p;
   }`
 
+// Max adds the light in its linear HDR buffer. Air adds to an already
+// encoded street image, so a faint halo must not get an sRGB toe lift
+// as though it were shining on black. Approximate the slope of the
+// response over the twilight background, easing up at full darkness.
+const addLight=`
+  #ifdef TONE_MAPPING
+    gl_FragColor.rgb*=mix(.65,1.42,night*night);
+  #endif
+`
+
 function points(uniforms){
   return new T.ShaderMaterial({
     uniforms,transparent:true,depthWrite:false,blending:T.AdditiveBlending,
@@ -35,12 +45,13 @@ function points(uniforms){
       }`,
     fragmentShader:`
       varying vec3 light;
+      uniform float night;
       void main(){
         vec2 uv=gl_PointCoord*2.-1.;
         float d=dot(uv,uv);
         float profile=exp(-41.*d)+.125*exp(-6.*d)+.022*exp(-2.7*d);
         gl_FragColor=vec4(light*profile,1.);
-        #include <colorspace_fragment>
+        ${addLight}
       }`
   })
 }
@@ -69,7 +80,7 @@ function reflections(uniforms){
       }`,
     fragmentShader:`
       uniform sampler2D waves;
-      uniform float clock;
+      uniform float clock,night;
       varying vec3 light;
       varying vec2 water,offset;
       void main(){
@@ -80,7 +91,7 @@ function reflections(uniforms){
         float spark=smoothstep(.02,.34,ripple.y+.73*chop.x);
         float streak=(.017+.46*spark*spark)/(1.+32.*u*u);
         gl_FragColor=vec4(light*envelope*streak,1.);
-        #include <colorspace_fragment>
+        ${addLight}
       }`
   })
 }

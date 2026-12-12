@@ -96,7 +96,7 @@ test('only clear afternoons count toward reference grading, including earlier sc
     assert.equal(result.light,'afternoon')
   }
   assert.equal(checkDrive({...report,capabilities:{light:'noon'}}).status,'DIAGNOSTIC')
-  for (const query of ['weather=fog','weather=rain','light=noon','weather=rain&light=noon','light=night','light=night&weather=rain']) {
+  for (const query of ['weather=fog','weather=rain','light=noon','weather=rain&light=noon','light=night','light=night&weather=rain','light=sunset','weather=fog&light=sunset']) {
     const {weather,light,warnings} = conditions(query)
     assert.ok(warnings.length)
     for (const data of [{weather,light,warnings}, {weather,light}, {settings:[{...report.settings[0],weather,light}]}]) {
@@ -198,13 +198,14 @@ test('the portable companion keeps both reference launches and 30 opt-in local d
   const script = page.match(/<script>([\s\S]*?)<\/script>/)[1]
   assert.doesNotThrow(() => new Script(script))
   const links = [...page.matchAll(/href="\.\/Grand Theft Astra 6\.3\.html\?([^"]+)"/g)].map(m => m[1].replaceAll('&amp;', '&'))
-  assert.equal(links.length, 32)
+  assert.equal(links.length, 34)
   assert.equal(new Set(links).size, links.length)
   for (const quality of ['max','air']) {
     const drive = 'replay=drive&reference&quality='+quality
     assert.ok(links.includes(drive))
     assert.ok(links.includes(drive+'&profile'))
     assert.ok(links.includes(drive+'&light=night'))
+    assert.ok(links.includes(drive+'&light=sunset'))
     const slide = 'replay=slide&reference&quality='+quality
     assert.ok(links.includes(slide))
     assert.ok(links.includes(slide+'&weather=rain&light=night'))

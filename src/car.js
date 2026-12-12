@@ -27,6 +27,15 @@ function registration(id) {
 // The two opaque LODs have no separate window draw. Sample the same street
 // panorama as the close material, filtered to the footprint of the panel.
 // Both use the same finish tags so the highlights survive a level switch.
+const fleetCabin=`
+  // A soft ellipsoid per front headrest in the same position as the
+  // upholstered bucket. The silhouettes move behind the glass as the
+  // sight line swings from a side window to the windscreen.
+  float headrest(vec3 origin,vec3 ray,float aa){
+    vec3 offset=origin-ray*min(0.,dot(origin,ray));
+    return 1.-smoothstep(1.-aa,1.+aa,dot(offset,offset));
+  }
+`
 const fleetLighting=`
   vec3 eye=normalize(vViewPosition);
   float grazing=1.-clamp(dot(normal,eye),0.,1.);
@@ -41,7 +50,7 @@ const fleetLighting=`
   vec3 mirror=vec3(0.);
   if(fleetScale>0. && (pane || enamel || metal || wheel || beam)){
     vec3 direction=reflect(-eye,normal)*mat3(viewMatrix);
-    float lod=clamp(log2(1.+pixel*124.),1.75,5.1);
+    float lod=clamp(log2(1.+pixel*82.+normalSpread*52.),1.75,5.1);
     mirror=textureLod(fleetSky,equirectUv(direction),lod).rgb*fleetScale;
     mirror*=mix(vec3(1.),vec3(.49,.62,.87),lampNight);
   }
@@ -53,24 +62,42 @@ const fleetLighting=`
     #else
       float height=smoothstep(.868,1.397,vPanel.y);
     #endif
-    float inset=1.-.39*smoothstep(.594,.807,abs(vPanel.x));
-    float border=.49+.51*smoothstep(.015,.19,min(height,1.-height));
-    outgoingLight*=.46+.47*height;
-    outgoingLight+=mirror*(.239+.53*edge)*(.59+.49*height);
-    outgoingLight*=inset*border;
+    vec3 direction=normalize(vCabinRay);
+    vec3 scale=vec3(5.8,9.7,11.);
+    vec3 ray=normalize(direction*scale);
+    vec3 origin=vPanel-vec3(0.,1.126,.426);
+    float aa=min(1.,.28+pixel*8.);
+    float seat=max(headrest((origin-vec3(.4,0.,0.))*scale,ray,aa),
+                   headrest((origin+vec3(.4,0.,0.))*scale,ray,aa));
+    float through=vPanel.y+1.17*direction.y;
+    float open=smoothstep(.875,1.09,through)*(1.-smoothstep(1.24,1.46,through));
+    float border=.58+.42*smoothstep(.0,.16,min(height,1.-height));
+    vec3 cabin=outgoingLight*(.49+.46*height);
+    cabin+=vec3(.102,.125,.149)*fleetScale*open;
+    cabin=mix(cabin,vec3(.036,.026,.023)*fleetScale,seat*.88);
+    outgoingLight=border*(cabin*(1.-edge)+mirror*(.145+.58*edge)*(.71+.4*height));
   }else if(enamel){
     float shade=.43+.57*smoothstep(.152,.634,vPanel.y);
     if(abs(vPanel.x)>.82 && r<.48)shade*=.19+.81*smoothstep(.34,.416,r);
-    float coat=.093+.48*edge*edge;
+    float coat=.103+.53*edge*edge;
     #ifdef ASTRA_WEATHER
       coat+=.055*max(carMist,carRain);
     #endif
-    outgoingLight=(outgoingLight*(.85-.16*edge)+mirror*coat)*shade;
+    // Phong has no diffuse environment term. Put the cool sky bounce
+    // back on the shaded flank and retain the metallic basecoat tint.
+    vec3 bounce=diffuseColor.rgb*vec3(.145,.16,.18)*fleetScale;
+    vec3 paintReturn=mirror*(coat+.144*diffuseColor.rgb);
+    outgoingLight=((outgoingLight+bounce)*(.795-.21*edge)+paintReturn)*shade;
   }else if(wheel){
     // Resolve the bright rolled lip separately from the hub. Integrate the
     // holes between spokes towards their mean as they shrink below a pixel.
-    float rim=1.-smoothstep(.221-pixel,.221+pixel,r);
-    float lip=1.-smoothstep(.0,.021+pixel,abs(r-.204));
+    #ifdef ASTRA_ESTATE
+      float rimRadius=.198;
+    #else
+      float rimRadius=.221;
+    #endif
+    float rim=1.-smoothstep(rimRadius-pixel,rimRadius+pixel,r);
+    float lip=1.-smoothstep(.0,.023+pixel,abs(r-rimRadius+.009));
     float spokes=cos(5.*atan(spoke.y,spoke.x+.00001));
     #ifdef ASTRA_COUPE
       spokes=1.-abs(spokes-.61)*2.9;
@@ -79,11 +106,18 @@ const fleetLighting=`
     #else
       spokes=cos(5.*atan(spoke.y,spoke.x+.00001)+r*10.);
     #endif
-    float blade=mix(smoothstep(.08,.62,spokes),.42,smoothstep(.021,.079,pixel));
-    float face=max(max(blade,lip),1.-smoothstep(.03,.079,r));
-    float seal=.23+.77*smoothstep(.0,.174,vPanel.y);
-    vec3 alloy=outgoingLight*(.18+.55*face)+mirror*(.46+.48*face);
-    outgoingLight=mix(outgoingLight*.047,alloy,rim)*seal;
+    float blade=mix(smoothstep(.08,.62,spokes),.43,smoothstep(.021,.079,pixel));
+    float face=max(blade,1.-smoothstep(.039,.078+pixel,r));
+    float seal=(.12+.88*smoothstep(.0,.165,vPanel.y))*(1.-.65*smoothstep(.48,.71,vPanel.y));
+    float roll=.97+.46*spoke.y;
+    vec3 alloy=outgoingLight*(.057+.52*face)+mirror*(.083+.77*face);
+    alloy+=lip*(.38*outgoingLight+.62*mirror)*(.026/(.026+pixel));
+    vec3 rubber=outgoingLight*.036+mirror*.019;
+    #ifdef ASTRA_ESTATE
+      float whitewall=1.-smoothstep(.0,.016+pixel,abs(r-.263));
+      rubber+=(outgoingLight+mirror)*whitewall*(.013/(.016+pixel));
+    #endif
+    outgoingLight=mix(rubber,alloy*roll,rim)*seal;
   }else if(beam){
     // Upper shade of the lens hood and a curved lower reflector. Retain
     // the actual dipped-beam intensity as the lights come on.
@@ -96,6 +130,10 @@ const fleetLighting=`
     float glint=1.-smoothstep(.009,.05+.44*pixel,abs(y+.021));
     outgoingLight*=1.-.52*(1.-lampPower)*smoothstep(.0,.062,y);
     outgoingLight+=mirror*(.23+glint);
+    #ifdef ASTRA_COUPE
+      float lens=length(vec2(abs(abs(vPanel.x)-.604)-.1,y));
+      outgoingLight*=1.-.84*smoothstep(.063-.42*pixel,.086+.42*pixel,lens);
+    #endif
   }else if(metal){
     outgoingLight=outgoingLight*.28+mirror*(.74+.52*edge);
     if(abs(vPanel.z)>2.09 && vPanel.y<.49){
@@ -169,7 +207,8 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
     shader.uniforms.lampRun=lamps?.run||{value:0}
     shader.uniforms.rightSignal=lamps?.signal||{value:0}
     shader.uniforms.registration={value:plate || new Int32Array(6)}
-    const varying='varying vec3 vFinish; varying vec3 vPanel; varying float vClearance; uniform int registration[6];\n'
+    const varying='varying vec3 vFinish; varying vec3 vPanel; varying float vClearance; uniform int registration[6];\n'+
+      (distant?'varying vec3 vCabinRay;\n':'')
     const tire=surface.userData.tireSink
     if(tire)shader.uniforms.tireSink=tire
     shader.vertexShader=(tire?'uniform vec4 tireSink;\n':'')+'attribute vec3 finish; '+varying+
@@ -198,6 +237,10 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
         vFinish = finish;
         vPanel = position;
         vClearance = 1.;
+        #ifdef PHONG
+          // Rigid vehicle frame. Keep parallax valid in rear-view cameras.
+          vCabinRay=position-(cameraPosition-modelMatrix[3].xyz)*mat3(modelMatrix);
+        #endif
         // Hide the cast BAY63 letters on other coupes behind the plate face.
         if (finish.z < -3.5 && finish.z > -4.5 && registration[0]!=0) transformed.z -= .015;
         #ifdef ASTRA_WHEEL
@@ -206,7 +249,7 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
         #endif
       `)
     const rain=weather ? lampControl+(distant?'':waterFilm) : ''
-    const fleet=distant?'uniform sampler2D fleetSky; uniform float fleetScale;\n':''
+    const fleet=distant?'uniform sampler2D fleetSky; uniform float fleetScale;\n'+fleetCabin:''
     const grain=distant?'':`
       // Hash each XY slice together. Adjacent cells share their corners,
       // even across the origin of the hinged panels.
@@ -226,7 +269,18 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
         return mix(row.x,row.y,f.x);
       }
     `
-    if(!distant){
+    if(distant){
+      shader.fragmentShader=shader.fragmentShader.replace('#include <lights_phong_fragment>',`
+        #include <lights_phong_fragment>
+        // Roll off concentrated sun highlights on narrow, curved panels
+        // before the reflection footprint falls below one pixel.
+        float normalSpread=length(fwidth(normal));
+        if(enamel || vFinish.y>.6 || vFinish.z< -8.5){
+          material.specularShininess=110./(1.+14.*normalSpread);
+          material.specularColor=vec3(.026)+.038*diffuseColor.rgb;
+        }
+      `)
+    }else{
       // Screen-space PCF rotation shows up as diagonal stripes over the
       // paint in close-ups. Use a fixed five-tap disk on the detailed cars.
       shader.fragmentShader=shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',

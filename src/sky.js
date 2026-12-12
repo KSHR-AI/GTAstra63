@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {streetLight} from './streetLight.js'
 import {lunarRelief,marineSky} from './clouds.js'
-import {night} from './daylight.js'
+import {night,sunset} from './daylight.js'
 
 // Bake tileable turbulence once. Mipmapping keeps the cloud banks steady at
 // the horizon where a single pixel can span many kilometres of the layer.
@@ -45,12 +45,17 @@ function cloudField(){
 // Single source for direct light, cloud rims, reflections and water glints.
 export function atmosphere(scene){
  const noon = new URLSearchParams(globalThis.location?.search).get('light') === 'noon'
- const direction = (noon ? new T.Vector3(.18,.94,.29) : new T.Vector3(-.46,.305,-.84)).normalize()
+ const dayDirection = (noon ? new T.Vector3(.18,.94,.29) : new T.Vector3(-.46,.305,-.84)).normalize()
+ // Just above the saddle to the right of the east tower from the pier.
+ // Keep the same vector in the sky, specular highlights and moving shadow.
+ const eveningDirection = new T.Vector3(-.118,.152,-.98).normalize()
+ const direction = dayDirection.clone()
  const {weather}=scene.userData
  const cloud=weather?.cloud??{value:0},mist=weather?.mist??{value:0}
  scene.userData.sunDirection = direction
+ scene.userData.sunPath = [dayDirection,eveningDirection]
  scene.userData.noon = noon
- scene.userData.streetEnv = scene.environment = streetLight(direction,noon)
+ scene.userData.streetEnv = scene.environment = streetLight(dayDirection,noon)
  scene.environmentIntensity = noon ? .67 : .556
  scene.fog = new T.Fog(noon ? 0xb9cfe0 : 0xc1ccd7, 12, noon ? 1150 : 1060)
  // The filtered panorama already supplies diffuse light. Add only a small
@@ -69,7 +74,7 @@ export function atmosphere(scene){
  const sky=new T.Mesh(new T.SphereGeometry(1500,32,24),new T.ShaderMaterial({
   side:T.BackSide,depthWrite:false,fog:true,
   uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),sun:{value:direction},t:scene.userData.skyClock,field:{value:field},day:{value:noon?1:0},
-   cover:cloud,marine:mist,night,lunar:{value:lunarRelief(field)}},
+   cover:cloud,marine:mist,night,sunset,lunar:{value:lunarRelief(field)}},
   vertexShader:'varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader:marineSky
  }))
@@ -77,9 +82,9 @@ export function atmosphere(scene){
  sky.renderOrder=1000
  scene.add(sky)
  // Quantize the light in shadow-map pixels to prevent crawling during movement.
- const right=new T.Vector3().crossVectors(sun.up,direction).normalize()
- const up=new T.Vector3().crossVectors(direction,right)
+ const right=new T.Vector3(),up=new T.Vector3()
  const axes=[right,up]
+ let arc=-1
  const clearFog=scene.fog.color.clone(),grey=new T.Color(0xb1c1cb),fog=new T.Color(0xc5cdd1)
  const clearSun=sun.color.clone(),diffuseSun=new T.Color(0xe7f0fe)
  const clearFill=fill.color.clone(),rainFill=new T.Color(0xc1d0e2)
@@ -91,11 +96,20 @@ export function atmosphere(scene){
  const nightFog=new T.Color(.058,.091,.16),rainFog=new T.Color(.039,.056,.084)
  const seaFog=new T.Color(.066,.081,.107),lowSun=new T.Color(.84,.53,.39)
  const nightHaze=new T.Color()
+ const amber=new T.Color(1.,.435,.154),apricot=new T.Color(.67,.342,.242)
+ const eveningSky=new T.Color(.566,.637,.965),stone=new T.Color(.868,.531,.385)
  function illuminate(){
   const density=mist.value, veil=cloud.value
-  // Exposure falls early enough to reveal the lamps during the change.
-  // The same fixed light supplies both sun and moon shadows. Neither the
-  // panorama nor the building depth map needs to be regenerated.
+  if(arc!==sunset.value){
+   arc=sunset.value
+   if(arc===0)direction.copy(dayDirection)
+   else direction.lerpVectors(dayDirection,eveningDirection,arc).normalize()
+   right.crossVectors(sun.up,direction).normalize()
+   up.crossVectors(direction,right)
+  }
+  // Keep the street readable under a cool open sky. Warm direct light
+  // falls away under the marine layer before the lamps reach full power.
+  const gold=arc*(1-veil)
   const day=(1-night.value)**2
   const dusk=4*night.value*(1-night.value)*(noon ? .25 : 1)*(1-veil)
   const moon=T.MathUtils.smoothstep(night.value,.49,.99)
@@ -105,13 +119,13 @@ export function atmosphere(scene){
   scene.fog.far=1/((1-density*density)/horizon+density*density/237)
   nightHaze.copy(nightFog).lerp(rainFog,veil).lerp(seaFog,density*density)
   scene.fog.color.copy(clearFog).lerp(lowSun,.43*dusk).lerp(grey,veil)
-    .lerp(fog,density*density).lerp(nightHaze,1-day)
-  scene.environmentIntensity=T.MathUtils.lerp(.067,reflection,day)*(1-.21*veil)
-  sun.color.copy(clearSun).lerp(twilight,dusk).lerp(diffuseSun,veil).lerp(lunar,moon)
-  sun.intensity=(sunlight*day+.35*moon)*(1-.94*veil)
-  fill.color.copy(clearFill).lerp(rainFill,veil).lerp(nightSky,1-day)
-  fill.groundColor.copy(clearBounce).lerp(rainBounce,veil).lerp(nightGround,1-day)
-  fill.intensity=T.MathUtils.lerp(.247+.048*veil,ambient+1.52*veil,day)
+    .lerp(fog,density*density).lerp(nightHaze,1-day).lerp(apricot,.61*gold)
+  scene.environmentIntensity=T.MathUtils.lerp(.067,reflection,day)*(1-.21*veil)+.057*gold
+  sun.color.copy(clearSun).lerp(twilight,dusk).lerp(amber,arc).lerp(diffuseSun,veil).lerp(lunar,moon)
+  sun.intensity=(sunlight*day+.35*moon+gold*(noon?2.2:.95))*(1-.94*veil)
+  fill.color.copy(clearFill).lerp(rainFill,veil).lerp(nightSky,1-day).lerp(eveningSky,gold)
+  fill.groundColor.copy(clearBounce).lerp(rainBounce,veil).lerp(nightGround,1-day).lerp(stone,gold)
+  fill.intensity=T.MathUtils.lerp(.247+.048*veil,ambient+1.52*veil,day)+.19*gold
  }
  illuminate()
  return (camera,p,time)=>{
