@@ -5,6 +5,7 @@ import {seedDistrict} from '../src/district.js'
 import {createTrace} from '../src/recording.js'
 import {frameStats} from '../src/performance.js'
 import {checkDrive} from '../tools/drive-analysis.mjs'
+import {v1Inputs} from '../tools/handling-v1.mjs'
 
 // Synthetic poses and timings exercise classification only. Use the actual
 // recorder for the global key clock, mode transitions and sample cadence.
@@ -139,6 +140,18 @@ test('ten trips reuse the Wharf checks on global clocks at both draw cadences',(
     assert.equal(checked.maxTireGapM,.02)
     assert.equal(checked.footfallsPerLoop,undefined)
   }
+})
+
+test('each legacy wharf lap uses its own original brake ticks',()=>{
+  const r = report(true,true)
+  delete r.handlingRevision
+  const trip = v1Inputs('wharf',7200)
+  r.inputs = Array.from({length:10},(_,i)=>trip.map(({step,keys})=>({step:step+7200*i,keys}))).flat()
+  const result = checkDrive(r)
+  assert.deepEqual(result.failures,[])
+  assert.equal(result.transfers.length,40)
+  r.inputs.find(row=>row.step===9*7200+5672).step--
+  assert.deepEqual(checkDrive(r).failures,['Loop 10 skipped or changed drive controls'])
 })
 
 test('ten trips compare foot identity, tick and position when the recording includes contacts',()=>{

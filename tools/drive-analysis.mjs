@@ -2,6 +2,7 @@ import { createDrive, handlingRevision } from '../src/replay.js'
 import { cornerSpawn, createCornerDrive } from '../src/corner-drive.js'
 import { createWharfDrive } from '../src/wharf-drive.js'
 import { createSlideDrive, measureSlide, releaseTurn, stopTurn } from '../src/slide-drive.js'
+import { v1Inputs } from './handling-v1.mjs'
 import { cameraPath, cameraTitles } from '../src/camera-path.js'
 import { readProfile } from './profile-analysis.mjs'
 import { frameStats, sustainedStats } from '../src/performance.js'
@@ -15,7 +16,14 @@ export const profiles = {
   air: { width: 1280, height: 720, fps: 30, p95ms: 37, p99ms: 66.7 }
 }
 
-function expectedInputs(steps, drive) {
+// The original exports had no revision field. Never infer the revision
+// from the keys themselves or retry a failed comparison with another script.
+const revisionOf = report => Object.hasOwn(report, 'handlingRevision') ? report.handlingRevision : 1
+
+function expectedInputs(report) {
+  const { route, steps } = report
+  if (revisionOf(report) === 1) return v1Inputs(route, steps)
+  const drive = { drive:createDrive, corner:createCornerDrive, wharf:createWharfDrive, slide:createSlideDrive }[route]()
   const keys = new Set(), changes = []
   for (let step = 0; step < steps; step++) {
     drive(step, keys, () => {})
@@ -138,8 +146,7 @@ function checkRoute(report, result) {
   const { inputs, poses, steps, smoke, route } = report
   const live = route === 'live', corner = route === 'corner', wharf = route === 'wharf'
   const slide = route==='slide'
-  const script = wharf ? createWharfDrive : corner ? createCornerDrive : slide ? createSlideDrive : createDrive
-  const expected = !live && expectedInputs(steps, script())
+  const expected = !live && expectedInputs(report)
   if (!Array.isArray(inputs) || !inputs.length) missing.push('missing controls')
   else if (live) {
     if (inputs[0]?.step !== 0 || inputs.some((p,i) => !count(p?.step) || p.step >= steps ||
@@ -443,7 +450,7 @@ export function checkDrive(report) {
   result.build = filled(build) ? build : null
   result.route = route
   if (!camera) {
-    result.handlingRevision = report.handlingRevision ?? 1
+    result.handlingRevision = revisionOf(report)
     if (result.handlingRevision !== handlingRevision) {
       diagnostic.push('Different handling revision. Check with the matching game build.')
     }

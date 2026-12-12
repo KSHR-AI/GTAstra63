@@ -114,7 +114,7 @@ Run the same production build on both 32 GB MacBooks. Test Chrome and Safari on 
 
 **Handling revision 2** adds grade response, gives the foot brake priority and requires a stop before leaving the car. The hill, wharf and corner scripts retime pedal inputs and the corner turn. The slide starts accelerating at step 176 instead of 162. The slide sampling window, door steps, trip lengths and reference buffers are unchanged. Both presets replay the same controls through the ordinary drivetrain.
 
-Driving JSON keeps schema 1 and adds `handlingRevision: 2`. Compare runs from the same build, revision, route and conditions. Earlier untagged recordings are revision 1. Use their original checker for historical grading. The current checker flags mismatched revisions as diagnostic and checks inputs against the current script, so an older run can also show changed controls.
+Driving JSON keeps schema 1 and adds `handlingRevision: 2`. Compare runs from the same build, revision, route and conditions. The current checker compares untagged recordings and those marked revision 1 against the original key changes and ticks. These runs remain diagnostic even when every input matches. Use their original checker for historical grading. Revision 2 requires the retimed controls. Changing or removing the revision tag cannot make a different input sequence pass.
 
 The simulation advances at 60 Hz with traffic seed 630. `inputs` lists held control changes before each zero-based step. Carry the previous state until the next change. `events` captures live edges, look deltas and controller changes. Up to 240,000 events are retained, with overflow counted by `droppedEvents`. The built-in hill, corner and wharf drives replay inputs. Live exports are diagnostic data.
 

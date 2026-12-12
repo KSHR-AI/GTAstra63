@@ -1,12 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { Script } from 'node:vm'
 import { fileURLToPath } from 'node:url'
 import { createDrive, recordingConditions } from '../src/replay.js'
 import { createCornerDrive, cornerSpawn } from '../src/corner-drive.js'
 import { frameStats } from '../src/performance.js'
 import { checkDrive } from '../tools/check-drive.mjs'
+import { v1Inputs } from '../tools/handling-v1.mjs'
 
 // In-memory fixtures exercise classification only. These are not device captures.
 function fixture(quality = 'max', ms = 16.7) {
@@ -316,4 +318,49 @@ test('the checker distinguishes handling revisions without relaxing control chec
   report.handlingRevision = 3
   report.inputs.splice(3, 1)
   assert.ok(checkDrive(report).failures.includes('skipped or changed drive controls'))
+})
+
+test('legacy controls match the recorded key changes from e88287f, including smoke runs', () => {
+  // SHA-256 of JSON.stringify(inputs) from the original scripts. The hill
+  // digest also comes from a downloaded, untagged 3,600-step Air report.
+  for (const [route, steps, digest] of [
+    ['drive', 3600, '9f906513e397c5505ea3d0598e5e2f17a3748209b8d2d04b2b2e3479b1833533'],
+    ['wharf', 7200, '36670ee49eef8b4631fcb7d4e96536be3d858124437b21b88e844586d16a6979'],
+    ['corner', 5400, '8866a613c30697ef1a5516465184ef8d371a8ad6a2c05b6694e5c04476774182'],
+    ['slide', 600, 'af8a1d21c66bf21a1b01e15ccf41512e603336334b910f172c96f27d43333ce3']
+  ]) {
+    const inputs = v1Inputs(route, steps)
+    assert.equal(createHash('sha256').update(JSON.stringify(inputs)).digest('hex'), digest, route)
+    assert.deepEqual(v1Inputs(route, 480), inputs.filter(row => row.step < 480))
+  }
+})
+
+test('v1 controls are diagnostic only and neither revision accepts the other schedule', () => {
+  const current = fixture()
+  const legacy = {...current, inputs:v1Inputs('drive', current.steps)}
+  delete legacy.handlingRevision
+  for (const run of [legacy, {...legacy, handlingRevision:1}]) {
+    const checked = checkDrive(run)
+    assert.equal(checked.status, 'DIAGNOSTIC')
+    assert.match(checked.diagnostic.join(), /Different handling revision/)
+    assert.deepEqual(checked.failures, [])
+    assert.deepEqual(checked.missing, [])
+  }
+  assert.equal(checkDrive(current).status, 'PASS')
+  const issue = 'skipped or changed drive controls'
+  const relabeled = checkDrive({...current, inputs:legacy.inputs})
+  assert.equal(relabeled.status, 'FAIL')
+  assert.deepEqual(relabeled.failures, [issue])
+  assert.deepEqual(checkDrive({...legacy, inputs:current.inputs}).failures, [issue])
+
+  for (const run of [current, legacy]) {
+    for (const damage of [
+      rows => rows.splice(10, 1), rows => rows[10].step++, rows => rows[10].keys = ['KeyW'],
+      rows => rows[0].keys = ['KeyD,KeyW'], rows => rows[0].extra = true
+    ]) {
+      const inputs = structuredClone(run.inputs)
+      damage(inputs)
+      assert.deepEqual(checkDrive({...run, inputs}).failures, [issue])
+    }
+  }
 })
