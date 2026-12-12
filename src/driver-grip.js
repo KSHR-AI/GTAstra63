@@ -1,3 +1,4 @@
+import {updateGripNormals} from './grip-normals.js'
 import {BufferAttribute,BufferGeometry,DynamicDrawUsage,Matrix3,Matrix4,Vector3} from 'three'
 import {fingerCount,fingerSides,palmSides,roundHandRows,thumbSides} from './hand-profile.js'
 
@@ -92,7 +93,7 @@ export function curlHand(limb,object,weight,angle=null,inside=false,wristOffset=
     base.lerp(p,weight*follow)
     position.setXYZ(i,base.x,base.y,base.z)
   }
-  hand.computeVertexNormals()
+  updateGripNormals(hand)
   for(const attribute of [position,bent.attributes.normal]){
     attribute.clearUpdateRanges()
     attribute.addUpdateRange(3*start,3*(end-start))
