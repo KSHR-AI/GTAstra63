@@ -40,6 +40,7 @@ export function createRadio(tracks,getBus,changed){
     return bands
   }
   let enabled=false,audible=false,track=0,offset=0,started=0,volume=0
+  let releaseEnd=0
   function display(text){
     changed(text??(enabled?tracks[track].name:'Radio off'),enabled)
   }
@@ -47,8 +48,11 @@ export function createRadio(tracks,getBus,changed){
     if(!source)return
     const now=bus.context.currentTime
     offset=(offset+Math.max(0,now-started))%buffer.duration
-    level.gain.setTargetAtTime(0,now,.008)
-    source.stop(now+.045)
+    if(now>started){
+      level.gain.setTargetAtTime(0,now,.008)
+      releaseEnd=now+.045
+      source.stop(releaseEnd)
+    }else source.stop(now)
     source=null
   }
   function select(i){
@@ -86,6 +90,11 @@ export function createRadio(tracks,getBus,changed){
     if(!enabled||!audible||source||loading)return
     if(!buffer)return void load()
     const ctx=bus.context
+    // Decode can finish during an interruption, before the next mix.
+    if(ctx.state!=='running'){
+      audible=false
+      return
+    }
     level=ctx.createGain()
     level.gain.value=0
     level.connect(bus)
@@ -94,7 +103,8 @@ export function createRadio(tracks,getBus,changed){
     sampled=-1
     source.buffer=buffer
     source.connect(level)
-    started=ctx.currentTime
+    // A rapid return can beat the previous source's scheduled stop.
+    started=Math.max(ctx.currentTime,releaseEnd)
     level.gain.setTargetAtTime(volume,started,.018)
     const playing=source,output=level
     source.onended=()=>{

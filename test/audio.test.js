@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mix, sound, engine } from '../src/audio.js'
+import { createRadio } from '../src/car-radio.js'
 import { exposure, bayExposure, streetExposure } from '../src/acoustics.js'
 import { createCableLine, stepCableLine } from '../src/cable-line.js'
 import { seaLionCycle, seaLionCalls, seaLionSplashes } from '../src/sea-lion-cues.js'
@@ -95,6 +96,7 @@ test('clip audio takes a temporary tap after volume and never disconnects the sp
 })
 
 test('local audio follows the listener, wheel contacts and tab lifecycle',t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
   const mock=device(t)
   const p={x:0,z:74,y:51}, ride={p,a:0}
   const cars=Array.from({length:20},(_,i)=>({auto:8,p:{x:4+i,z:74}}))
@@ -153,6 +155,8 @@ test('local audio follows the listener, wheel contacts and tab lifecycle',t=>{
   document.hidden=true
   visibility()
   assert.equal(master.value,0)
+  assert.equal(audio.state,'running')
+  t.mock.timers.tick(50)
   assert.equal(audio.state,'suspended')
   document.hidden=false
   visibility()
@@ -167,6 +171,82 @@ test('local audio follows the listener, wheel contacts and tab lifecycle',t=>{
   const muted=audio.samples.length
   sound('step')
   assert.equal(audio.samples.length,muted)
+})
+
+test('radio waits for a running mix and resumes at the held offset without another frame',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const mock=device(t)
+  const mixer=await import('../src/audio.js?radio')
+  const p={x:0,y:51,z:74}
+  const state={p,ride:{p,a:0},cars:[],speed:0,time:0,yaw:0,focus:true,volume:.65}
+  const radio=createRadio([{name:'Test',src:'data:audio/mpeg;base64,AA=='}],mixer.radioBus,()=>{})
+  const refresh=()=>radio.update(mixer.mix(state),.5)
+  mixer.onAudioChange(refresh)
+  refresh()
+  assert.equal(mock.audio,undefined)
+  radio.tune()
+  const {audio,visibility}=mock
+  const master=audio.destination.input
+  master.input.context=audio
+  audio.decodeAudioData=async()=>({duration:60})
+  const starts=[]
+  const create=audio.createBufferSource.bind(audio)
+  audio.createBufferSource=()=>{
+    const s=create()
+    s.start=(when,offset)=>starts.push([when,offset,master.gain.value])
+    return s
+  }
+  refresh()
+  await Promise.resolve()
+  assert.deepEqual(starts,[[0,0,.65]])
+  audio.currentTime=7
+  state.focus=false
+  refresh()
+  document.hidden=true
+  visibility()
+  t.mock.timers.tick(50)
+  assert.equal(audio.state,'suspended')
+  // Focus and a render arrive before the browser finishes resuming.
+  let requests=0
+  audio.resume=async()=>{requests++}
+  document.hidden=false
+  state.focus=true
+  visibility()
+  refresh()
+  assert.equal(requests,1)
+  assert.equal(mixer.audioSuspended(),true)
+  assert.equal(master.gain.value,0)
+  assert.equal(starts.length,1)
+  audio.currentTime=8.5
+  audio.state='running'
+  audio.onstatechange()
+  assert.equal(mixer.audioSuspended(),false)
+  assert.deepEqual(starts[1],[8.5,7,.65])
+  refresh()
+  assert.equal(starts.length,2)
+
+  audio.currentTime=10
+  audio.state='interrupted'
+  audio.onstatechange()
+  assert.equal(requests,2)
+  assert.equal(master.gain.value,0)
+  state.volume=0
+  audio.state='running'
+  audio.onstatechange()
+  assert.equal(starts.length,2)
+  state.volume=.4
+  audio.currentTime=12
+  refresh()
+  assert.deepEqual(starts[2],[12,8.5,.4])
+
+  document.hidden=true
+  refresh()
+  visibility()
+  document.hidden=false
+  visibility()
+  t.mock.timers.tick(100)
+  assert.equal(audio.state,'running')
+  assert.deepEqual(starts[3],[12,8.5,.4])
 })
 
 test('building edges soften sound, while garden walls and pier barriers stay open',()=>{
