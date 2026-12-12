@@ -90,17 +90,20 @@ export function leaflets(paint,random) {
       const t=i/97
       const tuft=Math.sin(i*.34+side*2.4)+.46*Math.cos(i*.71+side)
       const fold=Math.cos(i*1.31+side*1.96)
-      const y=988-t*924+random()*4+2.7*tuft
+      const y=988-t*924+random()*6+4*tuft+side*4*Math.sin(t*12)
       const reach=Math.min(1,Math.sqrt(t*13),Math.sqrt((1-t)*6.5))
-      const length=123+random()*28+11*tuft
-      const span=Math.min(155,length)*(fold<-.86 ? .68 : 1)*reach
+      const length=116+random()*27+15*tuft
+      const span=Math.min(154,length)*(.79+.18*fold+.035*tuft)*reach
       const x=160+side*span
-      const tip=y-Math.min(y-3,19+(42+random()*31+47*t+19*tuft)*reach)
-      const bend=y-11-24*t-random()*21+8*tuft
-      const w=8+random()*7+2*fold
-      const brightness=19+random()**1.8*14+6*t+2.35*tuft+1.3*fold
+      const tip=Math.max(3,y-12-(37+random()*42+43*t+19*tuft)*reach)
+      const bend=y-8-26*t-random()*21+8*tuft
+      const w=12+random()*8+3*fold
+      const brightness=20+random()**2*9+6*t+2.35*tuft+2*fold
       const hue=91+random()*21-7*tuft
       const mid=160+side*span*.56
+      // Short groups fold back into the crown and leave irregular windows
+      // in the outline. Keep the original random stream for later fixtures.
+      if(t>.1&&tuft<-.83&&i%4===1)continue
       // The sharp fold alternates between glancing light and a cooler
       // underside. Spread these faces enough to survive mip filtering.
       const ridge=bend+w*.52
@@ -110,7 +113,7 @@ export function leaflets(paint,random) {
       c.quadraticCurveTo(mid,bend,x,tip)
       c.quadraticCurveTo(mid,bend+w,160,y+9)
       c.fill()
-      c.fillStyle='hsl('+(hue-7)+' 33% '+(brightness+2+1.1*fold)+'%)'
+      c.fillStyle='hsl('+(hue-7)+' 32% '+(brightness+.9+1.7*fold)+'%)'
       c.beginPath()
       c.moveTo(160,y)
       c.quadraticCurveTo(mid,bend,x,tip)
@@ -118,19 +121,19 @@ export function leaflets(paint,random) {
       c.fill()
       // Wind tears the outer halves into loose trailing fibres. Some
       // hang below the adjacent blade while others curl towards the sky.
-      if(fold>.36 || i%4===0){
+      if(fold>.59 && i%3===0){
         const split=Math.sin(i*27.2+side)*16
         c.strokeStyle=i%7===0?'#a27946':fold>.7?'#748746':'#455e34'
-        c.lineWidth=2+1.1*fold
+        c.lineWidth=2.6+1.1*fold
         c.beginPath()
         c.moveTo(160+side*.39*span,(y+bend)*.5+6)
         c.quadraticCurveTo(mid+side*23,bend+split+16,x+side*4,
           Math.max(2,tip+12+18*tuft+split))
         c.stroke()
       }
-      if(fold>.78){
-        c.strokeStyle='#ebed9948'
-        c.lineWidth=1.85
+      if(fold>.83&&i%3===1){
+        c.strokeStyle='#d6d49a38'
+        c.lineWidth=2.5
         c.beginPath()
         c.moveTo(160,y+2)
         c.quadraticCurveTo(mid,ridge,x,tip)

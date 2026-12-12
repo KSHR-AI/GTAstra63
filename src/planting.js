@@ -36,7 +36,7 @@ const sightline=`
 
 // Share this clock across the planted beds and the palm crowns. Flex the tips
 // more than the roots and let a wind front travel along the street.
-function foliage(map,palm=false) {
+function foliage(map,palm=false,softEdges=palm) {
   const material = new T.MeshLambertMaterial({
     map, alphaTest: .24, side: T.DoubleSide, alphaToCoverage: true
   })
@@ -56,8 +56,19 @@ function foliage(map,palm=false) {
     shader.uniforms.breezeTime = seconds
     shader.uniforms.leafSubject = {value:sight}
     shader.uniforms.leafOptics = {value:optics}
+    // Center sample coverage on the cutout contour. The default ramp starts
+    // at the cutoff and erodes narrow tips as their footprint grows.
+    const cutout=softEdges ? `
+      #ifdef ALPHA_TO_COVERAGE
+        float width = clamp(fwidth(diffuseColor.a)*.65, .04, .30);
+        diffuseColor.a = smoothstep(alphaTest-width*.65, alphaTest+width, diffuseColor.a);
+        if (diffuseColor.a == 0.) discard;
+      #else
+        #include <alphatest_fragment>
+      #endif
+    ` : '#include <alphatest_fragment>'
     shader.fragmentShader='uniform vec4 leafSubject, leafOptics;\n'+shader.fragmentShader.replace(
-      '#include <alphatest_fragment>','#include <alphatest_fragment>\n'+sightline)
+      '#include <alphatest_fragment>',cutout+'\n'+sightline)
     shader.vertexShader = 'uniform float breezeTime;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>', `
       #include <begin_vertex>
@@ -97,6 +108,7 @@ function foliage(map,palm=false) {
       #endif
       `)
   }
+  material.customProgramCacheKey=()=>softEdges?'canopy-coverage':'meadow-coverage'
   return material
 }
 
@@ -168,7 +180,7 @@ export function planting({batch,paint,random,height,contact,onSlope}) {
   const fronds=foliage(leaflets(paint,random),true)
   const leaves=batch(frondMesh(),fronds)
   const spear=batch(frondMesh(true),fronds,true,154)
-  const branch=batch(sprayMesh(),foliage(broadleaf(paint,random)))
+  const branch=batch(sprayMesh(),foliage(broadleaf(paint,random),false,true))
   const poppies=batch(...meadow(paint,random))
   const palmMap=palmBark(paint,random)
   const trunk=batch(palmMesh(),new T.MeshLambertMaterial({
