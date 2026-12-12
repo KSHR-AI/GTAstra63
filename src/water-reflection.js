@@ -1,6 +1,6 @@
 import {
   Box3, BoxGeometry, Color, DynamicDrawUsage, Frustum, InstancedMesh, MathUtils, Matrix4, MeshLambertMaterial,
-  PerspectiveCamera, Plane, Vector3, Vector4, WebGLRenderTarget
+  LinearMipmapLinearFilter, PerspectiveCamera, Plane, Vector3, Vector4, WebGLRenderTarget
 } from 'three'
 import {staticView,tileIndices} from './visibility.js'
 
@@ -185,7 +185,11 @@ export function shoreline(scene){
     }
     const width=512, height=MathUtils.clamp(Math.round(width/camera.aspect),220,512)
     if(!target){
-      target=new WebGLRenderTarget(width,height)
+      // A ripple can fold several reflected texels into one output pixel.
+      // Build the mip chain only when refreshing this small Max capture.
+      target=new WebGLRenderTarget(width,height,{
+        generateMipmaps:true,minFilter:LinearMipmapLinearFilter
+      })
       target.texture.name='Bay reflection'
       waterImage.value=target.texture
       renderer.domElement.addEventListener('webglcontextrestored',reset)

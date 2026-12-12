@@ -79,19 +79,6 @@ function weaveMap(){
   return map
 }
 
-// The cornea is a shallow paraboloid. Subtract its central slope and
-// normalize by the slope at the iris rim. These coordinates follow the
-// gaze morph, while the reflection follows the deformed normal.
-const coordinates=`
-  vSurface=surface;
-  #ifdef USE_MAP
-    if (int(floor(surface.y*255.+.5))==${tag('iris')}) {
-      vec2 axis = vec2(.32*sign(position.x),.042);
-      vMapUv = (normal.xy/max(.65,-normal.z)-axis)*2.92;
-    }
-  #endif
-`
-
 const profile=`
   int kind = int(floor(vSurface.y*255.+.5));
   bool cloth = kind==${tag('cotton')} || kind==${tag('twill')};
@@ -116,13 +103,19 @@ const profile=`
     float angle = atan(pattern.y,pattern.x+.00001);
     float detail = 1.-smoothstep(.057,.19,max(length(mapDX),length(mapDY)));
     float spokes = cos(26.*angle+sin(9.*angle+2.*r));
-    float ring = smoothstep(.77,.96,r);
+    float ring = smoothstep(.73,.965,r);
     float pigment = smoothstep(.34,.48,r)*(1.-ring);
-    diffuseColor.rgb *= 1.-.19*ring+pigment*(.13+detail*(.23*spokes+.39*grain.g));
+    float lid = smoothstep(-.28,.79,pattern.y);
+    diffuseColor.rgb *= (1.-.27*ring+pigment*(.13+detail*(.23*spokes+.39*grain.g)))*(1.-.42*lid);
+    diffuseColor.rgb += pigment*(1.-lid)*vec3(.024,.011,.003);
   }
   if (tissue) {
     // A little capillary mottling below the finer pore relief.
-    diffuseColor.rgb *= 1.+grain.a*vec3(.086,-.085,-.104);
+    diffuseColor.rgb *= 1.+grain.a*vec3(.092,-.083,-.103);
+    // Sub-millimetre follicles break up the darker, rougher beard area.
+    // Use the already filtered pore field so it fades at gameplay distance.
+    float beard = smoothstep(.19,.32,vSurface.w);
+    diffuseColor.rgb *= 1.-beard*.162*smoothstep(.108,.286,-grain.g);
   }
 `
 
@@ -157,13 +150,16 @@ const response=`
   // The tear film is smoother than skin. Limit the slope contribution on
   // the tiny iris so the sky reflection survives at conversational distance.
   if (cornea || tissue) {
-    material.specularColor = vec3(cornea ? .021 : (lip ? .032 : .027));
+    material.specularColor = vec3(cornea ? .021 : (lip ? .03 : .028));
     material.specularColorBlended = material.specularColor;
     if (cornea) material.roughness = clamp(vSurface.x+.39*geometryRoughness,.21,.41);
   }
 `
 
 const scatter=`
+  // The eyelids shield the steepest reflections from direct sunlight.
+  // Keep some directionality, but avoid a bright flash in just one eye.
+  if(cornea)outgoingLight-=.73*reflectedLight.directSpecular+.23*reflectedLight.directDiffuse;
   // The counter is shaded by the upstairs floor. The broad shop window
   // fills the face and a brass pendant leaves a warmer, sharper catchlight.
   if(sheltered){
@@ -218,7 +214,16 @@ const scatter=`
       vec3 ray = reflect(-geometryViewDir,normal);
       float sky = dot(ray,hemisphereLights[0].direction);
       float spot = smoothstep(.924-.19*geometryRoughness,1.,sky);
-      outgoingLight += hemisphereLights[0].skyColor*.32*spot/(1.+4.*geometryRoughness);
+      float reflection = .15*spot/(1.+4.*geometryRoughness);
+      if(iris){
+        // A small window of sky reflected in the tear film. Its position
+        // shifts with the view, and the highlight widens with the pixel
+        // footprint instead of flickering on and off between samples.
+        vec2 delta=pattern-vec2(.26,.33)+vec2(-.17,.16)*ray.xy;
+        float width=.015+.13*max(dot(mapDX,mapDX),dot(mapDY,mapDY));
+        reflection+=.013*exp(-dot(delta,delta)/width)/width;
+      }
+      outgoingLight+=hemisphereLights[0].skyColor*(reflection+.27*diffuseColor.rgb);
     }
   #endif
 `
@@ -231,7 +236,7 @@ export function jacketMaterial(){
     shader.uniforms.characterMoisture=moisture
     const varying='varying vec4 vSurface;\n'
     shader.vertexShader='attribute vec4 surface;\n'+varying+shader.vertexShader.replace(
-      '#include <color_vertex>','#include <color_vertex>\n'+coordinates)
+      '#include <color_vertex>','#include <color_vertex>\n  vSurface=surface;')
     shader.fragmentShader='uniform float characterMoisture;\n'+varying+shader.fragmentShader
       .replace('#include <map_fragment>',profile)
       .replace('#include <roughnessmap_fragment>',`

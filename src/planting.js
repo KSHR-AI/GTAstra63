@@ -36,10 +36,13 @@ const sightline=`
 
 // Share this clock across the planted beds and the palm crowns. Flex the tips
 // more than the roots and let a wind front travel along the street.
-function foliage(map) {
+function foliage(map,palm=false) {
   const material = new T.MeshLambertMaterial({
     map, alphaTest: .24, side: T.DoubleSide, alphaToCoverage: true
   })
+  // The waxy pinnae scatter olive-green light with a broad, muted sheen.
+  // Keep the same shader program for the much warmer broadleaf foliage.
+  const optics=palm ? new T.Vector4(.69,1.08,1.23,.17) : new T.Vector4(1.32,1,.49,.36)
   const seconds = new T.Uniform(0)
   const sight=new T.Vector4(0,0,0,0)
   material.onBeforeRender = (_,scene,camera) => {
@@ -53,7 +56,8 @@ function foliage(map) {
   material.onBeforeCompile = shader => {
     shader.uniforms.breezeTime = seconds
     shader.uniforms.leafSubject = {value:sight}
-    shader.fragmentShader='uniform vec4 leafSubject;\n'+shader.fragmentShader.replace(
+    shader.uniforms.leafOptics = {value:optics}
+    shader.fragmentShader='uniform vec4 leafSubject, leafOptics;\n'+shader.fragmentShader.replace(
       '#include <alphatest_fragment>','#include <alphatest_fragment>\n'+sightline)
     shader.vertexShader = 'uniform float breezeTime;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>', `
@@ -78,10 +82,10 @@ function foliage(map) {
         float forward = saturate(dot(-geometryViewDir, directLight.direction));
         float glint = saturate(dot(reflect(-directLight.direction,geometryNormal),geometryViewDir));
         float exposed = smoothstep(.09,.41,diffuseColor.g);
-        vec3 through = vec3(diffuseColor.g*1.32,diffuseColor.g,diffuseColor.b*.49);
+        vec3 through = diffuseColor.ggb * leafOptics.rgb;
         vec3 sun = directLight.color * RECIPROCAL_PI;
         reflectedLight.directDiffuse += sun * (through * (.13+back*(.52+.86*forward))
-          + .36 * pow(glint,18.) * exposed);
+          + leafOptics.w * pow(glint,18.) * exposed);
         // Permit some light through overlapping layers. Keep the dark
         // branches in shade while the exposed tips and veins pick up gold.
         vec3 filtered = directionalLights[0].color * RECIPROCAL_PI - sun;
@@ -149,23 +153,23 @@ function treeWell(paint, random) {
 // its seed with roadside fixtures, so keep the count and sampling stable.
 const tiers=[
   // count, pitch, length scale, tint
-  [7,-.79,.87,0xfff8c3],
-  [10,-.51,.98,0xf5f8c4],
-  [12,-.26,1.06,0xe0e7bb],
-  [10,.037,1.01,0xd2d7a1],
-  [5,.32,.99,0xd6b877],
-  [3,.52,.91,0xc7905c]
+  [7,-.79,.87,0xf7f8dc],
+  [10,-.51,.98,0xeaf4e2],
+  [12,-.26,1.06,0xd8e7df],
+  [10,.037,1.01,0xcdd9cd],
+  [5,.32,.99,0xd4c49f],
+  [3,.52,.91,0xc49f76]
 ]
 
 export function planting({batch,paint,random,height,contact,onSlope}) {
-  const fronds=foliage(leaflets(paint,random))
+  const fronds=foliage(leaflets(paint,random),true)
   const leaves=batch(frondMesh(),fronds)
   const spear=batch(frondMesh(true),fronds,true,154)
   const branch=batch(sprayMesh(),foliage(broadleaf(paint,random)))
   const poppies=batch(...meadow(paint,random))
   const palmMap=palmBark(paint,random)
   const trunk=batch(palmMesh(),new T.MeshLambertMaterial({
-    map:palmMap,bumpMap:palmMap,bumpScale:.041
+    map:palmMap,bumpMap:palmMap,bumpScale:.032
   }))
   const wood=bark(paint,random)
   const limb=batch(new T.CylinderGeometry(.29,.5,1,7,1,true),
@@ -186,29 +190,40 @@ export function planting({batch,paint,random,height,contact,onSlope}) {
 
   function palmTree(x,y,z,size,h) {
     const lean=(random()-.5)*.116
-    const angle=h*4.19
+    const angle=h*4.19+x*.68-z*.53
     const vigor=Math.sin(x*1.35+z*.61)
+    // One side of each crown grows further out into the light. The same
+    // bias carries through successive whorls, including distant silhouettes.
+    const axis=x*.47+z*.26
+    const open=.075*Math.sin(axis+h)
+    // Prune the lowest skirt on shorter palms for sidewalk clearance.
+    const trim=Math.min(1,Math.max(0,7.3-h))
     const tip=x-Math.sin(lean)*h
     const girth=size*(1+.1*vigor)
-    trunk((x+tip)/2,y+h/2-.07,z,girth,h+.15,girth,0xe5d8c7,0,0,lean)
+    // Turn the bark around the existing tilted axis without moving either
+    // attachment point. Undo the yaw when projecting lean onto local axes.
+    const tilt=-Math.atan(Math.tan(lean)*Math.sin(axis))
+    const roll=Math.asin(Math.sin(lean)*Math.cos(axis))
+    trunk((x+tip)/2,y+h/2-.07,z,girth,h+.15,girth,0xe7e0d7,axis,tilt,roll)
     // Young ascending fronds form a denser centre at street distance.
     // Stagger their attachment, colour and lean around the growing point.
     for(let j=0;j<15;j++){
-      const a=angle+2.4*j
-      const length=size*(1.022+.11*Math.sin(a+z))
+      const a=angle+2.4*j+.15*Math.sin(j*7.29+axis)
+      const length=size*(.98+.123*Math.sin(a+z)+.05*vigor)
       const reach=.11+.012*j
       spear(tip+Math.sin(a)*reach,y+h-.015*j,z+Math.cos(a)*reach,
-        length,length,length,j<6?0xfffca4:0xeaf39f,a,
-        -.27+.062*j+.13*Math.cos(a*1.75),.21*Math.sin(a))
+        length,length,length,j<6?0xf2ffcd:0xe3f2d5,a,
+        -.29+.064*j+.15*Math.cos(a*1.75)+open,.26*Math.sin(a+axis))
     }
     let i=0
     for(const [count,pitch,length,tint] of tiers)for(let j=0;j<count;j++){
       const a=angle+2.4*i+random()*.29
-      const s=length*size*(.9+random()*.20)
+      const side=Math.cos(a-axis)
+      const s=length*size*(.89+random()*.20+.064*side)*(pitch>.25 ? 1-.16*trim : 1)
       const reach=.17+.005*i
       leaves(tip+reach*Math.sin(a),y+h-.015*i,z+reach*Math.cos(a),
         s*(.85+random()*.29),s,s,tint,a,
-        pitch+(random()-.5)*.27,(random()-.5)*.59,i%4!==0)
+        pitch+open+.055*side+(random()-.5)*.29-(pitch>.4 ? .08*trim : 0),(random()-.5)*.64,i%4!==0)
       i++
     }
   }

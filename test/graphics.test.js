@@ -1,9 +1,36 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { pixelRatio, selectGraphics, referenceSettings } from '../src/graphics.js'
+import { CustomToneMapping, NoToneMapping, ShaderChunk } from 'three'
+import { presentAir } from '../src/lens.js'
 
 const max = selectGraphics('max')
 const air = selectGraphics('air')
+
+test('Air applies its film response in one screen draw and releases the shared shader hook',()=>{
+  const saved=ShaderChunk.tonemapping_pars_fragment
+  const scene={},camera={}
+  let draws=0
+  const renderer={
+    toneMapping:NoToneMapping,
+    render(world,view){
+      assert.equal(world,scene)
+      assert.equal(view,camera)
+      assert.equal(this.toneMapping,CustomToneMapping)
+      const source=ShaderChunk.tonemapping_pars_fragment
+      assert.equal(source.match(/vec3 CustomToneMapping\(/g)?.length,1)
+      assert.match(source,/return filmResponse\(color\*toneMappingExposure\)/)
+      if(++draws===2)throw Error('interrupted frame')
+    }
+  }
+  presentAir(renderer,scene,camera)
+  assert.equal(draws,1)
+  assert.equal(ShaderChunk.tonemapping_pars_fragment,saved)
+  assert.equal(renderer.toneMapping,NoToneMapping)
+  assert.throws(()=>presentAir(renderer,scene,camera),/interrupted frame/)
+  assert.equal(ShaderChunk.tonemapping_pars_fragment,saved)
+  assert.equal(renderer.toneMapping,NoToneMapping)
+})
 
 test('fixed drawing buffers keep the same field of view on both machines', () => {
   for (const profile of [air,max]) {

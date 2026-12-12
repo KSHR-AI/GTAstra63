@@ -7,6 +7,7 @@ import {wharfShop,wharfMaterial,marketShed} from './wharf-shops.js'
 import {cornerAddress,cornerMatrix,cornerShop} from './shopfronts.js'
 import {shopMaterial} from './shop-paint.js'
 import {paintRooms,paintDisplay,cityMaterial} from './city-windows.js'
+import {skyline,masonry,crown} from './skyline.js'
 import {cafeAddress} from './cafe-layout.js'
 
 const colors = [
@@ -15,14 +16,13 @@ const colors = [
   ['#b58e8b', '#f8e4c6', '#624352'], ['#d2cbb4', '#fff7df', '#567f7b'],
   ['#c77656', '#ffdcac', '#654438'], ['#ccc6b2', '#eee7d8', '#445765']
 ]
-const masonry=['#9c6855','#ae9481','#b47860','#857d72','#beae97','#9c7466','#ab6a51','#c8beb1']
 const stores = ['PACIFIC BOOKS', 'HILLTOP WINES', 'BAY MARKET', 'LUCKY NOODLES', 'FERRY RECORDS', 'TIDE & CO.']
 const awnings = ['#224a4b', '#523445', '#286751', '#a53528', '#244265', '#313541']
 
 // A building shares one atlas across every floor, including the angled bay panels.
 function facade(index, shop, downtown, random) {
-  const [wood, trim, accent] = colors[index]
-  const wall=downtown?masonry[index]:wood
+  const style=downtown?skyline[index]:null
+  const [wall,trim,accent]=style?[style.wall,style.trim,style.accent]:colors[index]
   const canvas = document.createElement('canvas')
   canvas.width = 512
   canvas.height = 1024
@@ -76,13 +76,15 @@ function facade(index, shop, downtown, random) {
     ctx.save()
     ctx.translate(0, type * 200)
     rect(0, 0, 512, 200, wall)
-    for (let y = 0; y < 200; y += 8) {
+    const ashlar=style && ['deco','terrace','loggia','stacks'].includes(style.roof)
+    const course=ashlar?25:8,block=ashlar?51:21
+    for (let y = 0; y < 200; y += course) {
       rect(0, y, 512, 1, '#231c2123')
       rect(0, y + 1, 512, 1, '#ffffff31')
-      if(downtown)for(let x=-21+(y%16)*1.3125;x<512;x+=21){
-        rect(x,y,1,8,'#39291d46')
+      if(downtown)for(let x=-block+(y/course%2)*block/2;x<512;x+=block){
+        rect(x,y,1,course,'#39291d46')
         const tone=(x*7+y*5+index*13)%27
-        if(tone<11)rect(x+1,y+1,20,7,tone<5?'#341b141d':'#ffe6c61c')
+        if(tone<11)rect(x+1,y+1,block-1,course-1,tone<5?'#341b141d':'#ffe6c61c')
       }
     }
     // Silt below exposed coping, patch repairs and individual board seams.
@@ -91,18 +93,7 @@ function facade(index, shop, downtown, random) {
       rect(x,y,1+j%6,9+(x%31),'#493b2c12')
       if(!downtown)rect(x+2,y+6,8+x%54,1,'#5e4f3d26')
     }
-    if(downtown && type===1){
-      // Cast-stone piers between the double hung windows.
-      for(let j=0;j<=5;j++){
-        const x=512*j/5
-        rect(x-6,0,12,200,index%2?'#efe5ce38':'#381c1633')
-        rect(x-6,0,1,200,'#ffefce88')
-        rect(x+6,0,2,200,'#270f1263')
-        rect(x-11,157,22,8,'#e2c5a763')
-        rect(x-13,164,26,3,'#30141973')
-      }
-      fade(0,192,512,8,'#53332345','#f0d3ac77')
-    }
+    if(downtown && type===1)masonry(style,rect,fade)
     if (type === 0 && shop) {
       rect(0, 0, 512, 200, awnings[index])
       for (let x = 12; x < 500; x += 100) {
@@ -173,7 +164,8 @@ function facade(index, shop, downtown, random) {
 // Emit the architecture directly into indexed geometry. A single instanced
 // draw covers a whole family of houses, including trim, windows and roof.
 function model(index, shop, downtown, random,weather) {
-  const [, trim, accent] = colors[index]
+  const style=downtown?skyline[index]:null
+  const trim=style?.trim??colors[index][1],accent=style?.accent??colors[index][2]
   let vertices = [], indices = [], uvs = [], rgb = []
   const color = new THREE.Color()
   function face(a, b, c, d, paint, tile = -1, end = 510) {
@@ -207,8 +199,8 @@ function model(index, shop, downtown, random,weather) {
     wall(l,z,r,z,y,h,paint)
     face([l,y,z-d],[r,y,z-d],[r,y,z],[l,y,z],paint)
   }
-  const stories = downtown ? 5 + index % 3 * 2 + (shop ? 1 : 0) : 3 + (index % 3 === 2 ? 1 : 0)
-  const rise = downtown ? 3.8 : 3.55
+  const stories = style?.stories ?? (3 + (index % 3 === 2 ? 1 : 0))
+  const rise = style?.rise ?? 3.55
   const plinth = shop ? .12 : .58
   const roof = stories * rise + plinth
   const front = 4.45, back = -5.3, w = 4.91
@@ -221,10 +213,14 @@ function model(index, shop, downtown, random,weather) {
     const h = level < 0 ? 5 + plinth : rise
     const side = level < 0 ? 4 : downtown ? 1 : 3
     const tile = level < 0 ? 4 : level === 0 ? 0 : bays ? 3 : 1
+    // Cooler reflected light in the lower courtyard and at the party
+    // walls. The district light still resolves directional sun and shade.
+    const flank=downtown?(level<2?'#c1c9ce':'#e7ebed'):white
+    const rear=downtown?(level<2?'#b4bec7':'#d2dae0'):white
     wall(-w,front,w,front,y,h,white,tile)
-    wall(w,front,w,back,y,h,white,side)
-    wall(w,back,-w,back,y,h,white,side)
-    wall(-w,back,-w,front,y,h,white,side)
+    wall(w,front,w,back,y,h,flank,side)
+    wall(w,back,-w,back,y,h,rear,side)
+    wall(-w,back,-w,front,y,h,flank,side)
     if (level <= 0) continue
     ledge(0, y - .14, front+.19, 9.93, .19, .22, trim)
     // Narrow masonry string courses continue over the returns. Keep them
@@ -295,9 +291,7 @@ function model(index, shop, downtown, random,weather) {
     box(-3.87,roof+.39,-2.45,.78,1.63,.91,'#984f3f',false)
     box(-3.87,roof+2,-2.45,.96,.17,1.07,'#baa893')
   } else {
-    box(-1,roof+.39,-.9,4.55,2.54,3.1,'#b2a798',false)
-    box(-1,roof+2.93,-.9,4.75,.16,3.3,iron)
-    box(2.63,roof+.39,1.5,1.88,1.14,2.13,'#adafa9',false)
+    crown(style,roof+.425,{box,face,wall})
   }
   // A silhouette that stays legible even across the street. Each gable
   // has a recessed panel, two rake boards and a shaded return.
@@ -438,13 +432,6 @@ function model(index, shop, downtown, random,weather) {
     box(-4.44,plinth+2.55,5.09,.18,.65,.65,trim)
     box(-4.44,plinth+2.66,5.09,.19,.43,.43,awnings[index])
   }
-  // Short louvres on the existing rooftop utility shed. This detail
-  // leaves the shared skyline silhouette untouched.
-  if(downtown){
-    wall(-2.92,.675,-.62,.675,roof+.86,1.5,iron)
-    for(let i=0;i<8;i++)ledge(-1.77,roof+.904+.18*i,.726,2.234,.073,.086,'#7c756e')
-  }
-
   for (let i=1;i<stories;i++) {
     const y = plinth + i * rise
     if (bays) {
@@ -571,6 +558,9 @@ export function buildings(scene, plots, height) {
   let state = 301
   const random = () => (state = Math.imul(1664525, state) + 1013904223 >>> 0) / 4294967296
   const sets = new Map()
+  function nearby(items,x,z,radius){
+    return items?.some(({elements:e})=>(x-e[12])**2+(z-e[14])**2<radius**2)
+  }
   const hill = {
     40: {[-40]:3,[-30]:2,[-20]:0,20:1,30:5,40:3},
     30: {[-40]:5,[-20]:3,20:4,40:0},
@@ -613,7 +603,14 @@ export function buildings(scene, plots, height) {
       sets.get(key).items.push(cornerMatrix(plot,height))
       continue
     }
-    const key = index + 10 * Number(shop) + 20 * Number(downtown)
+    // Keep the stepped limestone crown as a local high point. On nearby
+    // lots use a mansard or a shorter office instead of repeating it on
+    // the same ridge. Preserve the random stream for all other addresses.
+    const family=10*Number(shop)+20*Number(downtown)
+    if(downtown && shop && index===5 && nearby(sets.get(family+5)?.items,x,z,83))
+      index=nearby(sets.get(family+2)?.items,x,z,22)?1:2
+    if(downtown && !shop && index===7 && nearby(sets.get(family+7)?.items,x,z,19))index=6
+    const key=index+family
     if (!sets.has(key)) sets.set(key, {index, downtown, shop, items:[]})
     // Anchor each level building at the bottom step, not the middle of
     // its footprint. A stone skirt extends down to meet sloped sidewalks.
@@ -623,6 +620,9 @@ export function buildings(scene, plots, height) {
     const sz = z + cos*stoop - sin*door
     const y = height ? height(sx,sz)+.16 : plot.y
     const matrix = new THREE.Matrix4().makeRotationY(angle).setPosition(x,y,z)
+    // Slightly different floor heights on adjacent lots sharing one mesh.
+    // The light, probe and occlusion boxes all use this same transform.
+    if(downtown)matrix.elements[5]=1+.054*Math.sin(1.417*x+.517*z)
     sets.get(key).items.push(matrix)
   }
   const shadows = height && contactShadows(sets.values(),height)

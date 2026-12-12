@@ -3,6 +3,39 @@ import {focusShader} from './portrait-optics.js'
 import {night} from './daylight.js'
 import {halation} from './halation.js'
 
+// Both display paths see the same linear-light response. The shoulder
+// joins the straight section with unit slope and approaches white.
+const response=`
+vec3 filmResponse(vec3 c){
+ float y=dot(c,vec3(.2126,.7152,.0722));
+ c*=.97+.17*smoothstep(.025,.38,y);
+ vec3 bright=max(c-.68,0.);
+ return min(c,vec3(.68))+bright/(1.+bright*3.125);
+}
+`
+
+// Three's custom tone mapper is a shader hook for direct screen draws.
+// Offscreen passes (including mirrors and the HDR photo buffer) stay
+// linear. The Max fullscreen shader already applies the same response.
+const standard=T.ShaderChunk.tonemapping_pars_fragment
+const airProgram=standard.replace('vec3 CustomToneMapping( vec3 color ) { return color; }',response+`
+vec3 CustomToneMapping(vec3 color){
+ return filmResponse(color*toneMappingExposure)+vec3(.0018,.0026,.0034);
+}`)
+
+export function presentAir(renderer,scene,camera){
+ const chunks=T.ShaderChunk
+ const previous=chunks.tonemapping_pars_fragment,mode=renderer.toneMapping
+ try{
+  chunks.tonemapping_pars_fragment=airProgram
+  renderer.toneMapping=T.CustomToneMapping
+  renderer.render(scene,camera)
+ }finally{
+  renderer.toneMapping=mode
+  chunks.tonemapping_pars_fragment=previous
+ }
+}
+
 // Max and tour post processing. Reconstruct world positions from the actual depth
 // buffer for contact shading and shutter blur during the downhill tracking shot.
 export function lens(renderer){
@@ -20,7 +53,7 @@ export function lens(renderer){
  }
  const previous=new T.Matrix4()
  const mat=new T.ShaderMaterial({
-  uniforms,
+  uniforms,toneMapped:false,
   vertexShader:`varying vec2 coord;
    void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}`,
   fragmentShader:`
@@ -29,6 +62,7 @@ export function lens(renderer){
   uniform vec2 size;
   uniform mat4 history;
   uniform float shutter,overcast,night;
+  ${response}
   float distanceAt(vec2 uv){
    return .06 / (1. - texture2D(depth,uv).x*.99997);
   }
@@ -78,13 +112,7 @@ export function lens(renderer){
    #endif
    c*=1.-occ*.083;
    c+=texture2D(bloom,uv).rgb*mix(.133,.206,night);
-   // Ease the deepest shadows into a cool black point. A slight contrast
-   // curve separates the sunlit trim from the diffuse street fill.
-   float y=dot(c,vec3(.2126,.7152,.0722));
-   c*=.97+.17*smoothstep(.025,.38,y);
-   // Roll off specular peaks while keeping the street's midtones.
-   vec3 bright=max(c-.68,0.);
-   c=min(c,vec3(.68))+bright/(1.+bright*3.125);
+   c=filmResponse(c);
    // Warm highlights, cooler shadows, and a restrained lens falloff.
    c=mix(c,vec3(.88,.68,.52),.072*(1.-night)*(1.-overcast)*smoothstep(65.,520.,d)*(1.-step(1500.,d)));
    c=pow(max(c,vec3(.0001)),mix(vec3(.985,1.,1.008),vec3(1.022,1.007,.997),overcast));
@@ -101,7 +129,7 @@ export function lens(renderer){
  function finish(scene,camera,shutter,focus){
   if(focus){
    // Only compile the wide-aperture variant for a still photograph.
-   portrait??=new T.ShaderMaterial({uniforms,defines:{PORTRAIT:1},
+   portrait??=new T.ShaderMaterial({uniforms,toneMapped:false,defines:{PORTRAIT:1},
     vertexShader:mat.vertexShader,fragmentShader:mat.fragmentShader})
    uniforms.optics.value.fromArray(focus)
   }

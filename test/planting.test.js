@@ -37,6 +37,20 @@ test('young fronds rise above the arch and older fronds drop below the crown',()
   }
 })
 
+test('the palm trunk has continuous lighting across the bark texture seam',()=>{
+  const g=palmMesh()
+  const {position,normal}=g.attributes
+  const sides=g.parameters.radialSegments
+  const a=new T.Vector3(),b=new T.Vector3()
+  for(let i=0;i<position.count;i+=sides+1){
+    for(const attr of [position,normal]){
+      a.fromBufferAttribute(attr,i)
+      b.fromBufferAttribute(attr,i+sides)
+      assert.ok(a.distanceTo(b)<1e-6)
+    }
+  }
+})
+
 test('Air trims distant foliage and preserves three full crowns above the Hyde crest',t=>{
   const previous=globalThis.document
   t.after(()=>{
@@ -63,6 +77,13 @@ test('Air trims distant foliage and preserves three full crowns above the Hyde c
   // camera should recover the subject without allocating another material.
   const shader={...T.ShaderLib.lambert,uniforms:{}}
   spray.material.onBeforeCompile(shader)
+  const palmShader={...T.ShaderLib.lambert,uniforms:{}}
+  palm.material.onBeforeCompile(palmShader)
+  const optics=palmShader.uniforms.leafOptics.value
+  assert.equal(palm.material,spear.material)
+  assert.equal(palmShader.fragmentShader,shader.fragmentShader)
+  assert.ok(optics.x<optics.y && optics.w<shader.uniforms.leafOptics.value.w)
+  assert.ok(palm.material.alphaToCoverage)
   const sight=shader.uniforms.leafSubject.value
   const target=new T.Vector3(-1.6,height(-1.6,74),74)
   focusThroughLeaves(camera,target,false)
@@ -108,4 +129,22 @@ test('Air trims distant foliage and preserves three full crowns above the Hyde c
   assert.deepEqual(air.shoots,max.shoots)
   assert.ok(air.fronds<max.fronds && air.sprays<max.sprays && air.spears<max.spears)
   assert.deepEqual(sample('max'),max)
+
+  // Visit every block with an overhead camera to include the old, downward
+  // facing fronds otherwise culled from the opening. Leave space for sway.
+  const survey=new T.OrthographicCamera(-100,100,100,-100,.1,500)
+  survey.rotation.x=-Math.PI/2
+  for(let x=-240;x<=240;x+=96)for(let z=-240;z<=240;z+=96){
+    survey.position.set(x,200,z)
+    survey.updateMatrixWorld()
+    scene.onBeforeRender(null,scene,survey)
+    const p=palm.geometry.attributes.position
+    for(let i=0;i<palm.count;i++){
+      palm.getMatrixAt(i,matrix)
+      for(let j=0;j<p.count;j++){
+        v.fromBufferAttribute(p,j).applyMatrix4(matrix)
+        assert.ok(v.y-height(v.x,v.z)>2.5,'palm skirt clears the sidewalk')
+      }
+    }
+  }
 })

@@ -49,7 +49,11 @@ function windRipples() {
       dy += l*wave
     }
     const pack = v => Math.round(T.MathUtils.clamp(128+19*v,0,255))
-    data.set([pack(dx),pack(dy),0,255],4*(x+y*n))
+    // Store E[|slope|²] alongside E[slope]. Mip filtering can then turn
+    // unresolved facets into roughness instead of a distant flat mirror.
+    const r=pack(dx), g=pack(dy)
+    const energy=Math.round(2*((r-128)**2+(g-128)**2)/255)
+    data.set([r,g,Math.min(255,energy),255],4*(x+y*n))
   }
   const map = new T.DataTexture(data,n,n)
   map.wrapS=map.wrapT=T.RepeatWrapping
@@ -94,26 +98,41 @@ function ocean(scene, waves) {
       uniform sampler2D waterImage;
       uniform vec3 sun,bridgeCenter,bridgeScale;
       uniform sampler2D waves,clouds;
-      // Grazing rays cover many metres of water along their length. Bound
-      // the filter footprint so small ripples survive across their width.
-      vec2 slopes(vec2 p,float lod) { return textureLod(waves,p,lod).rg - .502; }
+      vec2 slopes(vec2 uv,float lod,float amplitude,inout float variance) {
+        vec3 field=textureLod(waves,uv,lod).rgb;
+        vec2 slope=field.rg-128./255.;
+        variance+=amplitude*amplitude*max(0.,.5*field.b-dot(slope,slope));
+        return slope;
+      }
+      float spanLine(float distanceToLine,float radius,float blur){
+        float width=.42*radius+blur;
+        return (1.-smoothstep(max(0.,radius-width),radius+width,distanceToLine))*min(1.,2.*radius/(radius+width));
+      }
       void main() {
         float distanceToEye=length(world-cameraPosition);
         vec3 ray = (world-cameraPosition)/distanceToEye;
         vec2 p = world.xz;
-        float lod=log2(max(.1,distanceToEye*.026));
-        vec2 swell = slopes(p*.013 + vec2(.012,.007)*clock,lod-2.1);
-        vec2 ripple = slopes(p*.049 - vec2(.02,.031)*clock + .08*swell,lod-.35);
-        vec2 chop = slopes(p.yx*.14 + vec2(.01,-.067)*clock + .05*ripple,lod+1.);
-        vec2 tilt = swell*.16 + ripple*.21 + chop*(.16+.112*bayRain);
-        tilt*=1.-.52*smoothstep(90.,472.,distanceToEye);
+        // A grazing pixel spans metres along a sightline but only centimetres
+        // across it. Filter by projected area to retain crosswind detail.
+        vec2 dx=dFdx(p), dy=dFdy(p);
+        float area=abs(dx.x*dy.y-dx.y*dy.x);
+        float lod=log2(max(.01,sqrt(area)*float(textureSize(waves,0).x)))+.16;
+        float variance=0.;
+        float chopWeight=.116+.105*bayRain;
+        vec2 swell = slopes(p*.013 + vec2(.012,.007)*clock,lod+log2(.013),.123,variance);
+        vec2 ripple = slopes(p*.049 - vec2(.02,.031)*clock + .032*swell,lod+log2(.049),.164,variance);
+        vec2 chop = slopes(p.yx*.14 + vec2(.01,-.067)*clock + .021*ripple,lod+log2(.14),chopWeight,variance);
+        vec2 tilt = swell*.123 + ripple*.164 + chop.yx*chopWeight;
         if(distanceToEye<40.) {
-          vec2 fine = slopes(p*.78+vec2(.099,.111)*bayTime+.15*chop,lod+3.2);
-          tilt += (.086+.19*bayRain)*fine*(1.-smoothstep(12.,40.,distanceToEye));
+          float weight=(.054+.16*bayRain)*(1.-smoothstep(12.,40.,distanceToEye));
+          tilt += weight*slopes(p*.78+vec2(.099,.111)*bayTime+.035*chop,lod+log2(.78),weight,variance);
         }
+        float roughness=sqrt(variance);
         vec3 n = normalize(vec3(tilt.x,1.,tilt.y));
         vec3 r = reflect(ray,n);
-        float sky = pow(1. - clamp(-dot(ray,n),0.,1.), 4.);
+        // Schlick Fresnel for water, with masking of back-facing crests.
+        float facing=clamp(mix(-dot(ray,n),-ray.y,.27)+.46*roughness,0.,1.);
+        float fresnel=.0204+.9796*pow(1.-facing,5.);
         float towardSun = max(dot(sun,r),0.);
         vec3 blue = mix(vec3(.008,.069,.088),vec3(.021,.167,.196),.5+swell.y);
         blue=mix(blue,vec3(.049,.092,.105),bayCloud*.72);
@@ -121,10 +140,14 @@ function ocean(scene, waves) {
         vec2 cloudUv=r.xz/(abs(r.y)+.12)*vec2(.28,.18)+vec2(.5+clock*.00072,.34);
         float veilCloud=smoothstep(.49,.73,textureLod(clouds,cloudUv,2.6).r);
         float horizon=.072+.039*sin(13.*r.x+4.*r.z)+.021*sin(25.*r.x-19.*r.z);
-        float aboveHills=smoothstep(horizon-.025,horizon+.09,r.y);
+        // Without a filtered camera image the sky/ridge transition needs
+        // a wider angular blend, especially at the broken grazing horizon.
+        float analytic=1.-waterReflection;
+        float ridgeBlur=roughness+analytic*(.052+.58*roughness);
+        float aboveHills=smoothstep(horizon-.04-ridgeBlur,horizon+.10+ridgeBlur+.024*analytic,r.y);
         vec3 skyLight=mix(vec3(.036,.145,.337),vec3(.42,.53,.68),exp(-3.*max(r.y,0.)));
         skyLight=mix(skyLight,vec3(.74,.74,.73),veilCloud*.5);
-        vec3 haze=mix(vec3(.075,.118,.152),skyLight,aboveHills);
+        vec3 haze=mix(vec3(.075,.118,.152),skyLight,aboveHills*(1.-.14*analytic));
         haze=mix(haze,vec3(.271,.35,.401)-.109*bayRain,bayCloud*.78);
         float sunlight=1.-smoothstep(.08,.94,bayCloud);
         float dark=night*(2.-night);
@@ -141,55 +164,68 @@ function ocean(scene, waves) {
         nightSky+=.081*warmth*pow(towardSun,17.);
         haze=mix(haze,mix(vec3(.006,.013,.024),nightSky,aboveHills),dark);
         blue=mix(blue,vec3(.002,.013,.022)*(.76+.52*swell.y),dark);
-        vec3 color = mix(blue,haze,.046+.91*sky);
 
         // Shoreline reflections share the geometric camera with the actual
         // hulls. The projection remains valid on frames between captures.
-        float strength=0.;
+        float strength=0.,coverage=0.;
         if(waterReflection>0.) {
           vec4 clip=waterProjection*vec4(world,1.);
           vec2 right=normalize(vec2(waterProjection[0][0],waterProjection[2][0]));
           vec2 plane=vec2(dot(right,tilt),dot(vec2(right.y,-right.x),tilt));
           vec2 lookup=.5+.5*clip.xy/max(clip.w,.01);
-          lookup+=vec2(.123,.31)*plane*mix(.33,1.,smoothstep(1.,28.,distanceToEye));
+          lookup+=vec2(.117,.293)*plane*mix(.33,1.,smoothstep(1.,28.,distanceToEye));
           vec2 margin=min(lookup,1.-lookup);
           strength=waterReflection*smoothstep(0.,.052,min(margin.x,margin.y))*step(.01,clip.w);
-          vec4 image=texture2D(waterImage,lookup);
-          // Uncovered pixels have zero alpha. Let the analytic sky and
-          // high-frequency glints survive in the gaps between masts.
-          vec3 reflected=image.rgb*vec3(.80,.893,.945)+vec3(.008,.017,.024)*(1.-.89*night);
-          color=mix(color,reflected,image.a*strength*mix(.29,.94,sqrt(sky)));
+          // The mirror clears to transparent black. Filtered RGB therefore
+          // already carries coverage at roof edges and between the masts.
+          vec2 texel=lookup*vec2(textureSize(waterImage,0));
+          float blur=max(length(dFdx(texel)),length(dFdy(texel)));
+          vec4 image=textureLod(waterImage,lookup,min(2.35,log2(1.+.63*blur+23.*roughness)));
+          coverage=image.a*strength;
+          haze=haze*(1.-coverage)+image.rgb*strength*vec3(.81,.895,.95);
         }
+        vec3 color=mix(blue,haze,fresnel);
         // Intersect a rippled reflection ray with a silhouette of the span.
         float approach=dot(r.xz,bridgeNormal);
         float t = dot((bridgeCenter-world).xz,bridgeNormal) / min(-.01,approach);
         vec3 span=world-bridgeCenter+r*t;
         vec2 uv = vec2(dot(span.xz,vec2(bridgeNormal.y,-bridgeNormal.x)),span.y)/bridgeScale.xy;
-        if(t>0. && approach<0. && abs(uv.x)<640. && uv.y>0.) {
-          float tower = (1.-smoothstep(7.,15.,abs(abs(uv.x)-160.))) * (1.-smoothstep(155.,180.,uv.y));
-          float road = 1.-smoothstep(4.,8.,abs(uv.y-40.));
+        if(strength<1. && t>0. && approach<0. && abs(uv.x)<640. && uv.y>0.) {
+          float spread=min(28.,.86*t*roughness);
+          float tower=spanLine(abs(abs(uv.x)-160.),11.,.45*spread)*(1.-smoothstep(155.,180.,uv.y))*smoothstep(0.,15.,uv.y);
+          float road=spanLine(abs(uv.y-40.),6.,spread);
           float x = abs(uv.x);
           float sag = x<160. ? 56.+112.*pow(x/160.,2.) : 48.+120.*pow(max(0.,(370.-x)/210.),2.);
-          float cable = (1.-smoothstep(1.,3.,abs(uv.y-sag)))*step(x,370.);
+          float cable=spanLine(abs(uv.y-sag),2.,spread)*step(x,370.);
           vec3 steel=mix(vec3(.207,.054,.031),vec3(.065,.011,.006),night);
-          color = mix(color,steel,max(max(tower,road),cable)*(.11+.7*sky)*(1.-strength)*(1.-smoothstep(.04,.57,bayMist)));
+          color = mix(color,steel,max(max(tower,road),cable)*.81*fresnel*(1.-strength)*(1.-smoothstep(.04,.57,bayMist)));
         }
         // Fine crests flash as they pass through the broad sun path, even
         // beyond the range at which individual short waves can be resolved.
-        vec2 facets = texture2D(waves,p*vec2(.062,.017)+clock*vec2(.011,.027)+swell*.21,-1.).rg-.502;
-        float glint = smoothstep(.26,.43,abs(facets.x+.43*facets.y+.28*ripple.y));
+        vec2 facets = textureLod(waves,p*vec2(.062,.023)+clock*vec2(.011,.027)+swell*.063,lod+log2(.032)).rg-.502;
+        float glint = smoothstep(.186,.44,abs(facets.x+.43*facets.y+.28*ripple.y));
         float path = pow(max(dot(normalize(sun.xz), normalize(ray.xz)),0.),8.);
-        float radiance = pow(towardSun,130.)*mix(.22,.086,night) + mix(5.,1.75,night)*pow(towardSun,1350.);
-        float sparkle=mix(.025,.003,night)+mix(.64*(1.-day)*path,.33*path*path*path,night);
-        color += warmth*(radiance + glint*glint*sparkle*(1.-smoothstep(120.,530.,distanceToEye)));
-        color += vec3(.27,.34,.35)*(1.-.84*night)*smoothstep(.41,.61,ripple.y+.32*chop.x)*(1.-.7*smoothstep(120.,490.,distanceToEye));
+        // Conserve the sun path's energy as subpixel facets spread its disc.
+        float gloss=1./(1.+2100.*variance);
+        float radiance = pow(towardSun,102.)*mix(.19,.071,night) + mix(3.3,1.18,night)*gloss*pow(towardSun,1080.*gloss);
+        float sparkle=mix(.022,.002,night)+mix(.48*(1.-day)*path,.22*path*path*path,night);
+        color += warmth*(radiance*(1.-.69*coverage)+glint*glint*sparkle*(1.-.32*coverage));
+        color += vec3(.102,.142,.15)*(1.-.84*night)*smoothstep(.4,.62,ripple.y+.32*chop.x);
 
         // Tide wash along the seawall and beneath the boardwalk.
         float shore = max(abs(p.x),abs(p.y))-300.;
         float pier = max(abs(p.x)-8.,abs(p.y+335.)-35.);
-        float edge = min(shore,pier) + ripple.y*.7 + .35*sin(clock+p.x*.36);
-        color *= mix(.46,1.,smoothstep(-.5,3.,edge));
-        color += vec3(.55,.74,.75)*(1.-.89*night)*(1.-smoothstep(.05,1.4,abs(edge)))*smoothstep(-.28,.2,chop.y);
+        float edge = min(shore,pier)+.4*ripple.y+.21*swell.x;
+        color *= mix(.41,1.,smoothstep(-.38,2.6,edge));
+        // Wash gathers around each pair of outer pilings. Leave the gaps
+        // sheltered instead of outlining the entire deck with white water.
+        if(edge<2.6){
+          float pair=clamp(round((-302.5-p.y)/14.85),0.,4.);
+          vec2 delta=vec2(abs(p.x)-8.54,abs(p.y+302.5+14.85*pair)-.27);
+          float wash=min(shore,length(delta)-.26)+.22*ripple.y+.09*chop.x;
+          float foam=(1.-smoothstep(.03,.61,abs(wash)))*smoothstep(-.19,.29,chop.y+.5*ripple.x);
+          color+=vec3(.26,.36,.374)*(1.-.9*night)*foam*(1.-smoothstep(.18,1.,max(length(dx),length(dy))));
+        }
         // A low horizontal sightline passes through less mist over the water
         // than the stock scene fog assumes. Preserve the channel's blue.
         float veil = .16*smoothstep(90.,510.,distanceToEye)+.84*smoothstep(180.,1540.,distanceToEye);

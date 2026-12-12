@@ -20,13 +20,16 @@ export function frondMesh(shoot=false) {
     }
     // Long outer pinnae turn edge-on as the end unfurls. Keep enough
     // width for the last two fine points to separate against the sky.
-    const width=(shoot ? .39 : .61)*Math.sin(Math.PI*t**.75)**.55+.064-.025*t
-    const twist=.39*Math.sin(t*5.8-.73)
+    const width=(shoot ? .375 : .605)*Math.sin(Math.PI*t**.84)**.51+.052-.022*t
+    const twist=shoot ? .46*Math.cos(5.5*t) : .3*Math.sin(6.15*t-.73)
     const bend=pitch(t)
     for(let k=-1;k<=1;k++){
-      const fold=(Math.abs(k)*(.19+.55*t)+k*twist)*width
-      const sway=t*(.19*Math.sin(4.1*t)-.19*t)
-      p.setXYZ((sections-i)*3+1+k,sway+k*width*(1+.17*k*Math.sin(t*8)),
+      // Fresh shoots still close upwards around the rib. Mature fronds
+      // flare, then fold downwards as the tips turn towards the ground.
+      const curl=shoot ? -.42+.72*t : .16+.48*t
+      const fold=(Math.abs(k)*curl+k*twist)*width
+      const sway=t*(.18*Math.sin(4.1*t)-.17*t)*(shoot?-.68:1)
+      p.setXYZ((sections-i)*3+1+k,sway+k*width*(1+.14*k*Math.sin(t*8)),
         y-fold*Math.cos(bend),z+fold*Math.sin(bend))
     }
   }
@@ -45,16 +48,24 @@ export function palmMesh() {
   const {position:p,uv}=g.attributes
   for(let i=0;i<p.count;i++){
     const [t,r]=profile[profile.length-1-Math.floor(i/(sides+1))]
-    const angle=uv.getX(i)*Math.PI*2+.4*Math.sin(t*4)
+    const angle=uv.getX(i)*Math.PI*2+.26*Math.sin(t*4)
     // The stubs of old leaf bases break the outline under the crown.
     // Stagger the rings without twisting the texture seam apart.
     const stubs=t>.88&&t<1?Math.sin(4*angle+t*112):0
-    const radius=r*(1+.051*Math.sin(angle*5+t*51)+.035*Math.cos(angle*3-t*67)+.12*stubs)
+    const radius=r*(1+.032*Math.sin(angle*5+t*51)+.026*Math.cos(angle*3-t*67)+.15*stubs)
     p.setXYZ(i,radius*Math.sin(angle)+.18*Math.sin(Math.PI*t),t-.5+.008*stubs,
       radius*Math.cos(angle)-.104*Math.sin(2*Math.PI*t))
     uv.setY(i,t)
   }
   g.computeVertexNormals()
+  // The UV seam splits a single column of the trunk into two vertices.
+  // Give them a common normal, including the irregular pruning cuts.
+  const n=g.attributes.normal,left=new T.Vector3(),right=new T.Vector3()
+  for(let i=0;i<p.count;i+=sides+1){
+    left.fromBufferAttribute(n,i).add(right.fromBufferAttribute(n,i+sides)).normalize()
+    n.setXYZ(i,left.x,left.y,left.z)
+    n.setXYZ(i+sides,left.x,left.y,left.z)
+  }
   return g
 }
 

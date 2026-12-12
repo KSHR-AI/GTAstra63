@@ -1,5 +1,5 @@
 import {fieldScope,standAt,viewerPanel} from './lookout.js'
-import {lens} from './lens.js'
+import {lens,presentAir} from './lens.js'
 import {streetReflections} from './reflections.js'
 import {createTour} from './tour.js'
 import {atmosphere} from './sky'
@@ -649,7 +649,7 @@ function drawFrame(){
  }else{
   finish?.release()
   finish=undefined
-  renderer.render(scene,camera)
+  presentAir(renderer,scene,camera)
  }
  if(scope.active)viewer.capture()
 }

@@ -24,6 +24,90 @@ function registration(id) {
   return letters[n&15]+letters[(n>>4)&15]+letters[(n>>8)&15]+String(n>>12).padStart(3,'0')
 }
 
+// The two opaque LODs have no separate window draw. Sample the same street
+// panorama as the close material, filtered to the footprint of the panel.
+// Both use the same finish tags so the highlights survive a level switch.
+const fleetLighting=`
+  vec3 eye=normalize(vViewPosition);
+  float grazing=1.-clamp(dot(normal,eye),0.,1.);
+  float edge=grazing*grazing;
+  float pixel=clamp(length(fwidth(vPanel))*.57,.003,.18);
+  bool pane=vFinish.z< -8.5 && vFinish.z> -9.5;
+  bool wheel=vFinish.z< -9.5;
+  bool metal=vFinish.y>.6;
+  bool beam=vPanel.z< -1.98 && vFinish.z>.25 && diffuseColor.b>.18;
+  vec2 spoke=vec2(abs(vPanel.z)-${axle},vPanel.y-${radius});
+  float r=length(spoke);
+  vec3 mirror=vec3(0.);
+  if(fleetScale>0. && (pane || enamel || metal || wheel || beam)){
+    vec3 direction=reflect(-eye,normal)*mat3(viewMatrix);
+    float lod=clamp(log2(1.+pixel*124.),1.75,5.1);
+    mirror=textureLod(fleetSky,equirectUv(direction),lod).rgb*fleetScale;
+    mirror*=mix(vec3(1.),vec3(.49,.62,.87),lampNight);
+  }
+  if(pane){
+    // The tinted dashboard return fades up into a cooler reflected sky.
+    // A little absorption at the pillars helps retain the A-post contour.
+    #ifdef ASTRA_ESTATE
+      float height=smoothstep(.948,1.53,vPanel.y);
+    #else
+      float height=smoothstep(.868,1.397,vPanel.y);
+    #endif
+    float inset=1.-.39*smoothstep(.594,.807,abs(vPanel.x));
+    float border=.49+.51*smoothstep(.015,.19,min(height,1.-height));
+    outgoingLight*=.46+.47*height;
+    outgoingLight+=mirror*(.239+.53*edge)*(.59+.49*height);
+    outgoingLight*=inset*border;
+  }else if(enamel){
+    float shade=.43+.57*smoothstep(.152,.634,vPanel.y);
+    if(abs(vPanel.x)>.82 && r<.48)shade*=.19+.81*smoothstep(.34,.416,r);
+    float coat=.093+.48*edge*edge;
+    #ifdef ASTRA_WEATHER
+      coat+=.055*max(carMist,carRain);
+    #endif
+    outgoingLight=(outgoingLight*(.85-.16*edge)+mirror*coat)*shade;
+  }else if(wheel){
+    // Resolve the bright rolled lip separately from the hub. Integrate the
+    // holes between spokes towards their mean as they shrink below a pixel.
+    float rim=1.-smoothstep(.221-pixel,.221+pixel,r);
+    float lip=1.-smoothstep(.0,.021+pixel,abs(r-.204));
+    float spokes=cos(5.*atan(spoke.y,spoke.x+.00001));
+    #ifdef ASTRA_COUPE
+      spokes=1.-abs(spokes-.61)*2.9;
+    #elif defined(ASTRA_ESTATE)
+      spokes=1.-1.6*smoothstep(.095,.147,r);
+    #else
+      spokes=cos(5.*atan(spoke.y,spoke.x+.00001)+r*10.);
+    #endif
+    float blade=mix(smoothstep(.08,.62,spokes),.42,smoothstep(.021,.079,pixel));
+    float face=max(max(blade,lip),1.-smoothstep(.03,.079,r));
+    float seal=.23+.77*smoothstep(.0,.174,vPanel.y);
+    vec3 alloy=outgoingLight*(.18+.55*face)+mirror*(.46+.48*face);
+    outgoingLight=mix(outgoingLight*.047,alloy,rim)*seal;
+  }else if(beam){
+    // Upper shade of the lens hood and a curved lower reflector. Retain
+    // the actual dipped-beam intensity as the lights come on.
+    #ifdef ASTRA_COUPE
+      float aperture=.558;
+    #else
+      float aperture=.65;
+    #endif
+    float y=vPanel.y-aperture;
+    float glint=1.-smoothstep(.009,.05+.44*pixel,abs(y+.021));
+    outgoingLight*=1.-.52*(1.-lampPower)*smoothstep(.0,.062,y);
+    outgoingLight+=mirror*(.23+glint);
+  }else if(metal){
+    outgoingLight=outgoingLight*.28+mirror*(.74+.52*edge);
+    if(abs(vPanel.z)>2.09 && vPanel.y<.49){
+      float roll=smoothstep(.301,.444,vPanel.y);
+      outgoingLight*=.35+.91*roll;
+    }
+  }else if(stopLight){
+    float y=abs(vPanel.y-.59);
+    outgoingLight*=.76+.46*(1.-smoothstep(.01,.091,y));
+  }
+`
+
 // Pack material properties into the mesh so the entire opaque body, including
 // the cabin and lenses, needs one draw. Each car has its own paint and lamp
 // uniforms while all the cars of each variant share geometry and programs.
@@ -31,9 +115,11 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
   const Material=distant?T.MeshPhongMaterial:T.MeshStandardMaterial
   const surface=new Material({vertexColors:true,side:T.DoubleSide})
   surface.shadowSide=T.BackSide
+  if(distant)surface.shininess=63
   if(weather)surface.defines={...surface.defines,ASTRA_WEATHER:1}
   surface.onBeforeCompile=shader=>{
     if(weather)Object.assign(shader.uniforms,weather)
+    if(distant)Object.assign(shader.uniforms,surface.userData.street??{fleetSky:{value:null},fleetScale:{value:0}})
     shader.uniforms.paint={value:new T.Color(color)}
     shader.uniforms.brake=brake
     shader.uniforms.lampNight=night
@@ -80,7 +166,8 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
         #endif
       `)
     const rain=weather ? lampControl+(distant?'':waterFilm) : ''
-    shader.fragmentShader=rain+'uniform vec3 paint; uniform float brake, lampPower, lampNight, lampRun;\n'+varying+
+    const fleet=distant?'uniform sampler2D fleetSky; uniform float fleetScale;\n':''
+    shader.fragmentShader=fleet+rain+'uniform vec3 paint; uniform float brake, lampPower, lampNight, lampRun;\n'+varying+
       shader.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
         bool enamel = vFinish.z < -.5 && vFinish.z > -1.5;
@@ -386,6 +473,7 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
         #ifdef STANDARD
           outgoingLight *= occlusion;
         #endif
+        ${distant?fleetLighting:''}
         #include <opaque_fragment>
       `)
   }
@@ -545,6 +633,8 @@ function trafficShadow(weather,uniforms){
 
 const models=new Map()
 const pose=new T.Object3D()
+const fleetDistance=76
+const streetLens=Math.tan(Math.PI/8)
 
 // Three selects an LOD for each render camera after scene.onBeforeRender
 // has refreshed the wall occlusion grid. Only skip a distant body if its
@@ -552,7 +642,16 @@ const pose=new T.Object3D()
 // Leave the top-level car, lights and simulation visible to other passes.
 export function cullCars(scene,camera,cars) {
   const view=staticView(scene),box=new T.Box3()
+  const street={
+    fleetSky:{value:scene.userData.streetEnv},
+    fleetScale:{get value(){return scene.environmentIntensity}}
+  }
   function select(viewer){
+    // The lookout and portrait controls change FOV directly. Reserve the
+    // horizon silhouette for small projected sizes at those focal lengths.
+    // Native LOD already divides eye distance by camera.zoom.
+    const lens=viewer.isPerspectiveCamera?viewer.projectionMatrix.elements[5]*streetLens/viewer.zoom:1
+    this.levels[2].distance=fleetDistance*Math.max(1,lens)
     T.LOD.prototype.update.call(this,viewer)
     const index=this.getCurrentLevel()
     if(!index || viewer!==camera)return
@@ -561,7 +660,10 @@ export function cullCars(scene,camera,cars) {
     box.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld)
     if(!view.shadow?.intersectsBox(box) && !view.intersectsBox(box))mesh.visible=false
   }
-  for(const {obj} of cars)obj.update=select
+  for(const {obj} of cars){
+    obj.update=select
+    if(street.fleetSky.value)obj.levels[1].object.material.userData.street=street
+  }
 }
 
 function suspension(shell,wheels,steeringWheel,lamps) {
@@ -682,7 +784,7 @@ export function car(color=0xcb3524,variant=0,id=variant,weather) {
   if(variant===0)distant.defines.ASTRA_COUPE=1
   if(variant===2)distant.defines.ASTRA_ESTATE=1
   group.addLevel(panel(model.distant,distant),32,.12)
-  group.addLevel(panel(model.horizon,distant),76,.12)
+  group.addLevel(panel(model.horizon,distant),fleetDistance,.12)
   group.userData={...springs,cabin,door,seat,reflectionMaterials,windowGlass,plate,lamps}
   return group
 }

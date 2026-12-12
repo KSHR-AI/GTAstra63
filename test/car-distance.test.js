@@ -76,3 +76,62 @@ test('main camera skips occluded cars while mirrors, nearby bodies and sun caste
   render()
   assert.equal(far.visible,true)
 })
+
+test('both opaque fleet tiers retain convex windscreens, wheel centres and the shared street panorama',()=>{
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera()
+  const sky=scene.userData.streetEnv=new T.Texture()
+  const cars=[0,1,2].map(i=>({obj:car(0xffffff,i)}))
+  cullCars(scene,camera,cars)
+  for(const {obj} of cars){
+    const [close,middle,far]=obj.levels.map(l=>l.object)
+    const shader={...T.ShaderLib.phong,uniforms:{}}
+    middle.material.onBeforeCompile(shader)
+    assert.equal(shader.uniforms.fleetSky.value,sky)
+    assert.equal(middle.material,far.material)
+    scene.environmentIntensity=.09
+    assert.equal(shader.uniforms.fleetScale.value,.09)
+    scene.environmentIntensity=.63
+    assert.equal(shader.uniforms.fleetScale.value,.63)
+    assert.ok(!close.getObjectByName('Cabin').material.userData.street)
+    const bow=[]
+    for(const mesh of [middle,far]){
+      function surface(x,y,z,dir,tag){
+        const ray=new T.Raycaster(new T.Vector3(x,y,z),new T.Vector3(...dir))
+        const [hit]=ray.intersectObject(mesh)
+        assert.equal(mesh.geometry.attributes.finish.getZ(hit.face.a),tag)
+        return hit.point
+      }
+      const centre=surface(0,1.13,-3,[0,0,1],-9)
+      const flank=surface(.55,1.13,-3,[0,0,1],-9)
+      assert.ok(flank.z-centre.z>.03)
+      bow.push(centre.z)
+      for(const s of [-1,1])for(const z of [-1.38,1.38]){
+        const centre=surface(s*1.3,.342,z,[-s,0,0],-10)
+        assert.ok(Math.abs(centre.x)>.936)
+      }
+    }
+    assert.ok(Math.abs(bow[0]-bow[1])<.015)
+  }
+})
+
+test('a telephoto field of view keeps the same fleet detail as the equivalent camera zoom',()=>{
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera(45,1,.1,1000)
+  const obj=car()
+  obj.position.z=-120
+  scene.add(obj)
+  cullCars(scene,camera,[{obj}])
+  scene.updateMatrixWorld()
+  function level(fov,zoom){
+    camera.fov=fov
+    camera.zoom=zoom
+    camera.updateProjectionMatrix()
+    scene.onBeforeRender(null,scene,camera)
+    obj.update(camera)
+    return obj.getCurrentLevel()
+  }
+  const narrow=2*Math.atan(Math.tan(Math.PI/8)/2)*180/Math.PI
+  assert.equal(level(45,1),2)
+  assert.equal(level(45,2),1)
+  assert.equal(level(narrow,1),1)
+  assert.equal(level(45,1),2)
+})

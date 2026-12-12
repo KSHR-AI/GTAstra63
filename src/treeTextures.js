@@ -60,11 +60,11 @@ export function broadleaf(paint,random) {
   })
 }
 
-// Pinnae on the sunward side catch a narrow strip of gold. Split tips and
-// occasional short, turned leaves keep slivers of sky between the ranks.
+// Pinnae turn in loose groups. A few overlap or fold away from the sun,
+// leaving longer splits in the feather instead of a regular sawtooth edge.
 export function leaflets(paint,random) {
   return paint(320,1024,c=>{
-    c.fillStyle='#827047'
+    c.fillStyle='#756d44'
     c.beginPath()
     c.moveTo(153,1024)
     c.lineTo(160,1)
@@ -73,42 +73,52 @@ export function leaflets(paint,random) {
     for(const side of [-1,1])for(let i=0;i<97;i++){
       if(random()<.035)continue
       const t=i/97
-      const y=972-t*923+random()*7
-      const reach=Math.min(1,Math.sqrt(t*12),Math.sqrt((1-t)*9))
-      const fan=Math.cos(i*1.09+side*13.91)
-      const x=160+side*(103+random()*45+10*fan)*reach
-      const tip=y-Math.min(y*.92,(42+random()*48+55*t+16*fan)*reach)
-      const bend=y-5-29*t-random()*24
-      const w=4.2+random()*6.6+1.5*fan
-      const brightness=12+random()**1.6*31+9*t+3*fan
-      const hue=76+random()*32+5*fan
-      c.fillStyle='hsl('+hue+' 31% '+brightness+'%)'
+      const tuft=Math.sin(i*.34+side*2.4)+.46*Math.cos(i*.71+side)
+      const fold=Math.cos(i*1.31+side*1.96)
+      const y=971-t*923+random()*5+3.1*tuft
+      const reach=Math.min(1,Math.sqrt(t*12),Math.sqrt((1-t)*8))
+      const span=(116+random()*28+10*tuft)*(fold<-.93 ? .7 : 1)*reach
+      const x=160+side*span
+      const tip=y-Math.min(y*.92,(32+random()*28+52*t+18*tuft)*reach)
+      const bend=y+9-31*t-random()*16+7*tuft
+      const w=6+random()*6+1.4*fold
+      const brightness=20+random()**1.7*15+8*t+3.7*tuft+2*fold
+      const hue=96+random()*19-5*tuft
+      const mid=160+side*span*.58
+      c.fillStyle='hsl('+hue+' 27% '+brightness+'%)'
       c.beginPath()
       c.moveTo(160,y)
-      c.quadraticCurveTo((160+x)/2,bend,x,tip)
-      c.quadraticCurveTo((160+x)/2,bend+w,160,y+6)
+      c.quadraticCurveTo(mid,bend,x,tip)
+      c.quadraticCurveTo(mid,bend+w,160,y+6)
       c.fill()
-      c.strokeStyle=brightness>42?'#ffe497be':'#c6ca8455'
-      c.lineWidth=brightness>42?2.3:1.15
+      // Narrow glints along a vein come and go with the turn of the blade.
+      c.strokeStyle=fold>.3?'#e2e9b068':'#9ab9944c'
+      c.lineWidth=fold>.3?1.8:1.25
       c.beginPath()
       c.moveTo(160,y+2)
-      c.quadraticCurveTo((160+x)/2,bend+1.5,x,tip)
+      c.quadraticCurveTo(mid,bend+2,x,tip)
       c.stroke()
-      if(fan>.23){
-        c.strokeStyle=i%5===0?'#93874d':'#3a492c'
-        c.lineWidth=2
+      if(fold>.58){
+        c.strokeStyle=i%7===0?'#877e52':'#405b3c'
+        c.lineWidth=2.3
         c.beginPath()
         c.moveTo(160,y+9)
-        c.quadraticCurveTo((160+x)/2,bend+15,x+side*2,tip+20+13*fan)
+        c.quadraticCurveTo(mid,bend+15,x+side*2,tip+16+14*tuft)
         c.stroke()
       }
     }
     const shadow=c.createLinearGradient(0,1024,0,515)
-    shadow.addColorStop(0,'#2a180ec9')
-    shadow.addColorStop(1,'#31281600')
+    shadow.addColorStop(0,'#251e17c9')
+    shadow.addColorStop(1,'#232b2000')
     c.globalCompositeOperation='source-atop'
     c.fillStyle=shadow
     c.fillRect(0,0,320,1024)
+    // Carry leaf colour into the transparent texels below the alpha cutoff.
+    // Mip filtering can then soften the edge without a dark fringe.
+    c.globalCompositeOperation='destination-over'
+    c.fillStyle='#465c3e08'
+    c.fillRect(0,0,320,1024)
+    c.globalCompositeOperation='source-over'
   })
 }
 
@@ -116,29 +126,30 @@ export function leaflets(paint,random) {
 // bases under the crown project beyond the surface and cast deeper shade.
 export function palmBark(paint,random) {
   return paint(256,1024,c=>{
-    c.fillStyle='#403329'
+    c.fillStyle='#53483b'
     c.fillRect(0,0,256,1024)
     for(let j=41;j>=-1;j--)for(let i=-1;i<9;i++){
       const x=(i+(j&1)*.5)*32+3*Math.sin(j*.86)
-      const y=25*j+random()*11-3
+      const y=25*j+random()*11-3+3*Math.sin(i*.785+j*.23)
       const h=21+random()*15,u=x+8+random()*14
-      const older=Math.min(1,Math.max(0,j/21))
-      c.fillStyle='hsl('+(20+random()*16)+' '+(25-older*12)+'% '+(25+random()*23)+'%)'
+      const older=Math.min(1,Math.max(0,(j-3)/21))
+      const light=25+7*older+random()*(20-8*older)
+      c.fillStyle='hsl('+(21+random()*14)+' '+(24-older*14)+'% '+light+'%)'
       c.beginPath()
       c.moveTo(x,y)
       c.lineTo(x+random()*4,y+15)
-      c.lineTo(u,y+h)
-      c.lineTo(x+30,y+15)
+      c.quadraticCurveTo(x+6,y+22,u,y+h)
+      c.quadraticCurveTo(u+9,y+h-5,x+30,y+15)
       c.lineTo(x+32,y)
       c.fill()
-      c.strokeStyle=j<12?'#291d19ce':'#291d1977'
+      c.strokeStyle=j<12?'#291d19ce':'#291d194e'
       c.lineWidth=2
       c.stroke()
       c.beginPath()
       c.moveTo(x+5,y+13)
       c.lineTo(u,y+h-4)
       c.lineTo(x+27,y+13)
-      c.strokeStyle=j<12?'#eac89188':'#e2cab777'
+      c.strokeStyle=j<12?'#eac89188':'#e2cab74b'
       c.lineWidth=j<12?2.4:1.5
       c.stroke()
       // Broken fibres radiate away from each cut in the skirt.
@@ -152,7 +163,7 @@ export function palmBark(paint,random) {
         c.stroke()
       }
       for(let k=0;k<26;k++){
-        c.fillStyle=k%2?'#281c16a3':'#e9cdaa71'
+        c.fillStyle=k%2?'#281c1679':'#eee1cd65'
         const px=x+random()*31,py=y+random()*22
         c.fillRect(px,py,1+random()*2,random()*(12+12*older))
       }
