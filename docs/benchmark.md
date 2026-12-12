@@ -4,6 +4,8 @@ Open the same production build in a foreground tab on both machines. Add one of 
 
 | Query | What to check |
 | --- | --- |
+| `?replay=drive&quality=max&reference` | 60 seconds with a fixed 1920 × 1080 drawing buffer |
+| `?replay=drive&quality=air&reference` | The same route with a fixed 1280 × 720 drawing buffer |
 | `?replay=drive&quality=max` | 60 seconds from Russian Hill to the pier |
 | `?replay=drive&quality=air` | The same controls with the lighter renderer |
 | `?record&quality=air` | 60 seconds of your own play. Substitute `max` as needed. |
@@ -16,7 +18,7 @@ Append `&stress=2` for a separate run with twice the ambient actors. The `&smoke
 ## Run a comparison
 
 1. Record the exact chip, RAM, OS, browser version, power source, power mode, display and refresh rate. Use the same settings on repeats. Start in Chrome and keep separate records for Safari. Check the top-level tab and any embedded preview separately.
-2. Use a 1920 × 1080 browser content area for both profiles. Verify the actual WebGL drawing buffer in the result. Keep native window sizes as a separate comparison. Do not resize, change quality, pause or hide the tab mid-run.
+2. Use the `&reference` links for repeatable drawing resolutions. The browser fits each picture into the tab without cropping or stretching. Use the same display and window size on repeats and verify the drawing buffer in the result. Keep runs without this flag as a separate comparison. Do not resize, change quality, pause or hide the tab mid-run.
 3. Watch the coupe back up to line up with the hill, climb the crest, descend, stop near the wharf and let the driver out. The driver continues on foot and turns to look uphill from the pier. A slow machine may take longer than a minute to finish 3,600 simulation updates.
 4. At the end fill in the optional device fields and choose **Download JSON**. The recorder keeps its data in the tab and never uploads it. Opening another page discards the in-memory result. If the preview blocks downloads, run in a top-level tab. The same data is available as `window.astraReport`.
 5. Save cold and warm runs separately and note the cache state. For a cold run use a fresh browser profile. For a warm run repeat in the same profile after the [offline pack](offline.md) is ready. Reproduce one defect, change one thing and rerun with matching conditions.

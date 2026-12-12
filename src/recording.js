@@ -4,6 +4,7 @@ import { ground } from './world.js'
 import { createDrive, drive, recording, stress } from './replay.js'
 import { frameStats, sustainedStats, resourceStats } from './performance.js'
 import { createPanel } from './recording-ui.js'
+import { referenceSettings } from './graphics.js'
 
 export { drive, recording }
 export const trafficSeed = 630
@@ -151,8 +152,10 @@ export function createRecorder({ renderer, camera, scene, cars, player, build, c
     previous = now
     const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight
     const quality = scene.userData.graphics.name, last = settings.at(-1)
-    if (last?.width !== width || last.height !== height || last.quality !== quality) {
+    if (last?.width !== width || last.height !== height || last.quality !== quality ||
+        last.viewport[0] !== innerWidth || last.viewport[1] !== innerHeight) {
       settings.push({ step: steps, quality, width, height, viewport: [innerWidth, innerHeight],
+        fixedBuffer: drive && params.has('reference'),
         shadowSize: scene.userData.graphics.shadowSize, detailRadius: scene.userData.graphics.detailRadius })
     }
     memory.peakGeometries = Math.max(memory.peakGeometries, renderer.info.memory.geometries)
@@ -174,13 +177,11 @@ export function createRecorder({ renderer, camera, scene, cars, player, build, c
     document.removeEventListener('visibilitychange', visibility)
     renderer.domElement.removeEventListener('webglcontextlost', lost)
     const { poses } = session.trace
-    const reference = quality === 'air'
-      ? { width: 1280, height: 720, fps: 30, p95ms: 37, p99ms: 66.7 }
-      : { width: 1920, height: 1080, fps: 60, p95ms: 20, p99ms: 33.3 }
+    const reference = referenceSettings(quality)
     const warnings = []
     if (hidden) warnings.push('Tab hidden')
     if (lostContext) warnings.push('WebGL context lost')
-    if (settings.length > 1) warnings.push('Profile or resolution changed')
+    if (settings.length > 1) warnings.push('Profile, resolution or window size changed')
     if (width !== reference.width || height !== reference.height) warnings.push('Non-reference resolution')
     if (session.trace.droppedEvents) warnings.push('Input event limit reached')
     if (drive && !poses.some(p => p.mode === 'drive' && p.vehicle.id === 0 && p.speed > 5)) {

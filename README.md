@@ -22,12 +22,16 @@ On a standard gamepad use the left stick to move and steer, the right stick to l
 
 Press **G** or click **Graphics** in the bottom right to switch while playing. The browser remembers your selection when local storage is available. A direct link overrides that preference for the visit.
 
-- `/?quality=max` is the default. It renders up to 1920 pixels wide with a 2048 × 2048 shadow map, screen-space contact shading and highlight roll-off.
+- `/?quality=max` is the default. It renders up to 1920 pixels wide with a 2048 × 2048 shadow map, screen-space contact shading, sky glow and local reflections of the street on nearby cars.
 - `/?quality=air` keeps the same city, traffic and controls. It fits the scene inside 1280 × 800, uses a 1024 × 1024 shadow map and limits detailed building trim to nearby, visible façades. Buildings still cast shadows. The HUD stays at full size.
 
 Both modes run locally in WebGL 2. They use the same download. The settings target different rendering budgets, and frame rates depend on the device and browser.
 
+On Max the car mirrors building shells, foliage and sky in a small cubemap. Only one face updates per moving frame after the first full capture. Reflections blend between completed views and omit moving people and cars. Air uses the baked street environment. Both modes share the same close-up character, slopes, clothing, wheel animation and door transitions.
+
 ## Repeatable play checks
+
+Open `/?replay=drive&quality=max&reference` or `/?replay=drive&quality=air&reference` to hold the internal resolution at 1920 × 1080 or 1280 × 720 in a Retina browser tab. Each run stays local and offers a JSON download at the pier. The game fits these reference pictures inside the window. Normal play fills the window.
 
 Use `/?replay=drive&quality=max` or `/?replay=drive&quality=air` to run the same 60 seconds of walking, driving and stopping. **Download JSON** at the end and run `npm run check-drive -- path/to/report.json`. See [device measurements and acceptance targets](docs/benchmark.md) for the double-density, sustained, live-input and diagnostic runs. Desktop Chrome is the initial comparison target. Physical Mac performance and Safari compatibility need separate checks.
 

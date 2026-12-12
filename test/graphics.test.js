@@ -1,9 +1,18 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { pixelRatio, selectGraphics } from '../src/graphics.js'
+import { pixelRatio, selectGraphics, referenceSettings } from '../src/graphics.js'
 
 const max = selectGraphics('max')
 const air = selectGraphics('air')
+
+test('fixed drawing buffers keep the same field of view on both machines', () => {
+  for (const profile of [air,max]) {
+    const settings=referenceSettings(profile.name)
+    assert.equal(settings.width,profile.width)
+    assert.equal(settings.width/settings.height,16/9)
+    assert.equal(settings.fps,profile===air?30:60)
+  }
+})
 
 test('free roam defaults to Max and an explicit link overrides the saved choice', () => {
   assert.equal(selectGraphics(null, null), max)

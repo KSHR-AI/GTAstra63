@@ -3,6 +3,12 @@ const max = { name: 'max', width: 1920, shadowSize: 2048, detailRadius: 50, deta
 const air = { name: 'air', width: 1280, shadowSize: 1024, detailRadius: 44, detailShadows: false }
 const preferenceKey = 'astra.graphics'
 
+export function referenceSettings(quality) {
+  return quality === 'air'
+    ? { width: 1280, height: 720, fps: 30, p95ms: 37, p99ms: 66.7 }
+    : { width: 1920, height: 1080, fps: 60, p95ms: 20, p99ms: 33.3 }
+}
+
 export function selectGraphics(requested, saved, capture) {
   if (requested === 'air') return air
   if (requested === 'max') return max
@@ -19,10 +25,25 @@ export function pixelRatio(profile, width, height, dpr, replay) {
 export function setupGraphics(scene, camera, renderer, params, replay) {
   const button = document.querySelector('#graphics')
   const capture = replay || params.has('tour')
+  const fixed = replay && params.has('reference')
   let saved
   try { saved = localStorage.getItem(preferenceKey) } catch { /* Storage can be disabled. */ }
 
   function resize() {
+    // Preserve the physical drawing buffer for a repeatable Mac comparison.
+    // CSS fits the 16:9 result in a Retina tab of any size without stretching it.
+    if (fixed) {
+      const {width,height} = referenceSettings(scene.userData.graphics.name)
+      camera.aspect = width / height
+      camera.updateProjectionMatrix()
+      renderer.setPixelRatio(1)
+      renderer.setSize(width,height,false)
+      Object.assign(renderer.domElement.style, {
+        position:'fixed',inset:'0',margin:'auto',
+        width:'min(100vw, 177.77778vh)',height:'min(56.25vw, 100vh)'
+      })
+      return
+    }
     camera.aspect = innerWidth / innerHeight
     camera.updateProjectionMatrix()
     const ratio = pixelRatio(scene.userData.graphics, innerWidth, innerHeight, devicePixelRatio, replay)
