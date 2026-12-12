@@ -1,4 +1,5 @@
 import {DataTexture,LinearFilter,LinearMipmapNearestFilter} from 'three'
+import {width as side,depth,offset as half} from './light-grid.js'
 import {height} from './street-surface.js'
 import {bakeReturn,wallReturn} from './street-bounce.js'
 import {solarBlocks} from './solar-blocks.js'
@@ -6,18 +7,17 @@ import {solarBlocks} from './solar-blocks.js'
 // A metre per pixel is sufficient for diffuse light. Keep the narrow contact
 // shadow separate. RGB stores the fraction of sky blocked at three different
 // heights above the street and A stores the local street elevation.
-const side=640,half=side/2
 export function streetShade(walls,atlas){
-  const rows=atlas ? side+side/4 : side
+  const rows=atlas ? depth+depth/4 : depth
   const pixels=new Uint8Array(4*side*rows)
-  for(let z=-half;z<half;z++)for(let x=-half;x<half;x++){
+  for(let z=-half;z<depth-half;z++)for(let x=-half;x<half;x++){
     const i=(z+half)*side+x+half
     pixels[i*4+3]=Math.round(Math.max(0,height(x+.5,z+.5))*255/72)
   }
   const radius=20
   for(const {min,max} of walls){
     const a=Math.max(-half,Math.floor(min.x-radius)),b=Math.min(half,Math.ceil(max.x+radius))
-    const c=Math.max(-half,Math.floor(min.z-radius)),d=Math.min(half,Math.ceil(max.z+radius))
+    const c=Math.max(-half,Math.floor(min.z-radius)),d=Math.min(depth-half,Math.ceil(max.z+radius))
     const frontage=Math.max(max.x-min.x,max.z-min.z)
     for(let z=c;z<d;z++){
       const dz=Math.max(0,z+.5-max.z,min.z-z-.5)
@@ -58,7 +58,7 @@ export const diffuseSky=`
   #include <aomap_fragment>
   {
     vec3 upward=(vec4(nonPerturbedNormal,0.)*viewMatrix).xyz;
-    vec2 location=(districtPoint.xz+upward.xz*.82)/${side}.+.5;
+    vec2 location=lightGridUV(districtPoint.xz+upward.xz*.82);
     vec4 streetCoverage=textureLod(skyMask,clamp(location,.001,.999)*vec2(1.,.8),0.);
     float above=districtPoint.y-72.*streetCoverage.w;
     float shade=mix(streetCoverage.r,streetCoverage.g,smoothstep(.0,6.,above));

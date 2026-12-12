@@ -87,7 +87,7 @@ export function staticView(scene){
  const frustum=new Frustum(),projection=new Matrix4()
  const occlusion=wallOcclusion()
  const sun=scene.children.find(m=>m.isDirectionalLight && m.castShadow)
- const view={walls:occlusion.walls,shadow:null,
+ const view={walls:occlusion.walls,lightWalls:[],shadow:null,
   intersectsBox:box=>frustum.intersectsBox(box) && !occlusion.hidden(box)}
  const previous=scene.onBeforeRender
  scene.onBeforeRender=function(renderer,scene,camera,...rest){

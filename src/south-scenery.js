@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
+import {juniperShadows} from './juniper-shadows.js'
 import {height} from './street-surface.js'
 import {streetGeometry} from './street-mesh.js'
 import {cullStreets,staticView} from './visibility.js'
@@ -34,6 +35,7 @@ export function southScenery(scene,materials){
       `)
   }
   const plotView=staticView(scene)
+  const shadows=juniperShadows(plotView)
   const chunks=[],geometryParts=[]
   let parts=[]
   function shape(geometry,color,x,y,z){
@@ -144,6 +146,7 @@ export function southScenery(scene,materials){
   }
   function facade(x,z,y,w,d,floors,i){
     const h=floors*3.1
+    shadows.building(x,z,y,w,d,h)
     const paint=colors[i%colors.length]
     const trim=[stone,0xdecfb4,0xc1b8a1,0xc9c0ae][i%4]
     const plinth=[0x867566,0x8e8170,0x77776e][i%3]
@@ -197,6 +200,7 @@ export function southScenery(scene,materials){
     const spread=.75+.23*Math.sin(x*.43+z*.11)
     const lean=.55*Math.sin(x*.31-z*.17)
     const narrow=Math.cos(x*.42+z*.27)<-.3
+    shadows.tree(x,z,y,scale,narrow,spread,lean)
     for(let i=0;i<7;i++){
       const angle=i*2.399963+x*.13,radius=scale*(1.45-.07*i)
       const crown=new T.IcosahedronGeometry(radius,1)
@@ -276,6 +280,11 @@ export function southScenery(scene,materials){
   scene.add(sign)
   for(const u of [12,48])for(const v of [435,470])tree(u,v,1.13)
   queueChunk(true)
+
+  // The Waterworks already casts into the near map. Only bake its distant silhouette.
+  shadows.wall(x,z,y,right-left,back-front,7.8)
+  shadows.wall(x,z+3,y,8.3,8.3,24.65)
+  shadows.finish(scene)
 
   // Low masonry at the loop edge sits against planted slopes. The
   // terminal avenue can turn into any of five northbound streets.
