@@ -7,7 +7,8 @@ const version = document.querySelector('meta[name=astra-build]').content
 const format = (n, digits = 1) => Number.isFinite(n) ? n.toFixed(digits) : '—'
 const labels = { PASS:'Within targets', FAIL:'Missed targets', INCOMPLETE:'Incomplete', DIAGNOSTIC:'Diagnostic only' }
 const titles = { ...cameraTitles, drive:'Hill drive', corner:'Corner loop', wharf:'Wharf round trip',
-  live:'Live recording', sustained:'Sustained play', profile:'Render passes' }
+  live:'Live recording', sustained:'Sustained play', profile:'Render passes',
+  loops:'Wharf memory check · 10 loops', startup:'Startup and first input' }
 
 for (const [name,p] of Object.entries(profiles)) {
   $(name).querySelector('span').textContent = p.width+' × '+p.height
@@ -22,6 +23,7 @@ function text(tag, value) {
 
 function passTable(card, profile) {
   const table = document.createElement('table')
+  table.className = 'passes'
   table.createCaption().textContent = 'Mean time per render pass'
   const header = table.createTHead().insertRow()
   for (const title of ['Pass', 'Renders', 'Calls/render', 'CPU ms', 'GPU ms', 'GPU samples']) header.append(text('th', title))
@@ -42,15 +44,106 @@ function passTable(card, profile) {
   card.append(table, text('small', timers+' '+memory))
 }
 
+function measurement(grid, label, value) {
+  const entry = text('div', label)
+  entry.append(text('strong', value))
+  grid.append(entry)
+}
+
+const mib = bytes => Number.isFinite(bytes) ? format(bytes / 1048576, 2) : '—'
+function transferSize(bytes) {
+  if (!Number.isFinite(bytes)) return '—'
+  if (bytes < 1024) return bytes+' B'
+  return bytes < 1048576 ? format(bytes/1024)+' KiB' : mib(bytes)+' MiB'
+}
+
+function memorySamples(card, startup) {
+  const { first, loops, final } = startup
+  const samples = [first,...loops,final]
+
+  if (loops.length === 10) {
+    const a = loops[0].glBytes, b = loops[9].glBytes
+    const grid = document.createElement('div')
+    grid.className = 'stats'
+    measurement(grid, 'Loop 1 (MiB)', mib(a))
+    measurement(grid, 'Loop 10 (MiB)', mib(b))
+    const delta = Number.isFinite(a) && Number.isFinite(b) ? b-a : null
+    measurement(grid, 'Change (MiB)', (delta > 0 ? '+' : '')+mib(delta))
+    measurement(grid, 'Run end (MiB)', mib(final.glBytes))
+    card.append(text('h4', 'Current WebGL allocation estimates'), grid,
+      text('small', 'Change compares the ends of loops 1 and 10. Both samples exclude driver overhead.'))
+  }
+  if (samples.some(s => s.glPartial)) card.append(text('small', 'Partial WebGL tracking. Some allocations are missing.'))
+
+  const details = document.createElement('details')
+  const scroll = document.createElement('div')
+  scroll.className = 'samples'
+  scroll.role = 'region'
+  scroll.ariaLabel = 'Memory samples'
+  scroll.tabIndex = 0
+  const table = document.createElement('table')
+  table.createCaption().textContent = 'Memory and renderer counts'
+  const header = table.createTHead().insertRow()
+  for (const name of ['Sample','GL MiB','Heap MiB','Geometries','Textures','Programs']) header.append(text('th', name))
+  const body = table.createTBody()
+  for (const sample of samples) {
+    const row = body.insertRow()
+    row.append(text('th', sample === first ? 'First draw' : sample === final ? 'Run end' : 'Loop '+sample.loop))
+    for (const value of [mib(sample.glBytes),mib(sample.jsHeapBytes),sample.geometries,sample.textures,sample.programs]) {
+      row.append(text('td',value ?? '—'))
+    }
+  }
+  scroll.append(table)
+  details.append(text('summary', 'Inspect memory samples'), scroll,
+    text('small', 'The JavaScript heap includes the growing recording. A dash means the measurement was unavailable.'))
+  card.append(details)
+}
+
+// Only the analysis module's validated startup block is eligible for display.
+function startupDetails(card, startup) {
+  const section = document.createElement('section')
+  section.className = 'measurements'
+  const timing = document.createElement('div')
+  timing.className = 'stats'
+  measurement(timing, 'Controls ready (ms)', format(startup.readyMs))
+  measurement(timing, 'First draw (ms)', format(startup.firstDrawMs))
+  measurement(timing, 'Next callback (ms)', format(startup.firstFrameMs))
+  if (startup.live) {
+    measurement(timing, 'Input opportunity (ms)', format(startup.inputOpportunityMs))
+    measurement(timing, 'First input (ms)', format(startup.firstInputMs))
+  }
+  const cache = startup.cache === 'unspecified' ? 'cache unspecified' : startup.cache+' cache (declared)'
+  section.append(text('h4', 'Startup · '+cache), timing,
+    text('small', 'Times start at navigation. The callback follows the first draw. Display timing is unmeasured.'+
+      (startup.live ? ' First input includes reaction time.' : '')))
+  if (startup.hidden) section.append(text('small', 'The tab was hidden during startup.'))
+  const requests = startup.resources
+  if (requests) {
+    const sizes = document.createElement('div')
+    sizes.className = 'stats'
+    measurement(sizes, 'Transfer estimate', transferSize(requests.transferBytes))
+    measurement(sizes, 'Encoded bodies', transferSize(requests.encodedBytes))
+    measurement(sizes, 'Decoded bodies', transferSize(requests.decodedBytes))
+    section.append(text('h4', 'Same-origin requests through the first callback'), sizes,
+      text('small', requests.entries+(requests.entries === 1 ? ' entry' : ' entries')+' · '+requests.zeroTransferEntries+' with zero transfer. '+
+        'Worker requests may be absent. Zero bytes cannot confirm a warm cache.'))
+  }
+  if (requests?.transferBytes == null) section.append(text('small', 'Transfer estimate unavailable. Local files omit network sizes.'))
+  memorySamples(section,startup)
+  card.append(section)
+}
+
 function summarize(file, data) {
   const result = checkDrive(data)
   const { callbacks, quality, failures, diagnostic, missing, timing, profile, sustained, activities } = result
   const mismatch = quality && result.build !== version
-  const status = mismatch && result.status !== 'INCOMPLETE' ? 'DIAGNOSTIC' : result.status
+  const diagnosticOnly = mismatch || data?.startup !== undefined || data?.loopCount === 10
+  const status = diagnosticOnly && result.status !== 'INCOMPLETE' ? 'DIAGNOSTIC' : result.status
   const card = $('run').content.firstElementChild.cloneNode(true)
   card.dataset.status = status
   card.querySelector('b').textContent = labels[status]
-  const title = quality ? titles[result.kind]+' · '+quality.toUpperCase()+(data.smoke === true ? ' · Smoke' : '') : 'Unknown report'
+  const name = result.kind === 'startup' && result.route !== 'live' ? titles[result.route]+' · Startup' : titles[result.kind]
+  const title = quality ? name+' · '+quality.toUpperCase()+(data.smoke === true ? ' · Smoke' : '') : 'Unknown report'
   card.querySelector('h3').textContent = title
   const buffer = Number.isSafeInteger(data?.width) && Number.isSafeInteger(data?.height) ?
     data.width+' × '+data.height : null
@@ -62,21 +155,18 @@ function summarize(file, data) {
   const functional = stepped || data?.smoke === true
   const messages = [...failures,...missing,...diagnostic,...(functional ? [] : timing)]
   if (mismatch) messages.unshift('Report from a different game version')
-  card.querySelector('p').textContent = messages.length ? messages.join(' · ') :
-    'Drive completed within the profile’s callback and tire contact targets.'
+  card.querySelector('p').textContent = messages.length ? messages.join(' · ') : status === 'PASS' ?
+    'Drive completed within the profile’s callback and tire contact targets.' : labels[status]
   if (activities) card.querySelector('p').after(text('small', 'Observed movement · '+
     activities.join(result.route === 'live' ? ', ' : ' → ')))
-  if (result.transfers) {
+  if (result.transfers?.length === 4) {
     const times = result.transfers.map(t => format((t.step-1)/60)+' s')
     card.querySelector('p').after(text('small', 'Door actions · Coupe in '+times[0]+', out '+times[1]+
       ' · Wagon #'+result.transfers[2].vehicle+' in '+times[2]+', out '+times[3]))
   }
 
-  function stat(label, value) {
-    const entry = text('div', label)
-    entry.append(text('strong', value))
-    card.querySelector('.stats').append(entry)
-  }
+  const grid = card.querySelector('.stats')
+  const stat = (label,value) => measurement(grid,label,value)
   if (callbacks && !functional && status !== 'INCOMPLETE') {
     stat('Median callbacks/s', format(callbacks.medianFps))
     stat('p95 (ms)', format(callbacks.p95ms))
@@ -101,8 +191,9 @@ function summarize(file, data) {
   if (profile) {
     stat('Draw CPU ms/frame', format(profile.cpuMs, 2))
     stat('Peak GL est. (MiB)', format(profile.peakBytes / 1048576))
-    passTable(card, profile)
   }
+  if (result.startup) startupDetails(card,result.startup)
+  if (profile) passTable(card, profile)
   return card
 }
 

@@ -8,19 +8,20 @@ function download(report) {
   link.href = URL.createObjectURL(new Blob([JSON.stringify(report)], {type: 'application/json'}))
   const weather = report.weather === 'clear' ? '' : '-'+report.weather
   const light = report.light === 'night' ? '-night' : report.light === 'noon' ? '-noon' : ''
-  link.download = `astra-${report.route}-${report.quality}${weather}${light}-${report.started.replace(/[:.]/g, '-')}.json`
+  const run = report.loopCount ? '-x'+report.loopCount : report.startup ? '-startup-'+report.startup.cache : ''
+  link.download = `astra-${report.route}-${report.quality}${weather}${light}${run}-${report.started.replace(/[:.]/g, '-')}.json`
   document.body.append(link)
   link.click()
   link.remove()
   setTimeout(() => URL.revokeObjectURL(link.href), 30000)
 }
 
-export function createPanel(route, seconds) {
+export function createPanel(route, seconds, loopCount) {
   const timer = document.createElement('div')
   timer.id = 'astra-progress'
   timer.style.cssText = 'position:fixed;top:var(--pad);left:50%;transform:translateX(-50%);background:#111823dc;border-radius:7px;padding:8px 12px;pointer-events:none;font-variant-numeric:tabular-nums'
   if (!cameraTitles[route]) document.body.append(timer)
-  const title = titles[route]
+  const title = loopCount ? `Wharf × ${loopCount}` : titles[route]
   return {
     progress(elapsed) { timer.textContent = `${title} · ${elapsed} / ${seconds} s` },
     finish(report) {
@@ -73,6 +74,16 @@ export function createPanel(route, seconds) {
         const storage = (memory.peak.totalBytes/1048576).toFixed(1)
         const timer = gpu.supported ? 'GPU timer available' : 'GPU timer unavailable'
         summary.append(document.createElement('br'), 'Tracked peak storage · '+storage+' MiB · '+timer)
+      }
+      if (report.startup) {
+        const { firstFrameMs, firstInputMs, loops } = report.startup
+        const add = text => summary.append(document.createElement('br'), text)
+        if (firstFrameMs != null) add(`First callback after draw · ${(firstFrameMs/1000).toFixed(2)} s`)
+        if (firstInputMs != null) add(`First input · ${(firstInputMs/1000).toFixed(2)} s`)
+        if (loops.length && loops[0].glBytes != null && loops.at(-1).glBytes != null) {
+          const mib = loop => (loop.glBytes/1048576).toFixed(1)
+          add(`Tracked storage, trips 1–${loops.length} · ${mib(loops[0])} → ${mib(loops.at(-1))} MiB`)
+        }
       }
       if (sustained) summary.append(document.createElement('br'),
         `Warmed and final medians · ${sustained.warmed.medianMs.toFixed(1)} ms → ${sustained.final.medianMs.toFixed(1)} ms`)

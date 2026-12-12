@@ -74,6 +74,7 @@ function dockSigns(surface,group) {
     const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({map,roughness:.66}))
     mesh.receiveShadow=true
     group.add(mesh)
+    return mesh
   }
   return {panel,finish}
 }
@@ -267,6 +268,6 @@ export function pierFittings(group,{surface,batch,box,round,cable,patina}) {
   bike(-7.098,-322.12,0x972d21)
   bike(7.109,-345.99,0x497d89)
   pierTackle({batch,surface,trim,patina})
-  finish()
   for(const item of [trim,pin,ring,spoke,float,coil])item.commit()
+  return finish()
 }

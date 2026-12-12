@@ -8,7 +8,7 @@ import {replay,stress,corner,replayView} from './replay'
 import * as T from 'three'
 import {world,height,ground,wall,freePosition,clamp,parks,windingCenter} from './world'
 import {person} from './person'
-import {car} from './car'
+import {car,cullCars} from './car'
 import {sound,mix} from './audio'
 import {drive,recording,trafficSeed,createRecorder} from './recording.js'
 import {registerOffline,applyUpdate,BUILD_ID} from './offline.js'
@@ -26,6 +26,7 @@ import {hud} from './hud'
 import {cityMap} from './atlas.js'
 import {setupGraphics} from './graphics.js'
 import {createGpuProfile} from './gpu-profile.js'
+import {createStartup,tenTrips} from './startup.js'
 import {installCrowdRenderer} from './crowd-renderer.js'
 import {vehicleMotion} from './vehicle-motion.js'
 import {park} from './vehicle-directory.js'
@@ -55,9 +56,24 @@ function displayPack(status){
 }
 registerOffline().then(displayPack)
 displayPack(window.astraOffline)
+// Let the browser paint between the expensive, synchronous generators.
+// Hidden tabs can suspend animation frames, so never depend on one to boot.
+function prepare(phase){
+ $('#loading .phase span').textContent=phase
+ if(document.hidden)return
+ return new Promise(resolve=>{
+  const fallback=setTimeout(resolve,80)
+  requestAnimationFrame(()=>{
+   clearTimeout(fallback)
+   setTimeout(resolve,0)
+  })
+ })
+}
+await prepare('Building streets')
 const canvas=document.createElement('canvas')
 const context=canvas.getContext('webgl2',{antialias:true})
 if(!context){
+ $('#loading').classList.remove('splash')
  $('#loading').textContent='Enable WebGL 2 and hardware acceleration to play Grand Theft Astra 6.3.'
  $('#loading').style.font='600 18px Arial'
  throw new Error('WebGL 2 unavailable')
@@ -68,7 +84,8 @@ renderer.shadowMap.enabled=true
 renderer.shadowMap.type=T.PCFShadowMap
 const scene=new T.Scene(), camera=new T.PerspectiveCamera(60,1,.06,2000)
 const params=new URLSearchParams(location.search)
-const profile=recording&&params.has('profile')?createGpuProfile(renderer,scene,camera):null
+const profile=recording&&(params.has('profile')||tenTrips(params))?createGpuProfile(renderer,scene,camera):null
+const startup=recording?createStartup(params,{renderer,profile,live:!drive}):null
 const graphicsButton=setupGraphics(scene,camera,renderer,params,replay||drive)
 if(replay||drive)document.body.classList.add('clean')
 
@@ -81,6 +98,7 @@ const light=atmosphere(scene)
 world(scene)
 scene.userData.updateLawn=gardenLawn(scene,height)
 scene.userData.updateCafe=sunsetCoffee(scene)
+await prepare('Adding traffic')
 const player=person(),cars=[],crowd=[],keys=new Set()
 player.userData.ground=ground
 scene.add(player)
@@ -109,7 +127,7 @@ function addCar(x,z,a,variant,color,auto=0){
 }
 seedDistrict({stress,touring,addCar,pedestrian,trafficSeed})
 scene.userData.updateHeadlights=headlights(scene,cars,player,ground)
-const updateCrowd=installCrowdRenderer(crowd)
+const updateCrowd=installCrowdRenderer(crowd,player)
 const updateDrivers=installRoadDrivers(scene,cars)
 const updateUmbrellas=installUmbrellas(scene,crowd)
 const precipitation=drizzle(scene,cars)
@@ -158,8 +176,9 @@ const initial=snapshot(state())
 initial.player={x:-1.6,z:74}
 initial.yaw=0
 tracking.reset(!corner&&!Object.hasOwn(views,spawn))
+await prepare('Preparing graphics')
 
-function restore(data){
+function restore(data,restartTrip=false){
  if(!data)return false
  awaitingPassenger=false
  leaveStand()
@@ -174,12 +193,13 @@ function restore(data){
  player.rotation.set(0,-data.yaw,0)
  cars.forEach((c,i)=>{
   const {a,auto,velocity}=data.cars[i]
-  const {x,z}=freePosition(data.cars[i],2.2,a,(x,z)=>cars.some((other,j)=>{
+  // A trip starts at the exact seed positions. Saves may need migration.
+  const {x,z}=restartTrip?data.cars[i]:freePosition(data.cars[i],2.2,a,(x,z)=>cars.some((other,j)=>{
    const p=j<i?other.p:data.cars[j]
    return i!==j&&Math.hypot(p.x-x,p.z-z)<4.6
   }))
   c.p.set(x,0,z)
-  Object.assign(c,{a,auto,velocity})
+  Object.assign(c,{a,auto,velocity:restartTrip?undefined:velocity})
   pose(c)
   c.obj.userData.drive(1,0,0,0)
  })
@@ -283,7 +303,8 @@ if(!scripted&&!recording){
   notice.textContent='The update could not finish. Your current game is still available.'
  }
 }
-const session=createRecorder({renderer,camera,scene,cars,player,build:BUILD_ID,settings,profile,
+const session=createRecorder({renderer,camera,scene,cars,player,build:BUILD_ID,settings,profile,startup,
+ resetLoop:()=>restore(initial,true),
  capabilities:recording?{
   samples:context.getParameter(context.SAMPLES),
   maxTextureSize:context.getParameter(context.MAX_TEXTURE_SIZE),
@@ -598,13 +619,14 @@ function update(dt){
 }
 let finish
 districtLight(scene)
+cullCars(scene,camera,cars)
 const reflect=streetReflections(renderer,scene,camera,cars)
 const updateFootShadows=footShadows(scene,player,crowd,ground)
 function drawFrame(){
  if(!replay)player.visible=!tracking.atEye||!!photos?.active
  scene.userData.updateLawn(camera,time)
  scene.userData.updateCafe(camera,time,ride||transfer||tram.riding||replay?null:player.position)
- updateCrowd()
+ updateCrowd(!!(photos?.active||ride||transfer||tram.riding),!!photos?.active)
  updateDrivers(camera,time)
  updateUmbrellas(camera,time)
  precipitation(camera,time,{ride,inside:inside&&!transfer&&!photos?.active,speed,reduced:settings.reduced})
@@ -641,7 +663,7 @@ function frame(now){
  if(!lost&&!document.hidden&&photos?.active){
   photos.paint()
  }else if(!lost&&!document.hidden){
-  accumulator+=accelerated?1:delta
+  accumulator+=accelerated?(session.loopCount?5:1):delta
   while(accumulator+1e-8>=tick&&!session?.done){
    pad=scripted||!document.hasFocus()?null:controller()
    if(atlas.current()){
@@ -654,6 +676,8 @@ function frame(now){
    if(paused){accumulator=0;break}
    update(tick)
    accumulator-=tick
+   // Draw the exact return before resetting actors, even on a slow frame.
+   if(session?.atReturn)break
   }
   if(!paused){
    const p=ride?.p??player.position
@@ -671,6 +695,7 @@ function frame(now){
    updateAudio()
    light(camera,replay?camera.position:p,time)
    draw()
+   startup?.drawn()
    session?.frame(now)
    if(window.astraReport)updateAudio(false)
    $('#loading')?.remove()
@@ -715,4 +740,7 @@ if(touring){
  }
  canvas.renderFrame(0)
  $('#loading')?.remove()
-}else requestAnimationFrame(frame)
+}else{
+ startup?.ready()
+ requestAnimationFrame(frame)
+}

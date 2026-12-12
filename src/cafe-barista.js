@@ -230,13 +230,21 @@ export function cafeBarista(group){
   actor.updateMatrix()
   hips.updateMatrix()
   const base=actor.matrix.clone().multiply(hips.matrix)
-  let last,progress=0
-  function update(t,near){
+  let last,progress=0,pending=false
+  function advance(t,near){
     const dt=last===undefined?0:Math.max(0,t-last)
+    pending ||= t!==last
     last=t
     // Reverse the same hand path if a customer steps away mid-gesture.
     progress=clamp(progress+(near?dt:-.83*dt),0,2.35)
     group.userData.baristaTime=progress
+  }
+  // The clock also drives audio. Only pay for IK, facial poses and the
+  // dynamic contact patches once a camera can actually see the counter.
+  function pose(){
+    if(!pending)return false
+    pending=false
+    const t=last
     const look=smoothstep(progress,0,.41),stop=smoothstep(progress,0,.66)
     const nod=sin(PI*smoothstep(progress,.29,.9))
     const slide=smoothstep(progress,.54,1.38),release=smoothstep(progress,1.52,2.28)
@@ -263,8 +271,13 @@ export function cafeBarista(group){
     serve(cup.position.x-.106-.089*release,marble+.051+.054*sin(PI*release)-.003*release,
       cup.position.z-.005-.242*release,grip,1.45*smoothstep(release,.1,.94))
     contact()
+    return true
+  }
+  function update(t,near){
+    advance(t,near)
+    pose()
   }
   update(0,false)
   last=undefined
-  return update
+  return Object.assign(update,{advance,pose})
 }

@@ -1,4 +1,10 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Grand Theft Astra 6.3 — San Francisco</title>
+<script>
+// This has to run even when the game bundle itself fails to arrive.
+addEventListener('error', event => {
+  if (event.target.matches?.('script[type="module"][src]')) document.documentElement.classList.add('load-failed')
+}, true)
+</script>
 <link rel="stylesheet" href="/src/style.css"></head>
 <body>
 <header>
@@ -101,5 +107,13 @@
     <p>Use the left stick to move and steer, right stick to look, triggers to drive or reverse, A to jump or brake, B to sprint, Y to enter or exit and X to switch the car camera. At a cable car stop press RB to board. Press RB again to get off or request the next stop. Press Menu to pause. Select opens the map. Choose a place with the directional pad and press A to follow the route or B to go back.</p>
   </details>
 </dialog>
-<div id="loading" role="status"><strong><i></i>Grand Theft Astra <em>6.3</em></strong><span>Loading San Francisco</span></div>
+<div id="loading" class="splash" role="status">
+  <div class="edition">
+    <span><i></i>San Francisco</span>
+    <strong>Grand Theft <b>Astra <em>6.3</em></b></strong>
+  </div>
+  <div class="phase"><div aria-hidden="true"></div><span>Loading city</span></div>
+  <div class="retry" role="alert">The game couldn't load. <a href="">Try again</a></div>
+  <noscript><span>Enable JavaScript to play.</span></noscript>
+</div>
 <script type="module" src="/src/game.js"></script></body></html>

@@ -19,6 +19,16 @@ const fabric = new T.MeshStandardMaterial({vertexColors:true, roughness:.84})
 const handFabric=fabric.clone()
 const details=new Map(),portraits=new Map()
 
+// Three visits every descendant of an invisible group for every scene
+// render. Distant pedestrians aren't posed, so defer their world matrices
+// as well. Explicit getWorldPosition/localToWorld calls use updateWorldMatrix
+// and the first visible frame still computes the entire pose.
+class Pedestrian extends T.Group {
+  updateMatrixWorld(force){
+    if(this.visible)super.updateMatrixWorld(force)
+  }
+}
+
 function model(id,near=false,portrait=false) {
   const coat=0xa94428, pants=0x353b49, skin=0xb47659, hair=0x241a19
   const hero = id === 0
@@ -26,7 +36,7 @@ function model(id,near=false,portrait=false) {
   const material=detailed?jacketMaterial():fabric
   const dark = 0x222127, leather = 0x393338, white = 0xffedce
   const shade = (c, f) => new T.Color(c).multiplyScalar(f)
-  const root = new T.Group()
+  const root = hero ? new T.Group() : new Pedestrian()
   const parts = new Map()
   function bone(parent, name, x=0,y=0,z=0) {
     const node = new T.Group()
@@ -249,6 +259,8 @@ function model(id,near=false,portrait=false) {
     if(detailed && node===head)facialMotion(g,geometries)
     if(near && node.name.startsWith('fore'))fingerFlex(g,Number(node.name.slice(4)))
     const mesh = new T.Mesh(g,material)
+    // Animation transforms the joint group. The mesh stays at its origin.
+    mesh.matrixAutoUpdate=false
     mesh.receiveShadow=hero
     mesh.castShadow=true
     node.add(mesh)

@@ -91,6 +91,7 @@ export function sunsetCoffee(scene){
   ramp(kit)
   const glow=room(kit)
   const fittings=kit.child()
+  fittings.root.name='Sunset Coffee • interior'
   cafeCounter(fittings)
   cafeEquipment(fittings)
   cafeSeating(fittings)
@@ -107,20 +108,33 @@ export function sunsetCoffee(scene){
   // The upper floor and back wall are opaque. A full-height box here
   // would occlude passers-by and moving cars seen through the shop glass.
   const view=staticView(scene)
-  const wall=(lo,hi)=>view.walls.push(new T.Box3(new T.Vector3(...lo),new T.Vector3(...hi)).applyMatrix4(address.matrixWorld))
-  wall([-4.9,3.75,-9.27],[4.9,11,0])
-  wall([-4.82,-.72,-8.9],[4.82,3.75,-8.71])
+  const bounds=(lo,hi)=>new T.Box3(new T.Vector3(...lo),new T.Vector3(...hi)).applyMatrix4(address.matrixWorld)
+  view.walls.push(bounds([-4.9,3.75,-9.27],[4.9,11,0]),bounds([-4.82,-.72,-8.9],[4.82,3.75,-8.71]))
+  // Everything inside is enclosed by the shell. From the sidewalk the
+  // only sightline runs through the glass, transoms or doorway. Leave room
+  // for a near plane crossing the threshold and for oblique window views.
+  const openings=bounds([-4.84,-.08,-.25],[4.84,3.65,.25])
+  const inside=bounds([-5,-.2,-9],[5,3.95,.28])
+  const previous=scene.onBeforeRender
+  scene.onBeforeRender=function(renderer,scene,camera,...rest){
+    previous.call(this,renderer,scene,camera,...rest)
+    const eye=camera.position
+    const distanceSq=(eye.x-cafeX)**2+(eye.z-cafeZ)**2
+    // Evaluate per render camera, including rear mirrors. Keep the shell,
+    // pendant lights and door in both the shadow and reflection passes.
+    fittings.root.visible=distanceSq<37**2 &&
+      (inside.containsPoint(eye) || (eye.x<cafeX+.25 && view.intersectsBox(openings)))
+    staff.visible=fittings.root.visible && distanceSq<23**2
+    // Three already updated world matrices before this callback.
+    if(staff.visible && updateStaff.pose())staff.updateMatrixWorld(true)
+  }
   return (camera,t,walker)=>{
     const {x,z}=camera.position
     const distanceSq=(x-cafeX)**2+(z-cafeZ)**2
     glow.visible=night.value>.001 && distanceSq<92**2
     door.rotation.y=walker ? doorAngle(walker.x,walker.z):0
-    fittings.root.visible=x<cafeX+9 && distanceSq<37**2
-    staff.visible=distanceSq<23**2
-    if(staff.visible){
-      const near=walker && walker.x>=17.1 && walker.x<19.3 && Math.abs(walker.z-cafeZ)<2.1
-      updateStaff(t,near)
-      scene.userData.baristaTime=staff.userData.baristaTime
-    }
+    const near=walker && walker.x>=17.1 && walker.x<19.3 && Math.abs(walker.z-cafeZ)<2.1
+    updateStaff.advance(t,near)
+    scene.userData.baristaTime=staff.userData.baristaTime
   }
 }

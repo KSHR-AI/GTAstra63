@@ -7,6 +7,7 @@ import {pierFittings} from './pier-fittings.js'
 import {signalFlags} from './pier-flags.js'
 import {lightScatter,pierLighting} from './wharf-light.js'
 import {night} from './daylight.js'
+import {staticView} from './visibility.js'
 
 // Painted signage and the deck atlas are generated once. Wood grain follows
 // the full length of each board, with staggered seams and paired fasteners.
@@ -46,6 +47,69 @@ function wharfSign() {
   })
 }
 
+// A 600 m batch of promenade posts can intersect the shadow camera even
+// with every individual post outside it. Check small stretches against
+// the actual shadow frustum, and send only that prefix to the depth pass.
+function shoreCasters(mesh,items){
+  const cells=new Map(),bounds=new T.Box3(),color=new T.Color()
+  mesh.geometry.computeBoundingBox()
+  const entries=items.map(([matrix,tint])=>{
+    const e=matrix.elements
+    const key=Math.floor(e[12]/20)+64*Math.floor(e[14]/20)
+    if(!cells.has(key))cells.set(key,{box:new T.Box3()})
+    const cell=cells.get(key)
+    cell.box.union(bounds.copy(mesh.geometry.boundingBox).applyMatrix4(matrix))
+    return {matrix,tint,cell}
+  })
+  let count=items.length
+  mesh.onBeforeShadow=()=>{mesh.count=count}
+  mesh.onAfterShadow=()=>{mesh.count=items.length}
+  return shadow=>{
+    let changed=false
+    for(const cell of cells.values()){
+      const active=shadow.intersectsBox(cell.box)
+      if(active!==cell.active){cell.active=active;changed=true}
+    }
+    if(!changed){mesh.castShadow=count>0;return}
+    let end=items.length
+    count=0
+    for(const {matrix,tint,cell} of entries){
+      const i=cell.active?count++:--end
+      mesh.setMatrixAt(i,matrix)
+      mesh.setColorAt(i,color.set(tint))
+    }
+    mesh.castShadow=count>0
+    mesh.instanceMatrix.needsUpdate=mesh.instanceColor.needsUpdate=true
+  }
+}
+
+// Reuse the water reflection's deck, railings, gateway, pilings and
+// lamp standards. A few more shapes preserve the outline of the bait
+// shop, benches and seawall without drawing the individual fittings.
+function skyline(silhouette,globes,material,iron,timber){
+  const parts=silhouette.slice()
+  const add=(x,y,z,w,h,d,color)=>parts.push([new T.Matrix4().makeScale(w,h,d).setPosition(x,y,z),color])
+  for(const s of [-1,1]){
+    add(154*s,.29,-299.7,292,.28,.56,0xa39a90)
+    for(const y of [.77,1.33])add(154*s,y,-299.7,292,.067,.067,iron)
+    for(let i=2;i<=14;i+=3)add(7*s,.65,-300-i*4.95,.55,.54,2.05,0xa8643c)
+    add(7*s,7,-300,.42,.46,.42,0xc64c2e)
+  }
+  for(const [x,y,z] of globes)if(y===3.98)add(x,4.34,z,.57,.24,.57,iron)
+  add(6.88,1.49,-317.34,1.29,2.63,3.21,0x246566)
+  add(6.81,2.82,-317.34,1.64,.18,3.5,0xce4d31)
+  add(6.33,1.1,-317.34,.63,.16,3.19,timber)
+  const mesh=new T.InstancedMesh(new T.BoxGeometry(),material,parts.length)
+  mesh.name='Distant pier and promenade'
+  const paint=new T.Color()
+  parts.forEach(([matrix,color],i)=>{
+    mesh.setMatrixAt(i,matrix)
+    mesh.setColorAt(i,paint.set(color))
+  })
+  mesh.visible=false
+  return mesh
+}
+
 export function pier(scene,concrete) {
   const V=T.Vector3, up=new V(0,1,0)
   const iron=0x224249, band=0x496668, timber=0x674635, rope=0xcba373
@@ -56,7 +120,8 @@ export function pier(scene,concrete) {
 
   const patina=saltPatina(surface)
   const ironwork=new T.MeshStandardMaterial({roughness:.71,map:patina,metalness:.15})
-  const detailUpdates=[],silhouette=[]
+  const view=scene.children.some(m=>m.isDirectionalLight&&m.castShadow)?staticView(scene):null
+  const detailUpdates=[],silhouette=[],nearBatches=[],shadowUpdates=[]
   function batch(geometry,material=ironwork,distance=0) {
     const items=[]
     const place=(x,y,z,w,h,d,color,rotation=new T.Quaternion())=>{
@@ -105,8 +170,12 @@ export function pier(scene,concrete) {
             mesh.instanceColor.needsUpdate=true
           }
         })
+      }else{
+        if(material!==lantern)nearBatches.push(mesh)
+        if(view)shadowUpdates.push(shoreCasters(mesh,items))
       }
       group.add(mesh)
+      return mesh
     }
     return place
   }
@@ -273,12 +342,16 @@ export function pier(scene,concrete) {
   for(const y of [.55,1.16])box(0,y,-369.3,15.24,.11,.12,timber)
   for(let i=-3;i<=3;i++)round(i*1.95,-.5,-369.3,.12,3.55,.12,timber)
 
-  signalFlags(scene,group,surface,cable,(x,y,z)=>{
+  const flagDetail=signalFlags(scene,group,surface,cable,(x,y,z)=>{
     line(x,y-.052,z,.023,.104,.023,iron)
     bulb(x,y-.138,z,.049,.089,.67)
   })
-  pierFittings(group,{surface,batch,box,round,cable,patina})
-  for(const add of [box,round,line,taper,lampGlass,lifeRing])add.commit()
+  const placards=pierFittings(group,{surface,batch,box,round,cable,patina})
+  for(const add of [box,round,line,taper,lifeRing])add.commit()
+  const lamps=lampGlass.commit(),fullLanterns=lamps.geometry
+  const distantLanterns=new T.CylinderGeometry(1,.72,1,4,1,true)
+  const distant=skyline(silhouette,globes,ironwork,iron,timber)
+  group.add(distant)
   group.userData.baySilhouette=silhouette
   pierLighting(group,lantern,deck.material,scene.userData.weather?.wet)
   const glow=lightScatter(group,globes.length,'Wharf lamp halos')
@@ -290,16 +363,32 @@ export function pier(scene,concrete) {
   // Keep the gateway and pier silhouette in the downhill view. Only resolve
   // individual plank bevels and fittings near the water.
   const previous=scene.onBeforeRender
-  let lastX=Infinity,lastZ=Infinity,lastAir,wasClose
+  let lastX=Infinity,lastZ=Infinity,lastAir,wasClose,wasDetailed
   scene.onBeforeRender=function(renderer,scene,camera,...rest){
     previous.call(this,renderer,scene,camera,...rest)
+    if(camera.name==='Water reflection')return
     glow.points.visible=night.value>0
     const {x,z}=camera.position,air=scene.userData.graphics?.name==='air'
-    if(lastAir===air && (lastX-x)**2+(lastZ-z)**2<1)return
-    const close=x*x+Math.max(0,Math.abs(z+335)-35)**2 < (air?81:114)**2
+    const zoom=Math.max(1,camera.projectionMatrix.elements[5]/2.4)
+    const toDeck=x*x+Math.max(0,Math.abs(z+335)-35)**2
+    const close=toDeck<(air?81:114)**2
+    const toShore=Math.max(0,Math.abs(z+293)-7)**2+Math.max(0,Math.abs(x)-300)**2
+    const detailed=Math.min(toShore,toDeck)<((air?116:148)*zoom)**2
+    if(detailed && view?.shadow)for(const update of shadowUpdates)update(view.shadow)
+    if(lastAir===air && wasClose===close && wasDetailed===detailed && (lastX-x)**2+(lastZ-z)**2<1)return
+    if(detailed!==wasDetailed){
+      for(const mesh of nearBatches)mesh.visible=detailed
+      if(!detailed)lamps.castShadow=false
+      else if(!view)lamps.castShadow=true
+      distant.visible=!detailed
+      placards.visible=detailed
+      lamps.geometry=detailed?fullLanterns:distantLanterns
+      flagDetail(detailed)
+    }
     if(close!==wasClose)deck.geometry=close?closeDeck:farDeck
     if(close||close!==wasClose)for(const update of detailUpdates) update(x,z,air)
     wasClose=close
+    wasDetailed=detailed
     lastX=x
     lastZ=z
     lastAir=air

@@ -8,9 +8,12 @@ import { frameStats, sustainedStats, resourceStats } from './performance.js'
 import { createPanel } from './recording-ui.js'
 import { environment } from './recording-device.js'
 import { referenceSettings } from './graphics.js'
+import { tenTrips } from './startup.js'
 
 export { drive, recording }
 export const trafficSeed = 630
+const wharfSeconds = 120
+const tripSteps = wharfSeconds * 60
 
 const controls = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight',
@@ -33,10 +36,10 @@ function wheelGaps(vehicle, wheels) {
 
 // Track only controls understood by the game. Held state is run-length encoded
 // separately from short taps and pointer motion between simulation updates.
-export function createTrace({ player, camera, cars, seconds, scripted, circuit=false, route=circuit?'corner':'drive' }) {
+export function createTrace({ player, camera, cars, seconds, scripted, circuit=false, route=circuit?'corner':'drive', resetLoop }) {
   const inputs = [], poses = [], events = []
   const collisions = { count: 0, samples: [] }
-  const play = scripted && (route === 'wharf' ? createWharfDrive() : route === 'corner' ? createCornerDrive() : createDrive())
+  let play = scripted && (route === 'wharf' ? createWharfDrive() : route === 'corner' ? createCornerDrive() : createDrive())
   const cadence = !scripted && seconds > 90 ? 30 : 6
   const feet = ['foot-1', 'foot1'].map(name => player.getObjectByName(name)).filter(Boolean)
   const trace = {
@@ -54,6 +57,7 @@ export function createTrace({ player, camera, cars, seconds, scripted, circuit=f
   return {
     trace,
     get done() { return trace.steps >= seconds * 60 },
+    get atReturn() { return !!resetLoop && trace.steps > 0 && trace.steps % tripSteps === 0 },
     input(code, down) {
       if (code === 'blur' || (!scripted && controls.has(code))) event({ code, down })
     },
@@ -62,7 +66,12 @@ export function createTrace({ player, camera, cars, seconds, scripted, circuit=f
       if (!scripted && (dx || dy)) event({ dx, dy })
     },
     beforeStep(keys, interact, pad) {
-      if (play) play(trace.steps, keys, interact)
+      if (this.atReturn) {
+        resetLoop()
+        play = createWharfDrive()
+        lastMode = lastKeys = undefined
+      }
+      if (play) play(resetLoop ? trace.steps % tripSteps : trace.steps, keys, interact)
       if (!scripted && (pad || lastPad)) {
         const state = pad && JSON.stringify(pad)
         if (lastPad !== state) event({ pad: pad ? {...pad} : null })
@@ -110,17 +119,20 @@ export function createTrace({ player, camera, cars, seconds, scripted, circuit=f
   }
 }
 
-export function createRecorder({ renderer, camera, scene, cars, player, build, capabilities, settings: controlsUsed, profile }) {
+export function createRecorder({ renderer, camera, scene, cars, player, build, capabilities, settings: controlsUsed, profile, startup, resetLoop }) {
   if (!recording) return null
   const params = new URLSearchParams(location.search)
   const { weather, light, warnings } = recordingConditions(params)
   const smoke = params.has('smoke'), accelerated = drive && params.has('step')
   const route = wharf ? 'wharf' : corner ? 'corner' : drive ? 'drive' : 'live'
-  const durations = { wharf:120, corner:90, drive:60, live:params.has('long') ? 1800 : 60 }
-  const seconds = smoke ? 8 : durations[route]
-  const session = createTrace({ player, camera, cars, seconds, scripted:drive, route })
+  const durations = { wharf:wharfSeconds, corner:90, drive:60, live:params.has('long') ? 1800 : 60 }
+  const loopCount = tenTrips(params) ? 10 : undefined
+  const seconds = smoke ? 8 : durations[route] * (loopCount ?? 1)
+  const session = createTrace({ player, camera, cars, seconds, scripted:drive, route,
+    resetLoop:loopCount ? resetLoop : undefined })
   session.seconds = seconds
-  const panel = createPanel(route, seconds)
+  session.loopCount = loopCount
+  const panel = createPanel(route, seconds, loopCount)
   const gl = renderer.getContext()
   const settings = [], intervals = [], frameSteps = []
   const device = environment(gl)
@@ -140,6 +152,7 @@ export function createRecorder({ renderer, camera, scene, cars, player, build, c
   }
   session.frame = now => {
     const { steps } = session.trace
+    if (session.atReturn) startup.loop(steps / tripSteps)
     if (previous === undefined) firstRenderMs = performance.now()
     else {
       const interval = now - previous
@@ -177,6 +190,7 @@ export function createRecorder({ renderer, camera, scene, cars, player, build, c
     const { poses } = session.trace
     const reference = referenceSettings(quality)
     if (profile) warnings.push('Render profiling enabled')
+    if (startup) warnings.push('Startup diagnostics enabled')
     if (drive && params.get('camera') === 'driver') warnings.push('Driver camera')
     if (hidden) warnings.push('Tab hidden')
     if (lostContext) warnings.push('WebGL context lost')
@@ -218,6 +232,8 @@ export function createRecorder({ renderer, camera, scene, cars, player, build, c
     }
     const report = {
       schema: 1, build, started, route, seconds, smoke, accelerated, warnings,
+      ...(loopCount ? {loopCount} : {}),
+      ...(startup ? {startup:startup.finish(firstInputMs)} : {}),
       ...(profile ? {renderProfile:profile.finish()} : {}),
       actors: stress ? 2 : 1, trafficSeed, quality, width, height, weather, light, settings, reference,
       device, capabilities, controlsUsed, memory, draws, offline: window.astraOffline, resources: resourceStats(),

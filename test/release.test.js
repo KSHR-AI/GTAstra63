@@ -15,6 +15,13 @@ test('archives round trip the same web and local game and exclude files outside 
   const version=dist['index.html'].match(/name="astra-build" content="([a-f0-9]{16})"/)[1]
   const localGame='Grand Theft Astra 6.3.html', benchmark='Astra Performance.html'
   dist[localGame]=portablePage(read)
+  // The only pre-rendered scene is a title still. It should accompany the
+  // city into both packages without another URL or network requirement.
+  const style=webFiles.find(name=>name.endsWith('.css'))
+  const still=dist[style].match(/data:image\/webp;base64,([a-zA-Z0-9+/=]+)/)
+  assert.ok(still && dist[localGame].includes(still[0]))
+  const bytes=Buffer.from(still[1],'base64')
+  assert.equal(bytes.toString('ascii',8,12),'WEBP')
   dist[benchmark]=await macCheckPage(version)
   dist['assets/old.js']='expired'
   const release=await releaseArtifacts(read)

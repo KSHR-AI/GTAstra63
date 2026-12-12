@@ -30,6 +30,27 @@ test('sustained comparison skips warmup and uses wall time instead of frame coun
 })
 
 const state = { speed: 0, steering: 0, pitch: .1, yaw: 0 }
+test('ten wharf trips restore on the next tick and retain global controls and pose steps', () => {
+  const keys = new Set(), resets = [], presses = [], returns = []
+  const session = createTrace({
+    player:new Group(), camera:new PerspectiveCamera(), cars:[], seconds:1200, scripted:true, route:'wharf',
+    resetLoop:() => resets.push(session.trace.steps)
+  })
+  const {trace} = session
+  while (!session.done) {
+    session.beforeStep(keys, () => presses.push(trace.steps))
+    session.afterStep(state)
+    if (session.atReturn) returns.push(trace.steps)
+  }
+  const laps = Array.from({length:10}, (_,i) => 7200 * i)
+  assert.deepEqual(resets, laps.slice(1))
+  assert.deepEqual(returns, laps.map(n => n+7200))
+  assert.deepEqual(presses, laps.flatMap(n => [30,2430,4280,5797].map(t => t+n)))
+  const first = trace.inputs.filter(e => e.step < 7200)
+  assert.deepEqual(trace.inputs, laps.flatMap(n => first.map(e => ({...e, step:e.step+n}))))
+  assert.deepEqual(trace.poses.filter(p => p.step % 6).map(p => p.step), laps.map(n => n+1))
+})
+
 function run(seconds, ticksPerFrame) {
   const player = new Group(), keys = new Set(), presses = []
   const session = createTrace({player, camera: new PerspectiveCamera(), cars: [], seconds, scripted: true})

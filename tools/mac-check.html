@@ -58,6 +58,14 @@ small,footer{color:#abbecc;font-size:13px}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:12px}
 .stats div{font-size:13px;color:var(--dim);padding-top:8px;border-top:1px solid var(--line)}
 .stats strong{display:block;font-size:23px;color:white}
+h4{margin:18px 0 6px;font-size:15px}
+.measurements .stats{margin:0 0 6px}
+.measurements small{display:block}
+.measurements strong{font-size:19px}
+summary{cursor:pointer;font-size:14px;margin-top:12px;color:var(--blue)}
+summary:focus-visible{outline:2px solid white;outline-offset:3px}
+.samples{overflow-x:auto}
+.samples table{white-space:nowrap}
 table{margin-top:16px;width:100%;text-align:right;border-collapse:collapse;font-size:14px}
 th,td{padding:6px 3px;border-bottom:1px solid var(--line)}
 th{font-weight:500;color:var(--dim)}
@@ -75,7 +83,7 @@ footer{margin-top:24px;border-top:1px solid var(--line);padding-top:14px}
  .test{display:grid;grid-template-columns:1fr}
  nav a{flex:1;text-align:center;padding:9px 18px}article{padding:14px}
  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stats strong{font-size:20px}
- table{font-size:12px}th,td{padding:7px 2px}tr>:nth-child(3){display:none}
+ table{font-size:12px}th,td{padding:7px 2px}.passes tr>:nth-child(3){display:none}
 }
 </style>
 </head>
@@ -116,11 +124,33 @@ footer{margin-top:24px;border-top:1px solid var(--line);padding-top:14px}
 <a class="max" href="./Grand Theft Astra 6.3.html?replay=drive&amp;reference&amp;quality=max&amp;profile" target="_blank" rel="noopener" aria-label="Profile render passes on Max">Max ↗</a>
 <a class="air" href="./Grand Theft Astra 6.3.html?replay=drive&amp;reference&amp;quality=air&amp;profile" target="_blank" rel="noopener" aria-label="Profile render passes on Air">Air ↗</a>
 </nav></div>
+<div class="test"><div><h3>Wharf memory check <span>20 min · 10 loops</span></h3><p>Compare WebGL allocations after each return. Profiling adds overhead.</p></div>
+<nav aria-label="Wharf memory check">
+<a class="max" href="./Grand Theft Astra 6.3.html?replay=wharf&amp;reference&amp;quality=max&amp;profile&amp;loops=10" target="_blank" rel="noopener" aria-label="Profile ten wharf loops on Max">Max ↗</a>
+<a class="air" href="./Grand Theft Astra 6.3.html?replay=wharf&amp;reference&amp;quality=air&amp;profile&amp;loops=10" target="_blank" rel="noopener" aria-label="Profile ten wharf loops on Air">Air ↗</a>
+</nav></div>
 <div class="test"><div><h3>Sustained play <span>30 min · Live controls</span></h3><p>Drive, walk and change cars. Revisit your starting area for the final five minutes.</p></div>
 <nav aria-label="Sustained play">
 <a class="max" href="./Grand Theft Astra 6.3.html?record&amp;long&amp;quality=max" target="_blank" rel="noopener" aria-label="Record sustained play on Max">Max ↗</a>
 <a class="air" href="./Grand Theft Astra 6.3.html?record&amp;long&amp;quality=air" target="_blank" rel="noopener" aria-label="Record sustained play on Air">Air ↗</a>
 </nav></div>
+<div class="test cameras">
+<h3>Startup and first input <span>60 sec · Live controls</span></h3>
+<p>Press W when the scene appears. Choose the cache state you prepared. These labels do not change the cache.</p>
+<div class="views">
+<nav aria-label="Startup with unspecified cache"><span>Unspecified</span>
+<a class="max" href="./Grand Theft Astra 6.3.html?record&amp;quality=max&amp;startup" target="_blank" rel="noopener" aria-label="Record startup on Max with unspecified cache">Max ↗</a>
+<a class="air" href="./Grand Theft Astra 6.3.html?record&amp;quality=air&amp;startup" target="_blank" rel="noopener" aria-label="Record startup on Air with unspecified cache">Air ↗</a>
+</nav>
+<nav aria-label="Startup with cold cache"><span>Cold cache</span>
+<a class="max" href="./Grand Theft Astra 6.3.html?record&amp;quality=max&amp;startup=cold" target="_blank" rel="noopener" aria-label="Record startup on Max with cold cache">Max ↗</a>
+<a class="air" href="./Grand Theft Astra 6.3.html?record&amp;quality=air&amp;startup=cold" target="_blank" rel="noopener" aria-label="Record startup on Air with cold cache">Air ↗</a>
+</nav>
+<nav aria-label="Startup with warm cache"><span>Warm cache</span>
+<a class="max" href="./Grand Theft Astra 6.3.html?record&amp;quality=max&amp;startup=warm" target="_blank" rel="noopener" aria-label="Record startup on Max with warm cache">Max ↗</a>
+<a class="air" href="./Grand Theft Astra 6.3.html?record&amp;quality=air&amp;startup=warm" target="_blank" rel="noopener" aria-label="Record startup on Air with warm cache">Air ↗</a>
+</nav>
+</div></div>
 <div class="test cameras">
 <h3>Camera comparisons <span>3 min each</span></h3>
 <div class="views">

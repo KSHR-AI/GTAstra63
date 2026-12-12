@@ -192,13 +192,14 @@ test('unrecognized and malformed report data cannot throw or masquerade as refer
   assert.equal(checkDrive({...report, warnings:['<img src=x onerror=alert(1)>']}).status, 'DIAGNOSTIC')
 })
 
-test('the portable companion keeps both reference launches and eighteen opt-in local diagnostics', async () => {
+test('the portable companion keeps both reference launches and 26 opt-in local diagnostics', async () => {
   const {macCheckPage} = await import('../tools/portable.mjs')
   const page = await macCheckPage('0123456789abcdef')
   const script = page.match(/<script>([\s\S]*?)<\/script>/)[1]
   assert.doesNotThrow(() => new Script(script))
   const links = [...page.matchAll(/href="\.\/Grand Theft Astra 6\.3\.html\?([^"]+)"/g)].map(m => m[1].replaceAll('&amp;', '&'))
-  assert.equal(links.length, 20)
+  assert.equal(links.length, 28)
+  assert.equal(new Set(links).size, links.length)
   for (const quality of ['max','air']) {
     const drive = 'replay=drive&reference&quality='+quality
     assert.ok(links.includes(drive))
@@ -207,6 +208,10 @@ test('the portable companion keeps both reference launches and eighteen opt-in l
     assert.ok(links.includes('replay=corner&reference&quality='+quality))
     assert.ok(links.includes('replay=wharf&reference&quality='+quality))
     assert.ok(links.includes('replay=wharf&reference&quality='+quality+'&weather=rain'))
+    assert.ok(links.includes('replay=wharf&reference&quality='+quality+'&profile&loops=10'))
+    for (const label of ['', '=cold', '=warm']) {
+      assert.ok(links.includes('record&quality='+quality+'&startup'+label))
+    }
     assert.ok(links.includes('record&long&quality='+quality))
     for (const route of ['hill','waterfront','downtown']) {
       assert.ok(links.includes('replay='+route+'&reference&quality='+quality))

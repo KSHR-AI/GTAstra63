@@ -493,6 +493,80 @@ function model(index, shop, downtown, random,weather) {
   return {mesh, detail, roof, material:cityMaterial(map,shop,downtown,plinth,rise,weather)}
 }
 
+// One compact stream per draw. The light stream can also hold a CPU-only
+// suffix for reflections, so track changes within the drawn prefix only.
+// A mirror or a probe can prepare a stream before WebGL consumes its edits.
+function stream(mesh) {
+  const order=[]
+  let first=Infinity, last=-1, previous=0
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+  mesh.count=0
+  function append(matrix){
+    const i=mesh.count++
+    if(order[i]===matrix)return
+    order[i]=matrix
+    mesh.setMatrixAt(i,matrix)
+    if(i<first)first=i
+    last=i
+  }
+  function finish(draw=mesh.count){
+    // A former probe-only slot entering the prefix may already contain the
+    // right CPU matrix even though that slot hasn't reached the GPU yet.
+    if(draw>previous){
+      first=Math.min(first,previous)
+      last=draw-1
+    }
+    if(first<draw){
+      const attr=mesh.instanceMatrix
+      let start=first*16, end=Math.min(last+1,draw)*16
+      const pending=attr.updateRanges[0]
+      if(pending){
+        start=Math.min(start,pending.start)
+        end=Math.max(end,pending.start+pending.count)
+        attr.clearUpdateRanges()
+      }
+      attr.addUpdateRange(start,end-start)
+      attr.needsUpdate=true
+    }
+    previous=draw
+    first=Infinity
+    last=-1
+    mesh.visible=mesh.count>0
+  }
+  return {append,finish}
+}
+
+// Three builds the camera list before rendering shadows and syncs instance
+// buffers once per object per frame. Separate buffers let the camera reject
+// even nearby occluded plots while the light uses its own conservative list.
+function buildingPasses(scene,view,geometry,material,capacity) {
+  const source=new THREE.InstancedMesh(geometry,material,capacity)
+  const color=new THREE.InstancedMesh(geometry,material,capacity)
+  const light=stream(source), eye=stream(color)
+  let casters=0, total=0
+  // WebGLShadowMap passes the directional light's own frustum. Rejecting
+  // the parent in the camera pass still traverses its color child.
+  source.intersectsFrustum=frustum=>casters>0 && frustum===view.shadow
+  source.onBeforeShadow=()=>{source.count=casters}
+  source.onAfterShadow=()=>{source.count=total}
+  source.receiveShadow=color.receiveShadow=true
+  color.frustumCulled=false
+  color.layers=source.layers // shoreline enables the bay layer on wharf shells
+  source.add(color)
+  scene.add(source)
+  function reset(){
+    source.count=color.count=0
+  }
+  function finish(count=source.count){
+    casters=count
+    total=source.count
+    light.finish(count)
+    eye.finish()
+    source.visible ||= color.visible
+  }
+  return {source,reset,visible:eye.append,collect:light.append,finish}
+}
+
 export function buildings(scene, plots, height) {
   let state = 301
   const random = () => (state = Math.imul(1664525, state) + 1013904223 >>> 0) / 4294967296
@@ -556,15 +630,6 @@ export function buildings(scene, plots, height) {
   const cullContact=shadows && tileIndices(shadows.geometry)
   const view=staticView(scene)
   const batches = []
-  function add(geometry, material, count) {
-    const group = new THREE.InstancedMesh(geometry,material,count)
-    group.castShadow = true
-    group.receiveShadow = true
-    group.frustumCulled = false
-    group.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-    scene.add(group)
-    return group
-  }
   for (const {index, downtown, shop, items, wharf, corner} of sets.values()) {
     const {mesh, detail, material, roof} = wharf
       ? marketShed(index,wharfPaint ??= wharfMaterial())
@@ -573,10 +638,11 @@ export function buildings(scene, plots, height) {
       : shop || downtown
       ? model(index, shop, downtown, random,scene.userData.weather)
       : victorian(index, paint ??= houseMaterial(houses,scene.userData.streetEnv,reflections))
-    const group = add(mesh,material,items.length)
+    const shell=buildingPasses(scene,view,mesh,material,items.length)
+    const group=shell.source
     group.userData.streetReflection = true
     if(wharf)group.userData.bayReflection=true
-    const near = add(detail,material,items.length)
+    const near=buildingPasses(scene,view,detail,material,items.length)
     mesh.computeBoundingBox()
     detail.computeBoundingBox()
     // Each model has four opaque vertical walls below the eaves. Exclude
@@ -593,12 +659,7 @@ export function buildings(scene, plots, height) {
       return {matrix,box:mesh.boundingBox.clone().applyMatrix4(matrix).expandByScalar(.01),
         trim:detail.boundingBox.clone().applyMatrix4(matrix).expandByScalar(.01)}
     })
-    // Keep nearby casters in the first slots. Far roofs must remain visible
-    // when looking downhill but fall outside the short directional shadow map.
-    const batch={near,group,items,instances,casters:0,count:0,shellOrder:[],trimOrder:[]}
-    group.onBeforeShadow=()=>{group.count=batch.casters}
-    group.onAfterShadow=()=>{group.count=batch.count}
-    batches.push(batch)
+    batches.push({shell,near,group,items,instances})
   }
   if (paint && scene.userData.streetEnv && scene.userData.sunDirection) {
     reflections.value = streetElevations(batches,scene.userData.sunDirection)
@@ -607,50 +668,45 @@ export function buildings(scene, plots, height) {
   const previous = scene.onBeforeRender
   scene.onBeforeRender = function(renderer, scene, camera, ...rest) {
     previous.call(this, renderer, scene, camera, ...rest)
-    if(cullContact)cullContact(view)
     const {x,z} = camera.position
     const {name,detailRadius,detailShadows} = scene.userData.graphics
+    // The underwater camera uses only the wharf layer. Land walls below
+    // grade aren't valid occluders for an eye mirrored across the water.
+    const bay=!camera.layers.isEnabled(0)
+    if(!bay && cullContact)cullContact(view)
     for (const batch of batches) {
-      const {near,group,instances,shellOrder,trimOrder}=batch
-      near.castShadow = detailShadows
-      let count = 0, detailCount = 0
-      let shellsChanged = false, trimChanged = false
-      batch.casters=0
+      const {shell,near,group,instances}=batch
+      if(bay && !group.layers.test(camera.layers))continue
+      shell.reset()
+      near.reset()
       for(const plot of instances){
         const {matrix,box,trim}=plot
         const e=matrix.elements
         const distanceSq=(x-e[12])**2+(z-e[14])**2
         const close=distanceSq<=100**2
-        // Max's cube captures need the surrounding shells in all directions.
-        const caster=close && view.shadow?.intersectsBox(box)
-        const reflect=name==='max' && close
-        plot.pass=caster ? 1 : (reflect || view.intersectsBox(box)) ? 2 : 0
-        if(distanceSq >= detailRadius**2)continue
-        if(!detailShadows && !view.intersectsBox(trim))continue
-        if(trimOrder[detailCount]!==matrix){
-          trimOrder[detailCount]=matrix
-          near.setMatrixAt(detailCount,matrix)
-          trimChanged=true
+        const visible=bay || view.intersectsBox(box)
+        if(close && view.shadow?.intersectsBox(box)){
+          shell.collect(matrix)
+          if(visible)shell.visible(matrix)
+          plot.pass=0
+        }else{
+          plot.pass=visible ? 1 : name==='max' && close ? 2 : 0
         }
-        detailCount++
+        if(bay || distanceSq >= detailRadius**2)continue
+        if(view.intersectsBox(trim))near.visible(matrix)
+        if(detailShadows && view.shadow?.intersectsBox(trim))near.collect(matrix)
       }
-      for(let pass=1;pass<=2;pass++)for(const plot of instances){
-        if(plot.pass!==pass)continue
-        if(pass===1)batch.casters++
-        if(shellOrder[count]!==plot.matrix){
-          shellOrder[count]=plot.matrix
-          group.setMatrixAt(count,plot.matrix)
-          shellsChanged=true
-        }
-        count++
+      // Preserve the stable caster-first order of both views. Vehicles and
+      // wet streets read the whole shell stream, including hidden neighbors.
+      const casters=group.count
+      for(const plot of instances)if(plot.pass){
+        shell.collect(plot.matrix)
+        if(plot.pass===1)shell.visible(plot.matrix)
       }
-      group.castShadow = batch.casters>0
-      group.count = batch.count = count
-      group.visible = count > 0
-      if (shellsChanged) group.instanceMatrix.needsUpdate = true
-      near.count = detailCount
-      near.visible = detailCount > 0
-      if (trimChanged) near.instanceMatrix.needsUpdate = true
+      group.castShadow=casters>0
+      near.source.castShadow=detailShadows
+      shell.finish(casters)
+      near.finish()
     }
   }
 }

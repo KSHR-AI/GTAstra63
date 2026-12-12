@@ -20,6 +20,9 @@ Open the same production build in a foreground tab on both machines. Add one of 
 | `?replay=hill&reference&quality=max` | 3 minutes descending Russian Hill toward the wharf |
 | `?replay=waterfront&reference&quality=max` | 3 minutes panning across the bay from the boardwalk |
 | `?replay=drive&quality=max&reference&profile` | [Render pass counts, optional GPU timing and estimated storage](render-cost.md) |
+| `?record&quality=air&startup=cold` | One minute with live controls after clearing site data |
+| `?record&quality=air&startup=warm` | Repeat without clearing the cache |
+| `?replay=wharf&reference&quality=air&loops=10&profile` | Ten complete round trips in the same tab, about 20 minutes |
 | `?record&quality=air` | 60 seconds of your own play. Substitute `max` as needed. |
 | `?record&long&quality=max` | 30 minutes of live play for a sustained test |
 | `?replay=drive&smoke` | Eight seconds through entry, reverse, steering and braking |
@@ -47,6 +50,20 @@ Choose **Wharf round trip** or **Rainy wharf** in the offline companion. The tri
 After 7,200 simulation steps, download the JSON and open it in the companion. The four door actions start at 0.5, 40.5, 71.3 and 96.6 seconds of simulation time. The coupe is vehicle 0. The original wagon keeps ID 59 at normal density or 113 with `&stress=2`. The checker verifies the controls, vehicle changes, stops, pier walk, uphill return, visible driver and sampled tire contact. The round trip is diagnostic at both densities. Only the 60-second reference drive can earn a pass.
 
 Use `&smoke` for the first eight seconds through coupe entry and steering. Use `&step` for a faster route check, or `&step&capture` for [frame review](#frame-review) at times from 0 up to but excluding 120 seconds. Keep these modes out of hardware timing comparisons.
+
+## Check startup and memory
+
+Choose **Startup and first input** for Air or Max in the companion, or use the startup links above with the appropriate quality. Keep the build, power settings and window size fixed. For a hosted cold test use a fresh browser profile or clear the HTTP cache and site storage, including service workers. Use a controlled 100 Mbps connection. Tap **W** as soon as the first scene appears. Save the report and repeat with the same browser profile and cached game. For a local file, record the disk launch separately. The cold and warm labels describe what you did. They cannot clear or inspect the cache. Leave the label off with `&startup` when unsure.
+
+Compare these fields in the exported `startup` block. Times are in milliseconds from navigation.
+
+- `readyMs` is when the controls and frame loop are ready. `firstDrawMs` marks the initial draw submission. `firstFrameMs` marks entry into the next animation callback. This gives a display opportunity. For a visible live run, `inputOpportunityMs` records that same time.
+- `firstInputMs` is the first observed live gameplay key or mouse button press. It includes reaction time. It cannot measure when a pixel changed on screen. For the controlled test, investigate cold launches over 30 seconds and warm launches over 8 seconds.
+- `resources` covers reported same-origin requests completed by that callback. Transferred bytes include request accounting overhead. Encoded body bytes can include cached content. A service worker may load files outside this list. Verify the 200 MB first-pack budget separately from the compressed release files. Local file network counts are unavailable.
+
+For the memory check choose **Wharf memory check** or use the ten-trip link. Simulation time, actors and the camera reset at each departure. The tab, renderer and loaded district stay alive. Each return samples the same point after the final draw. The file retains all 72,000 simulation steps in a single timeline with 40 vehicle transfers. The checker verifies each trip. Compare `startup.loops` after the first warm-up lap and investigate any continued rise in tracked storage, geometry, texture or program counts. A partial GL estimate omits some allocations. The optional JS heap includes the growing recording and can fluctuate with garbage collection. Record process and driver memory independently.
+
+For a functional check only, append `&step` to the ten-trip link. This still runs every simulation tick but draws once per five simulation seconds. It can miss short-lived rendering problems. Both startup and repeated trips are diagnostic runs.
 
 ## Compare camera paths
 

@@ -37,6 +37,75 @@ const finite = Number.isFinite
 const array = (a, length) => Array.isArray(a) && a.length === length && a.every(finite)
 const filled = value => typeof value === 'string' && value.length <= 1024 && value.trim().length > 0
 const count = value => Number.isSafeInteger(value) && value >= 0
+const optionalCount = n => n === null || count(n)
+const time = n => finite(n) && n >= 0
+const optionalTime = n => n === null || time(n)
+const lapSteps = 120 * 60
+
+function validResources(resources) {
+  if (resources === null) return true
+  const { entries, zeroTransferEntries, largest } = resources ?? {}
+  if (!count(entries) || !entries || !count(zeroTransferEntries) || zeroTransferEntries > entries ||
+      !Array.isArray(largest) || largest.length !== Math.min(5, entries) ||
+      largest.some(row => !filled(row?.file) || /[\\/?#]/.test(row.file))) return false
+  const unseen = entries - largest.length
+  const zeros = largest.filter(row => row.transferBytes === 0).length
+  if (zeros > zeroTransferEntries || zeros + unseen < zeroTransferEntries) return false
+  // Only the largest five requests are exported. A local file may have
+  // no byte counts at all. Null is distinct from an observed zero.
+  for (const key of ['transferBytes','encodedBytes','decodedBytes']) {
+    const total = resources[key]
+    if (!optionalCount(total) || !largest.every(row => optionalCount(row[key]))) return false
+    if (largest.some(row => row[key] === null)) {
+      if (total !== null) return false
+    } else {
+      const known = largest.reduce((sum,row) => sum + row[key], 0)
+      if (!unseen ? total !== known : total !== null && total < known) return false
+    }
+  }
+  return true
+}
+
+function validStartup(report, loops) {
+  const data = report.startup
+  if (data?.schema !== 1 || data.live !== (report.route === 'live') || typeof data.hidden !== 'boolean' ||
+      !['unspecified','cold','warm'].includes(data.cache) || !Array.isArray(data.loops) ||
+      data.loops.length !== loops) return false
+  const { timeOrigin, started, navigation, resources, readyMs, firstDrawMs, firstFrameMs,
+    inputOpportunityMs, firstInputMs, first, final } = data
+  if (!optionalTime(timeOrigin) || timeOrigin > 8.64e15 ||
+      started !== (timeOrigin === null ? null : new Date(timeOrigin).toISOString()) ||
+      !navigation || !optionalTime(navigation.workerStartMs) || !optionalTime(navigation.responseEndMs) ||
+      ![navigation.type,navigation.protocol].every(s => s === null || filled(s)) ||
+      !validResources(resources)) return false
+  // An input can precede the first display opportunity. Scripted controls
+  // and a hidden tab are never evidence of a visible, interactive frame.
+  if (!time(final?.elapsedMs) || !optionalTime(readyMs) || !time(firstDrawMs) || first?.elapsedMs !== firstDrawMs ||
+      readyMs > firstDrawMs || !optionalTime(firstFrameMs) ||
+      (firstFrameMs === null ? resources !== null : firstFrameMs < firstDrawMs || firstFrameMs > final.elapsedMs) ||
+      inputOpportunityMs !== (data.live && !data.hidden && readyMs !== null ? firstFrameMs : null) ||
+      !optionalTime(firstInputMs) || (firstInputMs !== null &&
+        (!data.live || firstInputMs < readyMs || firstInputMs > final.elapsedMs)) ||
+      (Object.hasOwn(report, 'firstInputMs') && report.firstInputMs !== firstInputMs)) return false
+
+  let elapsed = 0, peak = 0
+  const counters = ['jsHeapBytes','geometries','textures','programs','glBytes','peakGlBytes']
+  for (const [index,sample] of [first,...data.loops,final].entries()) {
+    if (!time(sample?.elapsedMs) || sample.elapsedMs < elapsed ||
+        !counters.every(key => optionalCount(sample[key]))) return false
+    if (index > 0 && index <= loops && (sample.loop !== index || sample.elapsedMs === elapsed ||
+        sample.elapsedMs < firstFrameMs)) return false
+    const { glBytes, peakGlBytes, glPartial } = sample
+    if (glPartial === null ? glBytes !== null || peakGlBytes !== null : typeof glPartial !== 'boolean') return false
+    if (peakGlBytes !== null) {
+      if (peakGlBytes < peak || peakGlBytes < glBytes) return false
+      peak = peakGlBytes
+    }
+    elapsed = sample.elapsedMs
+  }
+  return true
+}
+
 const routeWarnings = ['Coupe failed to start', 'Wharf stop missed', 'Pier not reached',
   'Input event limit reached', 'Return uphill missed', 'Parking or exit missed', 'Collision during circuit',
   'Wagon transfer missed', 'Collision during round trip']
@@ -56,11 +125,6 @@ function checkRoute(report, result) {
   } else if (!matchInputs(inputs, expected)) {
     failures.push('skipped or changed drive controls')
   }
-  if (!count(report.droppedEvents)) missing.push('missing event count')
-  else if (report.droppedEvents) failures.push('dropped input events')
-  if (!count(report.collisions?.count)) missing.push('missing collision count')
-  else if (!live && report.collisions.count) failures.push('blocked vehicle movement')
-
   if (!Array.isArray(poses) || poses[0]?.step !== 1 || poses.at(-1)?.step !== steps ||
       poses.some((p, i) => !Number.isInteger(p?.step) || (i && p.step <= poses[i-1].step) ||
         !array(p.position, 3) || !array(p.camera?.position, 3) || !finite(p.camera.yaw) || !finite(p.speed) ||
@@ -104,6 +168,35 @@ function checkRoute(report, result) {
   let maxGap = 0
   for (const p of occupied) for (const gap of p.vehicle.gaps) maxGap = Math.max(maxGap, Math.abs(gap))
   if (maxGap > .03) failures.push('absolute tire gap over 3 cm')
+  return maxGap
+}
+
+function checkLoops(report, result) {
+  // Validate the global clocks before partitioning. A reordered or stray
+  // entry must not disappear when each trip is put back on its local clock.
+  for (const [key, first] of [['inputs',0],['poses',1]]) {
+    const rows = report[key]
+    if (!Array.isArray(rows) || rows.some((row,i) => !count(row?.step) || row.step < first ||
+        row.step >= report.steps + first || i && row.step <= rows[i-1].step)) {
+      result.missing.push('invalid global ' + key + ' sequence')
+      return null
+    }
+  }
+  let maxGap = 0
+  const transfers = []
+  for (let i=0; i<report.loopCount; i++) {
+    const offset = i * lapSteps
+    const local = (rows,first) => rows.filter(row => row.step >= offset+first && row.step < offset+first+lapSteps)
+      .map(row => ({...row,step:row.step-offset}))
+    const lap = { failures:[], missing:[] }
+    const gap = checkRoute({...report, steps:lapSteps, inputs:local(report.inputs,0), poses:local(report.poses,1)}, lap)
+    for (const key of ['failures','missing']) {
+      for (const issue of lap[key]) result[key].push('Loop ' + (i+1) + ' ' + issue)
+    }
+    if (lap.transfers) for (const t of lap.transfers) transfers.push({...t, step:t.step+offset})
+    maxGap = gap === null || maxGap === null ? null : Math.max(gap,maxGap)
+  }
+  if (transfers.length === 4 * report.loopCount) result.transfers = transfers
   return maxGap
 }
 
@@ -260,7 +353,12 @@ export function checkDrive(report) {
   const target = profiles[quality]
   const { route } = report
   const long = route === 'live' && report.seconds === 1800
-  const durations = { drive:60, corner:90, wharf:120, live:long ? 1800 : 60 }
+  const requestedLoops = Object.hasOwn(report,'loopCount')
+  const repeating = requestedLoops && route === 'wharf' && report.loopCount === 10 &&
+    report.smoke === false && typeof report.accelerated === 'boolean'
+  const startup = requestedLoops || Object.hasOwn(report,'startup') ||
+    (Array.isArray(report.warnings) && report.warnings.includes('Startup diagnostics enabled'))
+  const durations = { drive:60, corner:90, wharf:repeating ? 1200 : 120, live:long ? 1800 : 60 }
   const durationSec = report.smoke === true ? 8 : camera ? 180 : durations[route]
   result.quality = quality
   result.build = filled(build) ? build : null
@@ -276,6 +374,12 @@ export function checkDrive(report) {
   if (route === 'corner') diagnostic.push('corner loop')
   if (route === 'wharf') diagnostic.push('wharf round trip')
   if (route === 'live') diagnostic.push('live controls')
+  if (startup) {
+    diagnostic.push('Startup diagnostics enabled')
+    if (!long && !camera) result.kind = 'startup'
+    if (camera || !validStartup(report,repeating ? 10 : 0)) missing.push('invalid or missing startup measurements')
+    else result.startup = report.startup
+  }
   const profiled = Object.hasOwn(report, 'renderProfile') ||
     (Array.isArray(report.warnings) && report.warnings.includes('Render profiling enabled'))
   if (profiled && !camera) {
@@ -284,10 +388,22 @@ export function checkDrive(report) {
     result.profile = readProfile(report.renderProfile, frames)
     if (!result.profile) missing.push('incomplete render profile')
   }
+  if (requestedLoops && !repeating) missing.push('invalid wharf loop configuration')
+  if (repeating) {
+    result.kind = 'loops'
+    result.loopCount = report.loopCount
+    diagnostic.push('ten wharf round trips')
+  }
   if (!camera) {
     if (report.stepHz !== 60 || steps !== durationSec * 60 || report.seconds !== durationSec) {
       missing.push('incomplete simulation')
-    } else result.maxTireGapM = checkRoute(report, result)
+    } else {
+      if (!count(report.droppedEvents)) missing.push('missing event count')
+      else if (report.droppedEvents) failures.push('dropped input events')
+      if (!count(report.collisions?.count)) missing.push('missing collision count')
+      else if (route !== 'live' && report.collisions.count) failures.push('blocked vehicle movement')
+      result.maxTireGapM = repeating ? checkLoops(report, result) : checkRoute(report, result)
+    }
   }
   if (report.smoke !== false || report.accelerated !== false) diagnostic.push('smoke or stepped run')
   if (report.actors !== 1 || report.trafficSeed !== 630) diagnostic.push('non-reference traffic')
@@ -326,6 +442,16 @@ export function checkDrive(report) {
   } else {
     const duration = intervalsMs.reduce((sum, ms) => sum + ms, 0)
     if (camera) checkCamera(report, result, durationSec)
+    if (repeating && steps === lapSteps * report.loopCount) {
+      // The first accelerated draw at step 300 has no preceding interval.
+      // Both clocks must include the actual render of every completed trip.
+      if (report.accelerated && (frames !== steps / 300 - 1 || frameSteps.some((s,i) => s !== (i+2)*300))) {
+        missing.push('invalid stepped wharf draw cadence')
+      }
+      for (let end=lapSteps; end<=steps; end+=lapSteps) {
+        if (!frameSteps.includes(end)) { missing.push('missing wharf return frame'); break }
+      }
+    }
     if (!finite(report.elapsedMs) || Math.abs(duration - report.elapsedMs) > frames * .000006) missing.push('elapsed time mismatch')
     if (duration < durationSec * 1000 - 1000) diagnostic.push('short wall time')
     if (long) {

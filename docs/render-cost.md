@@ -10,6 +10,13 @@ Append `&profile` to a recorded run. Use the same camera and settings for a comp
 | `?replay=wharf&quality=max&weather=rain&reference&profile` | Rain, wet roads and traffic on both legs of the wharf drive |
 | `?replay=corner&quality=max&profile` | Corner replay |
 | `?record&quality=max&camera=driver&profile` | Live driving with the rear-view mirror |
+| `?replay=wharf&quality=air&reference&loops=10` | Ten two-minute returns with profiling enabled automatically |
+
+## Compare the same view
+
+For matched stills use `?replay=drive&step&capture&profile&quality=air` and repeat with Max. The canvas starts at time zero. Call `document.querySelector('body > canvas').renderFrame(t)` once at each later time, for example 1, 3, 9, 15, 21, 34, 44 and 55 seconds. Read `renderProfile()` on the same canvas after every draw. Subtract successive cumulative pass counts to obtain calls and triangles for a single view. Match the sample order because offscreen reflections refresh as the car moves. Keep comparisons separate from normal device timing.
+
+At the crest, compare the player silhouette, parked cars, shadow edges and window reflections. At the wharf, inspect the rigging, hanging lamp shadows, moving flags and the view back up Hyde. The main camera, shadow map and reflections select their own visible geometry. Check a camera turn as well as the forward drive, especially near the café windows and when returning to land from the pier.
 
 The street reflection uses a single plane aligned to the local grade. Near a sharp crest the reflection fades into the filtered environment. The pass runs at most 24 times per simulation second during steady movement. Air and dry roads release the reflection target. Distant building shadows use a static float depth texture generated from the building footprints at startup, with 4.5 MiB for afternoon or 9 MiB for noon. This texture is shared by both modes and adds no scene pass.
 

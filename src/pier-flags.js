@@ -39,7 +39,7 @@ function sailcloth(surface) {
 }
 
 export function signalFlags(scene,group,surface,cable,bulb) {
-  const pos=[],uv=[],weights=[],idx=[]
+  const pos=[],uv=[],weights=[],idx=[],outline=[]
   for(const side of [-1,1])for(let span=0;span<4;span++){
     const point=t=>[side*7,3.61-.436*Math.sin(Math.PI*t),-304.95-(span+t)*14.85]
     for(let i=0;i<16;i++)cable(point(i/16),point((i+1)/16),.013,0x4f463a)
@@ -48,6 +48,9 @@ export function signalFlags(scene,group,surface,cable,bulb) {
       const n=i+span*11+(side===1?0:5)
       const swatch=(n*7+Math.floor(n/3))%8
       const start=pos.length/3
+      // At hilltop distances the four outer corners give each pennant
+      // its own taper, atlas coordinates and the same flutter phase.
+      outline.push(start,start+20,start+4,start+20,start+24,start+4)
       const drop=.53+.19*Math.cos(n*5.9)
       const taper=n%3===1?.17:.944
       for(let y=0;y<=4;y++) for(let x=0;x<=4;x++) {
@@ -86,4 +89,8 @@ export function signalFlags(scene,group,surface,cable,bulb) {
   mesh.name='Hyde signal bunting'
   mesh.receiveShadow=true
   group.add(mesh)
+  const far=new T.BufferGeometry()
+  for(const [name,attribute] of Object.entries(flags.attributes))far.setAttribute(name,attribute)
+  far.setIndex(outline)
+  return close=>{mesh.geometry=close?flags:far}
 }

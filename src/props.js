@@ -20,8 +20,50 @@ function paint(w,h,draw) {
   return map
 }
 
-// Keep a single draw per mesh type. Cache half-blocks of static matrices
-// and repack only when a block enters or leaves the view or shadow volume.
+// Budget for the densest possible neighbourhood. The eye can sit up
+// to half a cell from its centre on each axis. With a 105 m radius that
+// puts at most 7 x 7 cells in range, even on a cell boundary.
+const nearRadius=105,cellSize=30
+function capacity(blocks,radius=Infinity){
+  const windows=new Map()
+  let peak=0,always=0
+  for(const {cell,colors,distance} of blocks){
+    const limit=Math.min(radius,distance)
+    if(limit===Infinity){
+      always+=colors.length/3
+      continue
+    }
+    const reach=Math.ceil(limit/cellSize-.5)
+    for(let i=-reach;i<=reach;i++)for(let j=-reach;j<=reach;j++){
+      const key=cell.x+i*cellSize+1024*(cell.z+j*cellSize)
+      const n=(windows.get(key)??0)+colors.length/3
+      windows.set(key,n)
+      peak=Math.max(peak,n)
+    }
+  }
+  return peak+always
+}
+
+function pack(mesh,blocks,pass){
+  let n=0
+  for(const block of blocks)if(block.pass&pass){
+    mesh.instanceMatrix.array.set(block.matrices,n*16)
+    mesh.instanceColor?.array.set(block.colors,n*3)
+    n+=block.colors.length/3
+  }
+  mesh.count=n
+  mesh.visible=n>0
+  if(!n || !mesh.layers.mask)return
+  for(const attr of [mesh.instanceMatrix,mesh.instanceColor]){
+    if(!attr)continue
+    attr.clearUpdateRanges()
+    attr.addUpdateRange(0,n*attr.itemSize)
+    attr.needsUpdate=true
+  }
+}
+
+// The renderer uploads instance attributes before drawing the shadow map.
+// Give the eye and sun independent arrays, each still one draw per mesh type.
 function streetBatches(scene) {
   const matte=new T.MeshLambertMaterial()
   const transform=new T.Object3D()
@@ -30,56 +72,61 @@ function streetBatches(scene) {
   function batch(geometry,material=matte,cast=true,distance=Infinity) {
     const groups=new Map()
     geometry.computeBoundingBox()
-    let count=0
     builders.push(()=>{
-      const mesh=new T.InstancedMesh(geometry,material,count)
-      mesh.userData.streetReflection=!!(cast&&material.map)
-      mesh.frustumCulled=false
-      mesh.castShadow=cast
-      mesh.receiveShadow=!material.isMeshBasicMaterial
-      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
-      mesh.instanceColor=new T.InstancedBufferAttribute(new Float32Array(count*3),3).setUsage(T.DynamicDrawUsage)
-      scene.add(mesh)
+      const eye=1,sun=2,reflection=4
+      function make(size,pass){
+        const mesh=new T.InstancedMesh(geometry,material,size)
+        mesh.visible=false
+        mesh.count=0
+        mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+        if(pass===sun){
+          mesh.castShadow=true
+          // WebGLShadowMap passes the directional light's own frustum.
+          mesh.intersectsFrustum=frustum=>frustum===view.shadow
+        }else{
+          mesh.frustumCulled=false
+          mesh.receiveShadow=!material.isMeshBasicMaterial
+          mesh.instanceColor=new T.InstancedBufferAttribute(new Float32Array(size*3),3).setUsage(T.DynamicDrawUsage)
+          if(pass===reflection){
+            // The vehicle and puddle passes copy nearby instances into
+            // their own meshes. Never submit this CPU list to the GPU.
+            mesh.layers.disableAll()
+            mesh.userData.streetReflection=true
+          }
+        }
+        scene.add(mesh)
+        return mesh
+      }
       const blocks=Array.from(groups.values())
       for(const block of blocks) {
         block.matrices=new Float32Array(block.matrices)
         block.colors=new Float32Array(block.colors)
+        block.pass=0
       }
-      // Pack the nearby casters first. The sun can draw just that prefix.
-      let total=0, shadowCount=0
-      if(cast) {
-        mesh.onBeforeShadow=()=>{mesh.count=shadowCount}
-        mesh.onAfterShadow=()=>{mesh.count=total}
-      }
+      const size=cast?capacity(blocks,nearRadius):0
+      const visible=make(capacity(blocks),eye)
+      const casters=cast&&make(size,sun)
+      const probes=cast&&material.map&&make(size,reflection)
       return air=>{
         const scale=air ? .72 : 1
-        let changed=false
+        let changed=0
         for(const block of blocks){
           const limit=block.distance*scale
           const {cell,box}=block
-          const reflect=!air && mesh.userData.streetReflection && cell.near
-          const pass=cell.distanceSq>=limit*limit ? 0 :
-            cast && cell.near && view.shadow?.intersectsBox(box) ? 1 :
-            (reflect || view.intersectsBox(box)) ? 2 : 0
-          if(pass!==block.pass){changed=true;block.pass=pass}
+          let pass=0
+          if(cell.distanceSq<limit*limit){
+            if(view.intersectsBox(box))pass|=eye
+            if(cast && cell.near){
+              if(view.shadow?.intersectsBox(box))pass|=sun
+              if(probes && !air)pass|=reflection
+            }
+          }
+          changed|=block.pass^pass
+          block.pass=pass
         }
-        if(!changed)return
-        let n=0
-        shadowCount=0
-        for(let pass=1;pass<=2;pass++)for(const block of blocks)if(block.pass===pass){
-          mesh.instanceMatrix.array.set(block.matrices,n*16)
-          mesh.instanceColor.array.set(block.colors,n*3)
-          n+=block.colors.length/3
-          if(pass===1)shadowCount=n
-        }
-        mesh.count=total=n
-        mesh.castShadow=cast && shadowCount>0
-        mesh.visible=n>0
-        for(const attr of [mesh.instanceMatrix,mesh.instanceColor]) {
-          attr.clearUpdateRanges()
-          attr.addUpdateRange(0,n*attr.itemSize)
-          attr.needsUpdate=true
-        }
+        if(changed&eye)pack(visible,blocks,eye)
+        if(changed&sun)pack(casters,blocks,sun)
+        if(changed&reflection)pack(probes,blocks,reflection)
       }
     })
     return (x,y,z,w,h,d,color,yaw=0,pitch=0,roll=0,detail=false)=>{
@@ -87,7 +134,7 @@ function streetBatches(scene) {
       transform.scale.set(w,h,d)
       transform.rotation.set(pitch,yaw,roll,'YXZ')
       transform.updateMatrix()
-      const cx=Math.floor(x/30)*30+15,cz=Math.floor(z/30)*30+15
+      const cx=(Math.floor(x/cellSize)+.5)*cellSize,cz=(Math.floor(z/cellSize)+.5)*cellSize
       const key=cx+1024*cz
       if(!cells.has(key))cells.set(key,{x:cx,z:cz})
       const bucket=key*2+Number(detail)
@@ -101,7 +148,6 @@ function streetBatches(scene) {
       block.box.union(bounds.applyMatrix4(transform.matrix))
       transform.matrix.toArray(block.matrices,block.matrices.length)
       new T.Color(color).toArray(block.colors,block.colors.length)
-      count++
     }
   }
   function install(updateSigns) {
@@ -112,7 +158,7 @@ function streetBatches(scene) {
       for(const cell of cells.values()){
         const {x,z}=cell
         cell.distanceSq=(x-camera.position.x)**2+(z-camera.position.z)**2
-        cell.near=cell.distanceSq<105**2
+        cell.near=cell.distanceSq<nearRadius**2
       }
       const air=scene.userData.graphics?.name==='air'
       for(const update of updates)update(air)

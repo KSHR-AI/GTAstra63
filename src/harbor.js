@@ -5,7 +5,7 @@ import {lightScatter} from './wharf-light.js'
 
 // One instanced batch per rig. All measurements are in metres, with
 // the waterline at y=0 and the bow facing +X. Narrow rods share the hull draw.
-function vessel(type) {
+function vessel(type,distant=false) {
   const positions=[], colors=[], cloth=[], glazing=[]
   const ivory=0xe5dcc7, brass=0xad8851, timber=0x8b5531, steel=0x69757a, glass=0x213743
   const launch=type==='launch', cutter=type==='cutter'
@@ -25,6 +25,7 @@ function vessel(type) {
     face(a,c,d,color,shade)
   }
   function rod(a,b,width,color,cloth=0){
+    if(distant && width<.115)return
     const d=new T.Vector3(...b).sub(new T.Vector3(...a)).normalize()
     const u=new T.Vector3().crossVectors(d,Math.abs(d.y)>.9?new T.Vector3(0,0,1):new T.Vector3(0,1,0)).normalize()
     const v=new T.Vector3().crossVectors(d,u)
@@ -45,12 +46,18 @@ function vessel(type) {
   const sections=[[-6,1.07,1.23],[-5.4,1.47,1.16],[-3.7,1.8,1.08],[-1.6,1.94,1.04],
     [.7,1.9,1.07],[2.6,1.62,1.14],[4.5,1,1.32],[5.9,.37,1.49],[6.65,0,1.62]]
   const edge=([x,w,h],side,y=1,width=1)=>[x,y*h,w*side*width]
-  for(let i=1;i<sections.length;i++){
-    const a=sections[i-1],b=sections[i]
+  const step=distant?2:1
+  for(let i=step;i<sections.length;i+=step){
+    const a=sections[i-step],b=sections[i]
     panel(edge(a,-1),edge(b,-1),edge(b,1),edge(a,1),timber)
     for(const side of [-1,1]){
       function strake(lo,hi,w,v,color){
         panel(edge(a,side,lo,w),edge(a,side,hi,v),edge(b,side,hi,v),edge(b,side,lo,w),color)
+      }
+      if(distant){
+        strake(-.52,.79,.63,.99,paint)
+        strake(.79,1,.99,1,cutter?brass:ivory)
+        continue
       }
       strake(-.8,.13,.43,.81,0x352e2e)
       strake(.13,.25,.81,.87,ivory)
@@ -75,6 +82,7 @@ function vessel(type) {
   // A helmsman in an oilskin jacket. At fleet distances the jacket, cap and
   // stance read in silhouette, so a few crossed sections suffice.
   function sailor(x,z,coat){
+    if(distant)return
     const hip=[x,1.95,z]
     for(const side of [-1,1]){
       rod([x+.08*side,1.127,z+.158*side],hip,.159,0x32383f)
@@ -94,6 +102,7 @@ function vessel(type) {
       rod([-3.33,2.414,s*1.398],[0,5.711,0],.039,brass)
       rod([1.075,3.42,s*.93],[.81,4.723,s*.95],.045,steel)
       rod([-.673,3.558,s*1.031],[-.364,3.558,s*1.031],.155,s<0?0xfd5435:0x4cdd94)
+      if(distant)continue
       const hoop=t=>[1.456+.291*Math.cos(t),2.298+.291*Math.sin(t),s*1.168]
       for(let i=0;i<10;i++){
         rod(hoop(i*Math.PI/5),hoop((i+1)*Math.PI/5),.137,i%3?0xff6525:ivory)
@@ -130,8 +139,12 @@ function vessel(type) {
     function sail(base,span,foot,peak,belly){
       const point=(u,v)=>[base+span*(1-v)*u*(1+.24*v),foot+(peak-foot)*v+(.31*u-.24*Math.sin(Math.PI*u))*(1-v),
         (1-v)*(Math.sin(u*3.142)*belly+u*(.35+v*.86))]
-      for(let i=0;i<7;i++)for(let j=0;j<9;j++){
-        const u=i/7,v=j/9,b=(i+1)/7,d=(j+1)/9
+      // Preserve the painted band and wind deformation on the small rig,
+      // but let the sail span several courses of cloth between vertices.
+      const strips=distant?3:7
+      const rows=distant?[0,3,5,6,7,9]:[0,1,2,3,4,5,6,7,8,9]
+      for(let i=0;i<strips;i++)for(let row=0;row<rows.length-1;row++){
+        const j=rows[row],u=i/strips,v=j/9,b=(i+1)/strips,d=rows[row+1]/9
         const shade=.16+.19*(1-u)+.09*v
         const tone=cutter?(j===5||j===6?0x994123:0xd8b387):j===6?0x697d87:0xf0eadc
         if(d===1)face(point(u,v),point(b,v),point(b,d),tone,shade)
@@ -184,6 +197,47 @@ function sailPlan(b){
   if(b.x<0)return [.027,.03,.51,.89]
   if(b.x<90)return [.028,.03,.8,.92]
   return [.71,.035,.48,.96]
+}
+
+// A single draw per rig. Select the detailed shape if any visible boat
+// in that batch is close enough. Compact the sail plans in lockstep with
+// the poses, including when a paused camera changes the visible subset.
+function fleetRig(type,group,material){
+  const close=vessel(type),far=vessel(type,true)
+  const plans=group.map(sailPlan),poses=group.map(()=>new T.Matrix4())
+  const order=[]
+  const attribute=new T.InstancedBufferAttribute(new Float32Array(group.length*4),4)
+  attribute.setUsage(T.DynamicDrawUsage)
+  for(const shape of [close,far])shape.setAttribute('sailPlan',attribute)
+  const mesh=new T.InstancedMesh(close,material,group.length)
+  mesh.name=type==='sloop'?'Bay sailboats':'Bay '+type
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  mesh.frustumCulled=false
+  const bounds=new T.Sphere()
+  function submit(camera,frustum,range,moved){
+    let count=0,changed=false,detailed=!camera
+    for(let i=0;i<group.length;i++){
+      const {x,z,size}=group[i]
+      bounds.center.set(x,6*size-1,z)
+      bounds.radius=12.5*size
+      if(camera && !frustum.intersectsSphere(bounds))continue
+      if(camera && camera.position.distanceToSquared(bounds.center)<(range*size)**2)detailed=true
+      if(order[count]!==i){
+        order[count]=i
+        attribute.array.set(plans[i],count*4)
+        changed=true
+      }
+      if(changed||moved)mesh.setMatrixAt(count,poses[i])
+      count++
+    }
+    order.length=count
+    mesh.geometry=detailed?close:far
+    mesh.count=count
+    mesh.visible=count>0
+    if(changed)attribute.needsUpdate=true
+    if(count && (changed||moved))mesh.instanceMatrix.needsUpdate=true
+  }
+  return {group,mesh,poses,submit}
 }
 
 // Local +X is forward, so port is -Z and starboard is +Z. The side
@@ -283,12 +337,9 @@ export function harbor(scene,random,waves) {
   }
   const hulls = ['sloop','cutter','launch'].map(type=>{
     const group=boats.filter(b=>b.type===type && b!==boats[0])
-    const mesh=new T.InstancedMesh(vessel(type),fabric,group.length)
-    mesh.geometry.setAttribute('sailPlan',new T.InstancedBufferAttribute(new Float32Array(group.flatMap(sailPlan)),4))
-    mesh.name=type==='sloop'?'Bay sailboats':'Bay '+type
-    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
-    scene.add(mesh)
-    return {group,mesh}
+    const rig=fleetRig(type,group,fabric)
+    scene.add(rig.mesh)
+    return rig
   })
   // Keep the original fishing cutter's index, phase and mooring. It uses
   // a local LOD so the high detail rig isn't submitted from across town.
@@ -301,10 +352,10 @@ export function harbor(scene,random,waves) {
     const t=scene.userData.skyClock?.value ?? scene.userData.seconds ?? 0
     const refresh=lamps.points.visible!==(night.value>0)
     lamps.points.visible=night.value>0
-    if(last===t&&!refresh)return
+    if(last===t&&!refresh)return false
     last=t
     wakes.material.uniforms.clock.value=t
-    for(const {group,mesh} of hulls) group.forEach((boat,i)=>{
+    for(const {group,mesh,poses} of hulls) group.forEach((boat,i)=>{
       if(boat.speed)sailRoute(boat,t)
       const {x,z,size,heading,phase}=boat
       const swell=t*1.36+phase
@@ -324,23 +375,29 @@ export function harbor(scene,random,waves) {
         cutter.quaternion.copy(pose.quaternion)
         cutter.scale.copy(pose.scale)
         cutter.updateMatrixWorld(true)
-      }else mesh.setMatrixAt(i,pose.matrix)
+      }else poses[i].copy(pose.matrix)
     })
-    for(const {mesh} of hulls)if(mesh.isInstancedMesh)mesh.instanceMatrix.needsUpdate=true
     wakes.instanceMatrix.needsUpdate=true
     if(lamps.points.visible)lamps.commit()
+    return true
   }
-  bob()
-  for(const {mesh} of hulls){
-    // Allow the two underway boats to cross the full channel.
-    if(mesh.isInstancedMesh)mesh.boundingSphere=new T.Sphere(new T.Vector3(),740)
+  const frustum=new T.Frustum(),projection=new T.Matrix4()
+  function update(camera){
+    const moved=bob()
+    let range=0
+    if(camera){
+      frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+      if(camera.name!=='Water reflection')range=206*Math.max(1,camera.projectionMatrix.elements[5]/2.4)
+    }
+    for(const rig of hulls)rig.submit?.(camera,frustum,range,moved)
   }
+  update()
   // Update before Three uploads instance matrices, including on the first
   // frame following an arbitrary seek in the camera tour.
   const previous=scene.onBeforeRender
   scene.onBeforeRender=function(...args){
     previous.apply(this,args)
-    bob()
+    update(args[2])
   }
 }
 

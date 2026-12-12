@@ -32,9 +32,37 @@ kbd{font:bold 11px Arial;border:1px solid #ffffff85;padding:3px 6px;border-radiu
 #prompt{left:50%;bottom:17%;transform:translateX(-50%);white-space:nowrap;font-size:14px}
 #prompt:empty,#cross{display:none}#prompt kbd{background:var(--accent);color:var(--ink);text-shadow:none;border:none;margin:0;padding:5px 8px;font-size:13px}
 #cross{left:50%;top:50%;transform:translate(-50%,-50%);width:16px;height:16px;border-radius:50%;border:2px solid white;box-shadow:0 0 4px #111}
-#loading{position:absolute;inset:0;display:grid;justify-content:center;align-content:center;text-align:center;background:linear-gradient(160deg,#22313e,#111820);font-size:17px;z-index:5}
-#loading strong{font-size:clamp(22px,4vw,60px)}
-#loading span{margin-top:20px;color:var(--accent)}
+#loading{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:7vw;background:linear-gradient(160deg,#22313e,#111820);font-size:17px;z-index:5}
+#loading.splash{
+  --gutter:clamp(22px,7vw,148px);
+  text-align:left;place-content:center start;padding:0 var(--gutter);
+  background:linear-gradient(90deg,#071421ee,#081829af 26%,transparent 56%),
+    linear-gradient(0deg,#06121c9c,transparent 38%),#182531 url('./russian-hill.webp?inline') 63% center/cover;
+}
+#loading .edition span{color:var(--accent);font-size:clamp(10px,1.08vw,20px);letter-spacing:.32em;margin:0 0 1.6em .35em}
+#loading .edition i{font-size:1.5em;vertical-align:-.09em;margin-right:1.08em}
+#loading strong{display:block;font-size:min(5.2vw,13vh);line-height:.88;text-transform:uppercase;-webkit-text-stroke:.025em;text-shadow:0 4px 22px #04101c55;white-space:nowrap}
+#loading strong b{display:block;letter-spacing:-.065em;font-size:1.49em;margin-left:-.028em}
+#loading strong em{margin-left:-.1em}
+#loading .phase,#loading .retry,#loading noscript{position:absolute;left:var(--gutter);bottom:9%}
+#loading .phase{display:flex;align-items:center;gap:17px}
+#loading .retry,.load-failed #loading .phase,#loading:has(noscript>span) .phase{display:none}
+.load-failed #loading .retry{display:block;font-size:clamp(14px,1.15vw,18px)}
+#loading .retry a{color:var(--accent);padding:10px 4px;text-underline-offset:4px}
+body:has(>#loading) :is(#pause,#openAtlas,#graphics){visibility:hidden}
+#loading .phase span{margin:0;font-size:clamp(10px,.84vw,16px);letter-spacing:.19em}
+#loading .phase div{width:clamp(52px,8vw,130px);height:3px;overflow:hidden;background:#ffffff50}
+#loading .phase div::before{content:"";display:block;width:46%;height:3px;background:var(--accent);animation:load-city 1.6s ease-in-out alternate infinite}
+@keyframes load-city{to{transform:translateX(118%)}}
+@media(prefers-reduced-motion:reduce){#loading .phase div::before{animation:none;width:100%}}
+@media(max-aspect-ratio:6/5){
+  #loading.splash{place-content:end start;padding-bottom:17vh;background-position:61% 32%}
+  #loading.splash::before{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#081521fa 0%,#081521b5 27%,transparent 59%)}
+  #loading .edition{position:relative}
+  #loading strong{font-size:10vw}
+  #loading .edition span{margin-bottom:1.2em}
+  #loading .phase,#loading .retry,#loading noscript{bottom:7%}
+}
 dialog{width:min(540px,94vw);max-height:90vh;border:1px solid #ffffff24;border-radius:12px;background:linear-gradient(150deg,#1e2a35f7,#0e161df5);padding:clamp(18px,4vw,36px);box-shadow:0 28px 88px #090e1675;color:white;text-shadow:none}
 dialog::backdrop{background:#0711197a;backdrop-filter:blur(9px)}
 dialog h1{font-size:clamp(28px,3vw,40px);line-height:1.1;letter-spacing:-.045em;margin:10px 0 22px}

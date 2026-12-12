@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {height} from './street-surface.js'
 import {night} from './daylight.js'
+import {asphaltMap} from './street-materials.js'
 
 // Capture the actual neighbourhood from roof height. The normal scene's
 // environment still supplies diffuse bounce and the wide roughness lobes.
@@ -59,7 +60,7 @@ function reflectedStreet(world) {
   material.onBeforeCompile = shader => {
     shader.uniforms.probeNight=night
     shader.fragmentShader = 'uniform float probeNight;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
-      #include <map_fragment>
+      ${asphaltMap}
       #ifdef USE_MAP
         vec2 cell = abs(fract(vMapUv)-.5)*60.;
         float across = min(cell.x,cell.y);

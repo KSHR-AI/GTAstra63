@@ -1,7 +1,8 @@
 import * as T from 'three'
 import { night } from './daylight.js'
+import { staticView } from './visibility.js'
 import { carWeather, lampControl, roadLamps, waterFilm } from './rain-car.js'
-import { axle, bodywork, doorFront, hinge, radius, seat, track, wheelGeometry } from './car-model.js'
+import { axle, bodywork, distantBody, doorFront, hinge, radius, seat, track, wheelGeometry } from './car-model.js'
 
 // Six rows of five bits fit in a single integer per character. Traffic can
 // therefore share both the body geometry and the shader without a texture or
@@ -545,6 +546,24 @@ function trafficShadow(weather,uniforms){
 const models=new Map()
 const pose=new T.Object3D()
 
+// Three selects an LOD for each render camera after scene.onBeforeRender
+// has refreshed the wall occlusion grid. Only skip a distant body if its
+// entire oriented box is hidden and it cannot contribute a sun shadow.
+// Leave the top-level car, lights and simulation visible to other passes.
+export function cullCars(scene,camera,cars) {
+  const view=staticView(scene),box=new T.Box3()
+  function select(viewer){
+    T.LOD.prototype.update.call(this,viewer)
+    const index=this.getCurrentLevel()
+    if(!index || viewer!==camera)return
+    const mesh=this.levels[index].object
+    if(!mesh.geometry.boundingBox)mesh.geometry.computeBoundingBox()
+    box.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld)
+    if(!view.shadow?.intersectsBox(box) && !view.intersectsBox(box))mesh.visible=false
+  }
+  for(const {obj} of cars)obj.update=select
+}
+
 function suspension(shell,wheels,steeringWheel,lamps) {
   let rotation=0,steering=0,pitch=0,roll=0
   let pitchRate=0,rollRate=0
@@ -601,7 +620,7 @@ function suspension(shell,wheels,steeringWheel,lamps) {
 export function car(color=0xcb3524,variant=0,id=variant,weather) {
   const uniforms=carWeather(weather)
   if(!models.has(variant))models.set(variant,{
-    ...bodywork(variant,true),distant:bodywork(variant,false),wheel:wheelGeometry(variant)
+    ...bodywork(variant,true),distant:bodywork(variant,false),horizon:distantBody(variant),wheel:wheelGeometry(variant)
   })
   const model=models.get(variant)
   const group=new T.LOD(),near=new T.Group()
@@ -663,6 +682,7 @@ export function car(color=0xcb3524,variant=0,id=variant,weather) {
   if(variant===0)distant.defines.ASTRA_COUPE=1
   if(variant===2)distant.defines.ASTRA_ESTATE=1
   group.addLevel(panel(model.distant,distant),32,.12)
+  group.addLevel(panel(model.horizon,distant),76,.12)
   group.userData={...springs,cabin,door,seat,reflectionMaterials,windowGlass,plate,lamps}
   return group
 }

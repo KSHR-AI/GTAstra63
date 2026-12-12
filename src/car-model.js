@@ -99,6 +99,21 @@ class Part {
   }
 }
 
+// At the middle distance a few centimetres occupy at most a pixel.
+// Keep the visible face of thin trim at its original depth, including
+// all paint and emission tags. Cast housings remain three dimensional.
+class Exterior extends Part {
+  box(mat,x,y,z,w,h,d,bevel=0){
+    if(Math.abs(z)>2.15 && d<.055){
+      const Z=z+Math.sign(z)*d/2
+      this.quad(mat,[x-w/2,y-h/2,Z],[x+w/2,y-h/2,Z],[x+w/2,y+h/2,Z],[x-w/2,y+h/2,Z])
+    }else if(Math.abs(x)>.88 && w<.078){
+      const X=x+Math.sign(x)*w/2
+      this.quad(mat,[X,y-h/2,z-d/2],[X,y+h/2,z-d/2],[X,y+h/2,z+d/2],[X,y-h/2,z+d/2])
+    }else super.box(mat,x,y,z,w,h,d,bevel)
+  }
+}
+
 function wheel(part,x,y,z,s,detail,variant) {
   if(variant===2)return estate.wheel(part,x,y,z,s,detail)
   const lathe=(profile,n=40) => part.lathe(x,y,z,profile.map(([d,r,m])=>[d*s,r,m]),n)
@@ -198,6 +213,7 @@ function sidePanel(part,s,cuts,detail,shape) {
       return [s*sideX(z,y),y,z]
     })
     const w=sideX(z,h),end=.804-.06*clamp((Math.abs(z)-1.8)/.38,0,1)
+    if(!detail)return [...side,[s*(w-.029),h+.048,z],[s*end,h+.075,z]]
     return [...side,[s*(w-.012),h+.033,z],[s*(w-.053),h+.06,z],[s*end,h+.075,z]]
   })
   part.patch(enamel,rows,s<0)
@@ -221,7 +237,7 @@ function sidePanel(part,s,cuts,detail,shape) {
 function sides(part,s,detail,shape) {
   const {shoulder,sideX,coupe,wagon}=shape
   for(const center of [-axle,axle]) {
-    const arc = steps(detail?24:10,t=>[center-arch*Math.cos(pi*t),radius+arch*Math.sin(pi*t)])
+    const arc = steps(detail?24:7,t=>[center-arch*Math.cos(pi*t),radius+arch*Math.sin(pi*t)])
     const cuts = [[center-arch-.025,bottom],...arc,[center+arch+.025,bottom]]
     const panel = center<0 ? [
       [nose,.255],[-2.14,.23],[-2.06,.204],[-1.945,bottom],...cuts,[-.9,bottom],[doorFront-.005,bottom]
@@ -234,8 +250,8 @@ function sides(part,s,detail,shape) {
       const dz=.012*(center-z)/arch,dy=-.012*Math.max(0,y-radius)/arch
       return [[s*x,y,z],[s*(x+.003),y+dy,z+dz],[s*(x-.018),y+dy,z+dz]]
     })
-    part.patch(wagon?trim:shadowPaint,lip,s>0)
-    part.patch(black,lip.map(row=>[row[2],[s*.65,row[2][1],row[2][2]]]))
+    if(detail)part.patch(wagon?trim:shadowPaint,lip,s>0)
+    part.patch(black,lip.map(row=>[row[detail?2:0],[s*.65,row[2][1],row[2][2]]]))
     if(wagon) {
       // Wide, unpainted stone guards along the wheel cutouts.
       part.patch(trim,cuts.map(([z,y])=>[0,.051].map(r=>{
@@ -281,7 +297,7 @@ function sides(part,s,detail,shape) {
 
 function canopy(body,panes,doors,windows,shape,detail) {
   const {coupe,wagon,shoulder,rear,roofStart,roofEnd,top,post,taper}=shape
-  const n=detail?12:6
+  const n=detail?12:4
   const crown=u=>1-u*u
   const glassX=(t,z=0)=>.804-taper*t+.017*Math.sin(pi*t)-.06*clamp((z-1.8)/.38,0,1)
   const side=(s,z,t)=>[s*glassX(t,z),mix(shoulder(z)+.075,top,t),z]
@@ -412,7 +428,8 @@ function canopy(body,panes,doors,windows,shape,detail) {
       const ridge=dir<0 ? .024*Math.exp(-(((Math.abs(u)-(coupe ? .58 : .78))/.13)**2))*Math.sin(pi*(z-z0)/(end-z0)) : 0
       return [u*x,shoulder(z)+.075+.026*crown(u)+ridge,z]
     }
-    body.patch(enamel,zs.map(z=>steps(n,t=>deck(z,t*2-1))),dir>0)
+    const deckCuts=detail?zs:zs.filter((z,i)=>!i || z===end || Math.abs(z)===1.8 || Math.abs(z)===2.06 || z===-1.47)
+    body.patch(enamel,deckCuts.map(z=>steps(n,t=>deck(z,t*2-1))),dir>0)
     if(detail) for(const s of [-1,1]) {
       body.patch(trim,zs.map(z=>[deck(z,s*.938),deck(z,s*.948)].map(([x,y,v])=>[x,y+.003,v])))
     }
@@ -771,9 +788,9 @@ function fascia(body,shape,detail) {
         const y=mix(edge,h,t),x=sideX(z,y)
         return [[-x,y,z],[x,y,z]]
       }),z===nose)
+      const bevel=detail ? [[.012,.033],[.053,.06]] : [[.029,.048]]
       body.patch(enamel,[[[-w,h,z],[w,h,z]],
-        [[-w+.012,h+.033,z],[w-.012,h+.033,z]],
-        [[-w+.053,h+.06,z],[w-.053,h+.06,z]],
+        ...bevel.map(([dx,dy])=>[[-w+dx,h+dy,z],[w-dx,h+dy,z]]),
         [[-.744,h+.075,z],[.744,h+.075,z]]],z===nose)
     }
     body.patch(enamel,steps(detail?12:6,t=>{
@@ -826,7 +843,7 @@ function fascia(body,shape,detail) {
 }
 
 export function bodywork(variant,detail) {
-  const body=new Part(),panes=detail?new Part():body
+  const body=detail?new Part():new Exterior(),panes=detail?new Part():body
   const doors=new Map(),windows=new Map(),steering=new Part()
   const shape=profile(variant)
   body.box(black,0,.399,-1.469,1.366,shape.coupe ? .494 : .374,1.31)
@@ -848,4 +865,100 @@ export function bodywork(variant,detail) {
     windows.set(s,windows.get(s).geometry().translate(-s*hinge,0,-doorFront))
   }
   return {body:body.geometry(),panes:panes.geometry(),doors,windows,steering:steering.geometry()}
+}
+
+// Beyond a city block, the roof line, painted shoulder, dark glass, wheel
+// contacts and illuminated faces carry most of the silhouette. Keep those
+// dimensions and material tags in the same frame as the articulated car.
+export function distantBody(variant){
+  const part=new Part()
+  const {coupe,wagon,rear,roofStart,roofEnd,top,post,taper,shoulder}=profile(variant)
+  const timber=finish(0x81482b,.37,.04,-6)
+  const stations=[nose,-1.76,doorFront,rear,tail]
+  const belt=z=>shoulder(z)+.075
+  const edge=z=>.804-.06*clamp((z-1.8)/.38,0,1)
+  const eaves=.804-taper
+  const roof=(x,z,rise=0)=>[x*eaves,top+(1-x*x)*(.079+rise),z]
+  part.patch(enamel,[roofStart,(roofStart+roofEnd)/2,roofEnd].map((z,i)=>
+    [-1,0,1].map(x=>roof(x,z,i===1?(coupe ? .021 : wagon ? .011 : .055):0))),true)
+  const skin=(s,z)=>{
+    const x=(z===nose || z===tail) ? .831 : .94
+    return [[s*(x-.044),bottom,z],[s*x,shoulder(z)-.049,z],[s*edge(z),belt(z),z]]
+  }
+  for(const s of [-1,1]){
+    part.patch(enamel,stations.map(z=>skin(s,z)),s<0)
+    const bottomEdge=(z)=>[s*edge(z),belt(z),z]
+    const topEdge=z=>roof(s,z)
+    const pane=(mat,a,b,c,d)=>part.quad(mat,bottomEdge(a),topEdge(b),topEdge(c),bottomEdge(d))
+    pane(enamel,doorFront,roofStart,roofStart+.066,doorFront+.066)
+    pane(glass,doorFront+.066,roofStart+.066,post,doorRear)
+    pane(trim,doorRear,post,post+.067,doorRear+.067)
+    const quarter=coupe ? .59 : wagon ? .86 : .73
+    const low=mix(doorRear+.067,rear,quarter),high=mix(post+.067,roofEnd,quarter)
+    pane(glass,doorRear+.067,post+.067,high,low)
+    pane(enamel,low,high,roofEnd,rear)
+    if(wagon){
+      part.quad(timber,[s*.949,.42,-1.77],[s*.949,.864,-1.77],[s*.949,.894,1.77],[s*.949,.42,1.77])
+      part.quad(alloy,[s*.565,1.552,-.23],[s*.565,1.66,-.23],[s*.565,1.66,1.58],[s*.565,1.552,1.58])
+    }
+    // Only the bottom tread is exposed beyond the body. Front and rear
+    // views still see the full tyre width. The outer discs sit just proud
+    // of the side panel, with a dark edge representing the wheel opening.
+    for(const z of [-axle,axle]){
+      const tyre=(x,r,a)=>[s*x,radius+r*Math.sin(a),z+r*Math.cos(a)]
+      part.patch(tread,steps(4,t=>[tyre(.717,radius,-pi*t),tyre(.959,radius,-pi*t)]),s>0)
+      for(const [mat,x,r] of [[tire,.96,radius],[variant===0?graphite:alloy,.967,.201]]){
+        const ring=steps(7,(_,i)=>tyre(x,r,i*pi/4))
+        for(let i=1;i<7;i+=2)part.quad(mat,ring[0],ring[i],ring[i+1],ring[i+2])
+      }
+    }
+    const mirror=mirrorPose(variant,s)
+    part.quad(trim,[s*.82,mirror.y-.082,-.52],[s*1.082,mirror.y-.06,-.52],
+      [s*1.082,mirror.y+.061,-.52],[s*.886,mirror.y+.061,-.52])
+  }
+  part.quad(black,[-.791,bottom,nose],[.791,bottom,nose],[.791,bottom,tail],[-.791,bottom,tail])
+  for(const dir of [-1,1]){
+    const front=dir<0,z=front?nose:tail,base=front?doorFront:rear
+    const deck=at=>[-1,0,1].map(x=>[x*edge(at),belt(at)+.026*(1-x*x),at])
+    part.patch(enamel,(front?[z,-1.76,base]:[base,z]).map(deck),true)
+    part.patch(glass,[deck(base),[-1,0,1].map(x=>roof(x,front?roofStart:roofEnd))],front)
+    part.patch(enamel,[skin(-1,z),skin(1,z)],!front)
+    part.patch(enamel,[deck(z),[-1,0,1].map(x=>[x*edge(z),belt(z),z])],!front)
+    // Flatten the grille and lamp faces onto their own planes. Separate
+    // depths keep the lenses readable even in the long downhill view.
+    const band=(mat,x,y,w,h,d)=>{
+      const p=z+dir*d
+      part.quad(mat,[x-w/2,y-h/2,p],[x+w/2,y-h/2,p],[x+w/2,y+h/2,p],[x-w/2,y+h/2,p])
+    }
+    if(coupe || wagon)band(chrome,0,wagon ? .358 : .423,1.735,wagon ? .142 : .084,.064)
+    if(front){
+      band(grille,0,coupe ? .556 : .612,1.651,.241,.022)
+      if(!coupe)band(grille,0,.327,.92,.148,.04)
+    }else{
+      if(wagon)band(timber,0,.687,1.24,.425,.024)
+      else if(coupe){
+        band(trim,0,.616,1.666,.261,.025)
+        part.box(black,0,.975,2.092,1.70,.075,.176)
+      }else band(led,0,.8,1.49,.021,.037)
+      band(white,0,.619,.435,.219,.07)
+    }
+    for(const s of [-1,1]){
+      if(front && coupe){
+        for(const x of [.504,.704])band(lamp,s*x,.558,.139,.138,.051)
+        band(amber,s*.733,.327,.141,.045,.039)
+      }else if(front && wagon){
+        band(lamp,s*.607,.65,.382,.156,.076)
+        band(amber,s*.607,.532,.37,.044,.076)
+      }else if(front)band(running,s*.615,.626,.441,.044,.043)
+      else if(coupe)for(const x of [.359,.539,.719])band(red,s*x,.617,.155,.168,.054)
+      else if(wagon){
+        band(led,s*.731,.597,.17,.191,.062)
+        band(amber,s*.731,.836,.166,.082,.055)
+      }else{
+        band(ruby,s*.561,.744,.566,.129,.03)
+        band(led,s*.561,.774,.566,.044,.058)
+      }
+    }
+  }
+  return part.geometry()
 }

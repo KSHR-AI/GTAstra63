@@ -81,6 +81,8 @@ Choose [Wharf round trip](http://127.0.0.1:4173/?replay=wharf&quality=max&refere
 
 The checker also launches a [90-second loop](http://127.0.0.1:4173/?replay=corner&quality=max&reference) around the starting block, a 30-minute session with live controls and [rendering diagnostics](docs/render-cost.md). Use the loop to inspect the walk around the coupe, door transfer, hill turn, parking and return to the sidewalk. Compare matching routes and builds separately.
 
+Use **Startup and first input** to compare a cold launch with a warm one. **Wharf memory check** repeats the full route ten times without reloading. Download the JSON and open it in the checker to compare tracked WebGL storage, geometry, textures and programs after each return. Both checks run locally. See [startup and memory](docs/benchmark.md#check-startup-and-memory) for the procedure and measurement limits.
+
 ## Graphics comparisons
 
 Open **Camera comparisons** in **Astra Performance.html** and choose Max or Air for each view. You can also append `&reference&quality=max` or `&reference&quality=air` to the URLs below for a fixed 1920 × 1080 or 1280 × 720 drawing buffer. Without `&reference`, the window size and graphics limits determine the resolution. Keep the tab in front and use the same display settings on repeat runs.

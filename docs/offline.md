@@ -4,6 +4,8 @@ Open the production game over HTTPS or on localhost in a regular browser tab. Op
 
 The game starts while the pack downloads. A status of `installing` means the check is still running. With `failed` or `unsupported`, online play can continue. Check site storage permissions, available space and network access, then reload online. Browsers can evict stored files or clear them when leaving private browsing. Reopen online to restore the pack.
 
+If a first visit is interrupted before the game script loads, reconnect and choose **Try again** on the launch screen. This reloads the same address and leaves manual saves in place.
+
 ## Update during play
 
 The hosted game checks for changes at launch, when the tab regains focus or reconnects, and every five minutes while visible. An update appears in **Pause** once the browser has installed the new pack. Choose **Update game** and then **Restart and update**, or select **Later** to keep playing. Finish entering or leaving a vehicle before restarting. The game keeps a one-use copy of your position and cars in tab storage for up to three minutes. You resume at rest with the manual save untouched. Save manually before closing the tab. A confirmed restart reloads only that tab. Other tabs keep running their current game until you restart them or close them.

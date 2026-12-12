@@ -145,6 +145,29 @@ function roadWear(ctx,size,random){
   }
 }
 
+// RG8 has no hardware sRGB decode. Convert the canvas before generating
+// mipmaps so filtering takes place in linear light, like the original map.
+const linearByte=Float32Array.from({length:256},(_,i)=>
+  255*new T.Color().setRGB(i/255,0,0,T.SRGBColorSpace).r)
+
+function pavingMask(pixels,size){
+  const data=new Uint8Array(size*size*2)
+  for(let i=0;i<pixels.length;i+=4){
+    const alpha=pixels[i+3]
+    // Unpainted holes in a transparent canvas have black RGB.
+    if(alpha)data[i/2]=Math.round(.2126*linearByte[pixels[i]]+
+      .7152*linearByte[pixels[i+1]]+.0722*linearByte[pixels[i+2]])
+    data[i/2+1]=alpha
+  }
+  const map=new T.DataTexture(data,size,size,T.RGFormat)
+  map.flipY=true
+  map.generateMipmaps=true
+  map.magFilter=T.LinearFilter
+  map.minFilter=T.LinearMipmapLinearFilter
+  map.needsUpdate=true
+  return map
+}
+
 // Deterministic, tileable paving maps with embedded seams, repairs and aggregate.
 function paving(kind){
   const canvas=document.createElement('canvas')
@@ -186,7 +209,7 @@ function paving(kind){
         const film=T.MathUtils.smoothstep(pit,-20,3)
         grain=grain*.63-107*(1-film)
       } else if(road) {
-        // The opaque street has a spare alpha channel. Store the wear
+        // The opaque street has a spare canvas alpha channel. Store the wear
         // before adding grain so the shader can distinguish worn paths
         // and overbanded cracks from dark stones in the asphalt itself.
         pixels.data[i+3]=Math.max(64,pixels.data[i]*(255/198))
@@ -196,10 +219,15 @@ function paving(kind){
     }
     for(let j=0;j<3;j++)pixels.data[i+j]+=grain
   }
-  ctx.putImageData(pixels,0,0)
-  const map=new T.CanvasTexture(canvas)
+  let map
+  if(road||paint){
+    map=pavingMask(pixels.data,size)
+  }else{
+    ctx.putImageData(pixels,0,0)
+    map=new T.CanvasTexture(canvas)
+    map.colorSpace=T.SRGBColorSpace
+  }
   map.wrapS=map.wrapT=T.RepeatWrapping
-  map.colorSpace=T.SRGBColorSpace
   map.anisotropy=8
   return map
 }
@@ -228,6 +256,16 @@ function paintEdges() {
   return map
 }
 
+// The canvas is neutral except for the warm rubber and gutter stains.
+// Approximate their small tint from the wear mask in both street views.
+export const asphaltMap=`
+  #ifdef USE_MAP
+    vec2 roadSample=texture2D(map,vMapUv).rg;
+    vec3 stain=1.+vec3(.08,-.013,-.12)*(1.-roadSample.g);
+    diffuseColor.rgb*=roadSample.r*stain;
+  #endif
+`
+
 // A second, rotated sample adds coarser rock and dust between the grains.
 // Contrast survives mip filtering from both the chase and foot cameras.
 function asphaltDetail(shader) {
@@ -245,7 +283,7 @@ function asphaltDetail(shader) {
     roughnessFactor += .28*(coarse.g-.81) - .11*chips;
     float tar = 0.;
     #ifdef HYDE_TRACKS
-      float wear = sampledDiffuseColor.a;
+      float wear = roadSample.g;
       float polish = 1.-smoothstep(.78,.996,wear+.18*(coarse.a-.5));
       roughnessFactor -= .089*polish;
       float brokenEdge = .032*(coarse.r-.5) + .021*(mineral-.37);
@@ -276,11 +314,14 @@ function asphaltDetail(shader) {
 function wornPaint(material,road) {
   material.onBeforeCompile=shader=>{
     shader.uniforms.streetWear={value:road}
-    shader.fragmentShader='uniform sampler2D streetWear;\n'+shader.fragmentShader.replace(
-      '#include <alphamap_fragment>',`
+    shader.fragmentShader='uniform sampler2D streetWear;\n'+shader.fragmentShader
+      .replace('#include <map_fragment>',`
+      diffuseColor *= texture2D(map,vMapUv).rrrg;
+    `).replace('#include <alphamap_fragment>',`
       #include <alphamap_fragment>
-      vec4 bond=texture2D(streetWear,vMapUv*(7.19/60.)+.5);
-      float abrasion=smoothstep(.46,.76,bond.a)*smoothstep(.095,.31,bond.r);
+      vec2 bond=texture2D(streetWear,vMapUv*(7.19/60.)+.5).rg;
+      bond.r*=1.+.08*(1.-bond.g);
+      float abrasion=smoothstep(.46,.76,bond.g)*smoothstep(.095,.31,bond.r);
       float edge = smoothstep(.31,.5,abs(vAlphaMapUv.x-.5));
       abrasion *= 1.-edge*(1.-smoothstep(.24,.63,bond.r));
       diffuseColor.a *= abrasion;
@@ -459,7 +500,10 @@ export function streetMaterials(weather) {
   const worn={...porous,vertexColors:true,bumpScale:.5,alphaTest:.51,alphaMap:paintEdges(),specularIntensity:.33}
   const asphalt=surface('#676a6e',road,{...porous,roughness:.98,specularIntensity:.54})
   asphalt.defines.HYDE_TRACKS=1
-  asphalt.onBeforeCompile=asphaltDetail
+  asphalt.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',asphaltMap)
+    asphaltDetail(shader)
+  }
   const patchMap=detailMap('patch')
   patchMap.channel=1
   const patch=surface('#ffffff',patchMap,{...porous,alphaTest:.48,bumpScale:.69,roughness:.91,specularIntensity:.48})
