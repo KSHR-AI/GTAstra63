@@ -1,13 +1,17 @@
 import { Euler, MathUtils, Quaternion } from 'three'
 import { rearView } from './rear-view.js'
 import { createCockpit } from './cockpit.js'
+import { createWindscreen } from './windscreen.js'
 
-export function driverCamera(camera,player,chase) {
+export function driverCamera(camera,player,chase,weather) {
   const head=player.getObjectByName('head')
   const turn=new Euler(0,0,0,'YXZ'), offset=new Quaternion()
-  let cockpit, current, mirror
+  let cockpit, current, mirror, screen
+  const panes=[]
   function detach() {
     if(!current)return
+    screen?.object.removeFromParent()
+    screen=null
     cockpit.object.removeFromParent()
     current.windowGlass.visible=true
     head.visible=true
@@ -30,6 +34,16 @@ export function driverCamera(camera,player,chase) {
       // The driver's own glass has reflections designed for exterior views.
       parts.windowGlass.visible=false
       head.visible=false
+    }
+    if(weather?.rain.value>.001){
+      if(!screen){
+        screen=panes[ride.variant]??=createWindscreen(parts,weather)
+        cockpit.object.add(screen.object)
+      }
+      screen.update()
+    }else if(screen){
+      screen.object.removeFromParent()
+      screen=null
     }
     // The grade gauge reads the axle plane, without the cabin's spring motion.
     cockpit.update(speed,steering,ride.variant,time,ride.obj.rotation.x)

@@ -37,6 +37,8 @@ test('each camera comparison records both reference buffers without gameplay inp
       for (let i=0;i<=1800;i++) frame(123.45+i*100)
       const report = JSON.parse(JSON.stringify(window.astraReport))
       assert.equal(report.type,'camera')
+      assert.equal(report.weather,'clear')
+      assert.equal(report.light,'afternoon')
       assert.equal(report.frames,1800)
       assert.equal(report.seconds,180)
       assert.equal(report.cameraSamples.length,181)
@@ -60,19 +62,22 @@ test('each camera comparison records both reference buffers without gameplay inp
 })
 
 test('camera validation rejects mixed report types, missing samples, wrong paths and altered timing', async t => {
-  const {frame} = await harness(t)('hill','max','&smoke&stress=2')
+  const {frame} = await harness(t)('hill','max','&smoke&stress=2&weather=fog&light=noon')
   for (const time of [22,47,1122,8100]) frame(time)
   const report = window.astraReport
   assert.deepEqual(report.intervalsMs, [25,1075,6978])
   assert.deepEqual(report.cameraSamples.map(sample=>sample.frame), [0,2,3])
   assert.equal(report.actors,2)
+  assert.equal(report.weather,'fog')
+  assert.equal(report.light,'noon')
+  assert.deepEqual(report.warnings,['Non-reference weather','Non-reference lighting'])
   assert.equal(checkDrive(report).status,'DIAGNOSTIC')
   for (const damage of [
     r=>r.seconds=180, r=>r.route='downtown', r=>r.route='drive', r=>r.type='live',
     r=>r.inputs=[], r=>r.cameraSamples.pop(), r=>r.cameraSamples[1].position[0]=30,
     r=>r.cameraSamples[1]=null, r=>r.settings[0].viewport=null, r=>r.intervalsMs[0]=null,
     r=>r.elapsedMs=8000, r=>r.p95ms=1, r=>r.medianFps=600, r=>r.stallsOver100ms=0,
-    r=>r.device.renderer={toString:false}
+    r=>r.device.renderer={toString:false}, r=>r.weather='clear', r=>r.settings[0].light='afternoon'
   ]) {
     const copy = structuredClone(report)
     damage(copy)

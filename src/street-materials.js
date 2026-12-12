@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {gardenFinish} from './garden-paving.js'
 import {aggregate,ironFinish,weathering} from './street-grit.js'
+import {wetPaving} from './wet-paving.js'
 
 // Bake wheel paths and gutter grime into a single city block of road.
 function roadWear(ctx,size,random){
@@ -435,7 +436,7 @@ function detailMap(kind) {
   return map
 }
 
-export function streetMaterials() {
+export function streetMaterials(weather) {
   function surface(color,map,options={}) {
     return new T.MeshPhysicalMaterial({color,map,roughness:.95,specularIntensity:.23,side:T.DoubleSide,...options})
   }
@@ -464,7 +465,7 @@ export function streetMaterials() {
   const patch=surface('#ffffff',patchMap,{...porous,alphaTest:.48,bumpScale:.69,roughness:.91,specularIntensity:.48})
   patch.onBeforeCompile=asphaltDetail
   const steel=ironFinish('rail'),iron=ironFinish('cover')
-  return {
+  return wetPaving({
     asphalt,
     white:wornPaint(surface('#d8d3c5',paint,worn),road),
     yellow:wornPaint(surface('#e6ae54',paint,worn),road),
@@ -482,5 +483,5 @@ export function streetMaterials() {
     border:gardenFinish('border'),
     stone:gardenFinish('stone'),
     masonry:gardenFinish('masonry')
-  }
+  },weather)
 }

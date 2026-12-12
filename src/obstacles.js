@@ -12,10 +12,10 @@ export function resetObstacles(){
 }
 
 // halfZ extends the centre line along Z, e.g. for a slatted pier bench.
-export function record(x,z,radius,halfZ=0){
+export function record(x,z,radius,halfZ=0,top=Infinity){
   const id=key(cell(x),cell(z))
   if(!cells.has(id))cells.set(id,[])
-  cells.get(id).push({x,z,radius,halfZ})
+  cells.get(id).push({x,z,radius,halfZ,top})
   reach=Math.max(reach,radius+halfZ)
 }
 
@@ -37,9 +37,12 @@ export function obstaclesNear(x,z,range,result=nearby){
   return result
 }
 
-export function hitsObstacle(x,z,r,heading=0){
+export function hitsObstacle(x,z,r,heading=0,base=-Infinity){
   if(!cells.size)return false
-  if(r<=1)return obstaclesNear(x,z,r,contacts).length>0
+  if(r<=1){
+    for(const object of obstaclesNear(x,z,r,contacts))if(object.top>=base)return true
+    return false
+  }
 
   // Match traffic's vehicle capsule. The 2.2 m clearance used for buildings
   // would otherwise catch parallel-parked cars on poles along the curb.

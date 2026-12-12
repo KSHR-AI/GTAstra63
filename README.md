@@ -32,12 +32,18 @@ Press **Esc** or the pause button to save, load, restart, switch graphics, reduc
 
 On a standard gamepad use the left stick to move and steer, the right stick to look, right and left triggers to accelerate and reverse, A to jump or brake, B to sprint, Y to enter or exit, X to switch cameras, RB for the cable car and Menu to pause. Select opens the map. Left and right on the directional pad switch map layers. Move up or down on the directional pad to select a destination and press A to navigate or B to go back. Some browsers need a keyboard or mouse gesture to enable sound.
 
+## Weather
+
+Press **V** in free roam or open **Esc → Weather** to switch between Clear, Fog and Rain. The shortcut can be remapped. Clouds, visibility, pavement, pedestrians and sound change together over several seconds of play. The road stays wet briefly after a shower. Pausing freezes the transition. The browser remembers changes when storage is available. A direct link with `?weather=clear`, `?weather=fog` or `?weather=rain` overrides that choice for the visit.
+
+Start on [Lombard in rain](http://127.0.0.1:4173/?view=arcade&weather=rain), look across [the downtown park at noon](http://127.0.0.1:4173/?view=plaza&light=noon) or try the [estate in rain](http://127.0.0.1:4173/?view=wagon&weather=rain&camera=driver). Press **E** at the estate to look through the wet windshield. Wipers run automatically in the driver’s view. Reduced motion softens the falling rain and hides splashes and tire spray. Weather affects visibility and sound. Driving physics stay consistent across conditions.
+
 ## Graphics modes
 
 Press **G** or click **Graphics** in the bottom right to switch while playing. The browser remembers your selection when local storage is available. A direct link overrides that preference for the visit.
 
-- `/?quality=max` is the default. It renders up to 1920 pixels wide with a 2048 × 2048 shadow map, screen-space contact shading, sky glow and local reflections of the street on nearby cars.
-- `/?quality=air` keeps the same city, traffic and controls. It fits the scene inside 1280 × 800, uses a 1024 × 1024 shadow map and limits detailed building trim to nearby, visible façades. Buildings still cast shadows. The HUD stays at full size.
+- `/?quality=max` is the default. It renders up to 1920 pixels wide with a 2048 × 2048 shadow map, screen-space contact shading, sky glow and local reflections of the street on nearby cars. Wet streets also reflect moving traffic and nearby buildings.
+- `/?quality=air` keeps the same city, traffic and controls. It fits the scene inside 1280 × 800, uses a 1024 × 1024 shadow map and limits detailed building trim to nearby, visible façades. Buildings still cast shadows. Rain uses half the particles and a filtered environment reflection on the street. The HUD stays at full size.
 
 Both modes run locally in WebGL 2. They use the same download. The settings target different rendering budgets, and frame rates depend on the device and browser.
 

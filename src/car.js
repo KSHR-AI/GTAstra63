@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { carWeather, lampControl, roadLamps, waterFilm } from './rain-car.js'
 import { axle, bodywork, doorFront, hinge, radius, seat, track, wheelGeometry } from './car-model.js'
 
 // Six rows of five bits fit in a single integer per character. Traffic can
@@ -24,11 +25,13 @@ function registration(id) {
 // Pack material properties into the mesh so the entire opaque body, including
 // the cabin and lenses, needs one draw. Each car has its own paint and lamp
 // uniforms while all the cars of each variant share geometry and programs.
-function finish(color,brake,distant=false,plate) {
+function finish(color,brake,distant=false,plate,weather) {
   const Material=distant?T.MeshPhongMaterial:T.MeshStandardMaterial
   const surface=new Material({vertexColors:true,side:T.DoubleSide})
   surface.shadowSide=T.BackSide
+  if(weather)surface.defines={...surface.defines,ASTRA_WEATHER:1}
   surface.onBeforeCompile=shader=>{
+    if(weather)Object.assign(shader.uniforms,weather)
     shader.uniforms.paint={value:new T.Color(color)}
     shader.uniforms.brake=brake
     shader.uniforms.registration={value:plate || new Int32Array(6)}
@@ -71,7 +74,8 @@ function finish(color,brake,distant=false,plate) {
           transformed.x *= 1. + .062 * (1.-smoothstep(.0,.084,vClearance));
         #endif
       `)
-    shader.fragmentShader='uniform vec3 paint; uniform float brake;\n'+varying+
+    const rain=weather ? lampControl+(distant?'':waterFilm) : ''
+    shader.fragmentShader=rain+'uniform vec3 paint; uniform float brake;\n'+varying+
       shader.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
         bool enamel = vFinish.z < -.5 && vFinish.z > -1.5;
@@ -267,8 +271,29 @@ function finish(color,brake,distant=false,plate) {
             #endif
           #endif
         #endif
+        #ifdef ASTRA_WEATHER
+          // Clear lenses only. The wagon has a neutral reflector below
+          // the normal emission threshold, so check colour as well.
+          float lights = headlights();
+          if (lights>0.) {
+            if (vPanel.z < -1.96 && vFinish.z>.25 && diffuseColor.b>.18) {
+              glow += lights*(2.3+1.7*glow);
+            } else if (stopLight) {
+              glow += lights*.34;
+            }
+          }
+        #endif
         totalEmissiveRadiance += diffuseColor.rgb * glow;
-      `).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vFinish.x + dirt*.38;')
+      `).replace('#include <roughnessmap_fragment>', `
+        float roughnessFactor = vFinish.x + dirt*.38;
+        #ifdef ASTRA_WEATHER
+          float film = max(carRain,carWet);
+          if (film>.001 && (enamel || vFinish.y>.6)) {
+            roughnessFactor *= 1.-.28*film;
+            diffuseColor.rgb *= 1.-.078*film;
+          }
+        #endif
+      `)
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFinish.y;')
       .replace('#include <opaque_fragment>',`
         #if defined(STANDARD) && defined(USE_ENVMAP)
@@ -277,12 +302,28 @@ function finish(color,brake,distant=false,plate) {
           // without changing the material or baking highlights into the mesh.
           if (enamel) {
             vec3 eye = normalize(vViewPosition);
-            float grazing = 1. - clamp(dot(eye,normal),0.,1.);
+            vec3 coatNormal = normal;
+            vec4 drops = vec4(0.);
+            #ifdef ASTRA_WEATHER
+              if (film>.001) {
+                drops = waterFilm(vPanel,film);
+                coatNormal = normalize(normal+vec3(.67*drops.xy,0.));
+              }
+            #endif
+            float grazing = 1. - clamp(dot(eye,coatNormal),0.,1.);
             float coat = (.066 + .86*pow(grazing,5.)) * (1.-dirt);
-            vec3 reflected = getIBLRadiance(eye,normal,.055+dirt*.32);
-            // Keep the gold flake below a neutral clear surface. The latter
-            // replaces more of the base as the panel turns edge-on.
+            float blur = .045+dirt*.32;
+            #ifdef ASTRA_WEATHER
+              blur *= 1.-.32*film;
+              coat = mix(coat,1.,.043*film+.37*drops.z);
+            #endif
+            vec3 reflected = getIBLRadiance(eye,coatNormal,blur);
+            // The flake rides under the clear layer. Only the brightest
+            // flecks pick up the incident light, fading at chase distance.
+            float sparkle = smoothstep(.83,1.,grain)*fine*(1.-dirt);
+            outgoingLight += reflected*(.012+.086*sparkle);
             outgoingLight = mix(outgoingLight,reflected,coat);
+            outgoingLight += vec3(.44,.51,.58)*drops.w;
           } else if (vFinish.y > .6) {
             outgoingLight *= 1.05 - dirt*.31;
           }
@@ -296,13 +337,23 @@ function finish(color,brake,distant=false,plate) {
   return surface
 }
 
-function glazing(heated) {
+function glazing(heated,weather) {
   const glass=new T.MeshStandardMaterial({
     color:0x17242d,roughness:.072,metalness:.07,transparent:true,opacity:.29,
     depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
   })
   if(heated)glass.defines.ASTRA_HEATED_GLASS=1
+  if(weather)glass.defines.ASTRA_WEATHER=1
   glass.onBeforeCompile=shader=>{
+    if(weather){
+      Object.assign(shader.uniforms,weather)
+      const position='varying vec3 vGlassPanel;\n'
+      shader.vertexShader=position+shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        vGlassPanel = position;
+      `)
+      shader.fragmentShader=position+lampControl+waterFilm+shader.fragmentShader
+    }
     if(heated) {
       const varying='varying vec2 vBacklight;\n'
       shader.vertexShader=varying+shader.vertexShader.replace('#include <begin_vertex>',`
@@ -313,11 +364,19 @@ function glazing(heated) {
     }
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
       vec3 eye = normalize(vViewPosition);
+      #ifdef ASTRA_WEATHER
+        float film = max(carRain,carWet);
+        vec4 drops = vec4(0.);
+        if (film>.001) {
+          drops = waterFilm(vGlassPanel,film);
+          normal = normalize(normal+vec3(drops.xy*.94,0.));
+        }
+      #endif
       float grazing = 1. - clamp(dot(normal,eye),0.,1.);
       diffuseColor.a += .54 * grazing * grazing;
       #ifdef USE_ENVMAP
         vec3 mirror = getIBLRadiance(eye,normal,.052);
-        outgoingLight += mirror * (.17 + .61*grazing*grazing);
+        outgoingLight += mirror * (.22 + .60*grazing*grazing);
       #endif
       #ifdef ASTRA_HEATED_GLASS
         vec2 texel = max(fwidth(vBacklight),vec2(.0001));
@@ -342,6 +401,13 @@ function glazing(heated) {
           diffuseColor.a = mix(diffuseColor.a,.95,max(bus,wire*.63));
         }
       #endif
+      #ifdef ASTRA_WEATHER
+        if (film>.001) {
+          outgoingLight *= 1.-.34*drops.z;
+          outgoingLight += vec3(.72,.82,.92)*(1.6*drops.w+.074*drops.z);
+          diffuseColor.a = mix(diffuseColor.a,.91,.48*drops.z+.077*film);
+        }
+      #endif
       #include <opaque_fragment>
     `)
   }
@@ -355,12 +421,22 @@ const contactPlane=new T.PlaneGeometry(4*track,5*axle,4,10).rotateX(-Math.PI/2)
 const shadow=new T.ShaderMaterial({
   transparent:true,depthWrite:false,
   vertexShader:`varying vec2 offset;
+    #ifdef ASTRA_WEATHER
+      ${lampControl}
+    #endif
     #ifdef CONTACT_GRID
       uniform vec4 heights;
     #endif
     void main(){
       offset = position.xz;
       vec3 p = position;
+      #ifdef ASTRA_WEATHER
+        if (offset.y < -2.8 && headlights()>0.) {
+          p.z = -5.1;
+          p.x *= 1.39;
+          offset = p.xz;
+        }
+      #endif
       #ifdef CONTACT_GRID
         vec2 t = clamp(.5 + .5*offset/vec2(${track},${axle}),0.,1.);
         vec2 side = mix(heights.xy,heights.zw,t.y);
@@ -369,6 +445,9 @@ const shadow=new T.ShaderMaterial({
       gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
     }`,
   fragmentShader:`varying vec2 offset;
+    #ifdef ASTRA_WEATHER
+      ${lampControl}
+    #endif
     #ifdef CONTACT_GRID
       uniform float brake;
     #endif
@@ -385,8 +464,23 @@ const shadow=new T.ShaderMaterial({
       float contact = .96 * (1. - smoothstep(.128,.327,patchDistance));
       gl_FragColor = vec4(.009,.007,.014,max(contact,.80*(1.-smoothstep(.07,.74,d))));
       #endif
+      #ifdef ASTRA_WEATHER
+        ${roadLamps}
+      #endif
     }`,
 })
+
+const trafficShadows=new WeakMap()
+function trafficShadow(weather,uniforms){
+  if(!weather)return shadow
+  if(!trafficShadows.has(weather)){
+    const material=shadow.clone()
+    material.defines.ASTRA_WEATHER=1
+    material.uniforms=uniforms
+    trafficShadows.set(weather,material)
+  }
+  return trafficShadows.get(weather)
+}
 
 const models=new Map()
 const pose=new T.Object3D()
@@ -443,7 +537,8 @@ function suspension(shell,wheels,steeringWheel,brake) {
   return {drive,contact,wheelHeights}
 }
 
-export function car(color=0xcb3524,variant=0,id=variant) {
+export function car(color=0xcb3524,variant=0,id=variant,weather) {
+  const uniforms=carWeather(weather)
   if(!models.has(variant))models.set(variant,{
     ...bodywork(variant,true),distant:bodywork(variant,false),wheel:wheelGeometry(variant)
   })
@@ -453,8 +548,8 @@ export function car(color=0xcb3524,variant=0,id=variant) {
   const hero=variant===0 && id===0
   const plate=hero?'BAY63':registration(id)
   const digits=hero ? null : Int32Array.from([...plate],c=>masks[c].reduce((n,row)=>(n<<5)|row))
-  const paint=finish(color,brake,false,digits)
-  const windowGlass=glazing(variant===0||variant===2)
+  const paint=finish(color,brake,false,digits,uniforms)
+  const windowGlass=glazing(variant===0||variant===2,uniforms)
   const wheelFinish=finish(0xffffff,{value:0})
   wheelFinish.defines.ASTRA_WHEEL=1
   if(variant===0)paint.defines.ASTRA_COUPE=wheelFinish.defines.ASTRA_COUPE=1
@@ -490,15 +585,16 @@ export function car(color=0xcb3524,variant=0,id=variant) {
   wheels.instanceMatrix.setUsage(T.DynamicDrawUsage)
   const springs=suspension(cabin,wheels,steering,brake)
   const detailedContact=hero || (variant===2 && id===59)
-  const blob=new T.Mesh(detailedContact?contactPlane:plane,detailedContact?shadow.clone():shadow)
+  const blob=new T.Mesh(detailedContact?contactPlane:plane,detailedContact?shadow.clone():trafficShadow(weather,uniforms))
   if(detailedContact){
     blob.material.defines.CONTACT_GRID=1
-    blob.material.uniforms={brake,heights:{value:springs.wheelHeights}}
+    if(weather)blob.material.defines.ASTRA_WEATHER=1
+    blob.material.uniforms={brake,heights:{value:springs.wheelHeights},...uniforms}
   }
   blob.position.y=detailedContact ? .019 : .015
   near.add(cabin,wheels,blob)
   group.addLevel(near,0)
-  group.addLevel(panel(model.distant,finish(color,brake,true)),32,.12)
+  group.addLevel(panel(model.distant,finish(color,brake,true,null,uniforms)),32,.12)
   group.userData={...springs,cabin,door,seat,reflectionMaterials,windowGlass,plate}
   return group
 }

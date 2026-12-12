@@ -6,19 +6,22 @@ import {streetElevations} from './victorianReflections.js'
 import {wharfShop,wharfMaterial,marketShed} from './wharf-shops.js'
 import {cornerAddress,cornerMatrix,cornerShop} from './shopfronts.js'
 import {shopMaterial} from './shop-paint.js'
+import {paintRooms,paintDisplay,cityMaterial} from './city-windows.js'
 
 const colors = [
-  ['#77b7b4', '#fff1ce', '#254e63'], ['#df8468', '#ffefd4', '#733e42'],
-  ['#ecb85c', '#fff5d6', '#446658'], ['#7f9fc0', '#fff2d8', '#30435e'],
-  ['#c19498', '#ffe4bd', '#624352'], ['#d7d3ba', '#fff7df', '#567f7b'],
+  ['#719d9a', '#f6ead6', '#254e55'], ['#c87f67', '#f6e8d4', '#733e42'],
+  ['#d5ac6d', '#fff5d6', '#446658'], ['#7e96ac', '#fff2de', '#30435e'],
+  ['#b58e8b', '#f8e4c6', '#624352'], ['#d2cbb4', '#fff7df', '#567f7b'],
   ['#c77656', '#ffdcac', '#654438'], ['#ccc6b2', '#eee7d8', '#445765']
 ]
+const masonry=['#9c6855','#ae9481','#b47860','#857d72','#beae97','#9c7466','#ab6a51','#c8beb1']
 const stores = ['PACIFIC BOOKS', 'SUNSET COFFEE', 'BAY MARKET', 'LUCKY NOODLES', 'FERRY RECORDS', 'TIDE & CO.']
 const awnings = ['#224a4b', '#a44231', '#286751', '#a53528', '#244265', '#313541']
 
 // A building shares one atlas across every floor, including the angled bay panels.
 function facade(index, shop, downtown, random) {
-  const [wall, trim, accent] = colors[index]
+  const [wood, trim, accent] = colors[index]
+  const wall=downtown?masonry[index]:wood
   const canvas = document.createElement('canvas')
   canvas.width = 512
   canvas.height = 1024
@@ -34,7 +37,8 @@ function facade(index, shop, downtown, random) {
     rect(x, y, w, h, g)
   }
   function windowPane(x, y, w, h) {
-    rect(x + 2, y + 3, w, h + 4, '#17273444')
+    fade(x-5,y+h+2,w+10,13,'#261a1b89','#231a1600')
+    rect(x-2,y-1,w+6,h+4,'#17273465')
     rect(x, y, w, h, trim)
     rect(x + 3, y + 3, w - 6, h - 6, accent)
     const lit = random() < .13
@@ -72,27 +76,44 @@ function facade(index, shop, downtown, random) {
     ctx.translate(0, type * 200)
     rect(0, 0, 512, 200, wall)
     for (let y = 0; y < 200; y += 8) {
-      rect(0, y, 512, 1.5, '#231c212b')
-      rect(0, y + 1.5, 512, 1, '#ffffff32')
-      if (downtown) for (let x = (y % 16) * 1.3; x < 512; x += 21) rect(x, y, 1, 8, '#35243140')
+      rect(0, y, 512, 1, '#231c2123')
+      rect(0, y + 1, 512, 1, '#ffffff31')
+      if(downtown)for(let x=-21+(y%16)*1.3125;x<512;x+=21){
+        rect(x,y,1,8,'#39291d46')
+        const tone=(x*7+y*5+index*13)%27
+        if(tone<11)rect(x+1,y+1,20,7,tone<5?'#341b141d':'#ffe6c61c')
+      }
+    }
+    // Silt below exposed coping, patch repairs and individual board seams.
+    for(let j=0;j<72;j++){
+      const x=(j*191+index*47+type*71)%503,y=8*((j*7+index+type)%23)
+      rect(x,y,1+j%6,9+(x%31),'#493b2c12')
+      if(!downtown)rect(x+2,y+6,8+x%54,1,'#5e4f3d26')
+    }
+    if(downtown && type===1){
+      // Cast-stone piers between the double hung windows.
+      for(let j=0;j<=5;j++){
+        const x=512*j/5
+        rect(x-6,0,12,200,index%2?'#efe5ce38':'#381c1633')
+        rect(x-6,0,1,200,'#ffefce88')
+        rect(x+6,0,2,200,'#270f1263')
+        rect(x-11,157,22,8,'#e2c5a763')
+        rect(x-13,164,26,3,'#30141973')
+      }
+      fade(0,192,512,8,'#53332345','#f0d3ac77')
     }
     if (type === 0 && shop) {
       rect(0, 0, 512, 200, awnings[index])
       for (let x = 12; x < 500; x += 100) {
-        fade(x, 62, 88, 118, '#182235', '#577887')
-        for (let i = 0; i < 4; i++) {
-          rect(x + i * 20 + 5, 141 + random() * 10, 18, 21, '#e7b37376')
-        }
-        rect(x, 87, 88, 4, '#22242d')
-        rect(x + 43, 62, 3, 118, '#232531')
-        rect(x, 64, 88, 2, '#ffe1ae')
+        paintDisplay(ctx,rect,fade,index,x)
       }
       rect(0, 5, 512, 2, '#edd59c')
       rect(0, 43, 512, 2, '#edd59c')
-      ctx.font = 'bold 33px Georgia, serif'
+      ctx.font = ['bold 33px Georgia, serif','italic bold 36px Georgia, serif','bold 32px sans-serif'][index%3]
       ctx.textAlign = 'center'
       ctx.fillStyle = '#fff2cd'
       ctx.fillText(stores[index], 256, 36)
+      for(const x of [24,413])for(let j=0;j<3;j++)rect(x+j*9,18+j*6,74-j*18,2,'#e6bc81')
     } else if (type === 0) {
       for (const x of [42, 340, 414]) windowPane(x, 46, 56, 98)
       rect(158, 24, 126, 176, trim)
@@ -134,6 +155,7 @@ function facade(index, shop, downtown, random) {
     fade(0, 0, 512, 29, '#17182561', '#17182500')
     ctx.restore()
   }
+  paintRooms(ctx,rect,fade,index)
   const pixels = ctx.getImageData(0, 0, 512, 1000)
   for (let i = 0; i < pixels.data.length; i += 4) {
     const noise = (random() - .5) * 14
@@ -149,7 +171,7 @@ function facade(index, shop, downtown, random) {
 
 // Emit the architecture directly into indexed geometry. A single instanced
 // draw covers a whole family of houses, including trim, windows and roof.
-function model(index, shop, downtown, random) {
+function model(index, shop, downtown, random,weather) {
   const [, trim, accent] = colors[index]
   let vertices = [], indices = [], uvs = [], rgb = []
   const color = new THREE.Color()
@@ -158,6 +180,8 @@ function model(index, shop, downtown, random) {
     vertices.push(...a, ...b, ...c, ...d)
     indices.push(start, start + 1, start + 2, start, start + 2, start + 3)
     color.set(paint)
+    const under=(b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2])<0
+    if(under)color.multiplyScalar(.48)
     for (let i = 0; i < 4; i++) rgb.push(color.r, color.g, color.b)
     const top = tile < 0 ? 12 / 1024 : 1 - (tile * 200 + 2) / 1024
     const bottom = tile < 0 ? top : top - 196 / 1024
@@ -202,6 +226,16 @@ function model(index, shop, downtown, random) {
     wall(-w,back,-w,front,y,h,white,side)
     if (level <= 0) continue
     ledge(0, y - .14, front+.19, 9.93, .19, .22, trim)
+    // Narrow masonry string courses continue over the returns. Keep them
+    // inside the old cornice to preserve the shell bounds.
+    if(level===1 || (downtown && (level+index)%3===0)){
+      for(const s of [-1,1]){
+        const l=s>0?front:back,r=s>0?back:front
+        const x=s*(w+.077)
+        wall(x,l,x,r,y-.138,.176,trim)
+        face([x,y-.138,r],[x,y-.138,l],[s*w,y-.138,l],[s*w,y-.138,r],accent)
+      }
+    }
     if (bays) {
       for (const mid of [-2.42, 2.42]) {
         wall(mid-1.88,front,mid-.88,5.29,y,rise,white,2,98)
@@ -221,6 +255,12 @@ function model(index, shop, downtown, random) {
         wall(left,5.4,left+.045,5.4,y,.93,iron)
       }
       if (level > 1) {
+        // Join the treads to the stringer and the diagonal handrail.
+        for(const lift of [-.09,.76]){
+          const a=y-rise+lift
+          face([x-1.71,a,5.308],[x+1.65,a+rise,5.308],
+            [x+1.65,a+rise+.084,5.308],[x-1.71,a+.084,5.308],iron)
+        }
         for (let i = 0; i < 12; i++) {
           ledge(x-1.56+i*.27,y-rise+(i+1)*rise/12,5.28,.3,.07,.67,iron)
         }
@@ -229,13 +269,17 @@ function model(index, shop, downtown, random) {
   }
   for (const x of [-4.8,4.8]) box(x,plinth,front+.08,.2,stories*rise,.21,trim)
   if (shop) {
-    for (let i = 0; i < 22; i++) {
-      const l = -4.8+i*9.6/22, r = l + 9.6/22
-      const paint = i%2 ? '#f5dfb4' : awnings[index]
+    const stripeCount=[16,22,12,16,20,18][index]
+    for (let i = 0; i < stripeCount; i++) {
+      const l = -4.8+i*9.6/stripeCount, r = l + 9.6/stripeCount
+      const paint = index%3===2 || i%2===0 ? awnings[index] : '#ead9b9'
       const y = plinth + rise * .76
       face([l,y-.41,5.5],[r,y-.41,5.5],[r,y,front],[l,y,front],paint)
       wall(l,5.5,r,5.5,y-.6,.19,paint)
     }
+    const top=plinth+rise*.76
+    face([-4.8,top,front],[4.8,top,front],[4.8,top-.41,5.5],[-4.8,top-.41,5.5],awnings[index])
+    wall(-4.8,5.5,4.8,5.5,top-.638,.038,'#efd1a0')
     box(0,plinth-1.4,4.83,9.75,1.4,.8,'#b9aca1',false)
   } else {
     for (let i=0; i<4; i++) box(-.68,plinth-1.55,4.58+i*.24,2.56,1.55-i*.14,.25,'#b6a898',false)
@@ -364,10 +408,25 @@ function model(index, shop, downtown, random) {
       box(-.68,plinth-.04-step*.14,4.58+.24*step,2.49,.05,.31,'#e0d7c7',false)
     }
   } else {
+    const bronze='#c8a070'
+    const top=plinth+rise*.76
+    // A recessed sign fascia between raised mouldings. The jambs carry
+    // the display bases, leaded transoms and projecting fabric shade.
+    for(const y of [top+.041,plinth+rise-.24])box(0,y,4.505,9.37,.065,.167,accent)
+    for(const y of [top+.053,plinth+rise-.219])ledge(0,y,4.596,9.39,.019,.08,bronze)
+    box(0,top-.564,5.447,9.41,.067,.059,iron)
     for (let i=0;i<6;i++) {
       const x = -4.78 + i*1.914
       box(x,plinth,4.51,.105,rise*.73,.18,trim)
       box(x,plinth,4.55,.21,rise*.15,.22,accent)
+      box(x,top-.591,4.971,.044,.053,.932,iron)
+      box(x,top-.315,4.569,.176,.123,.226,accent)
+      if(i<5 && i!==2){
+        const mid=x+.957
+        box(mid,plinth+rise*.094,4.531,1.838,.103,.21,trim)
+        box(mid,plinth+rise*.557,4.51,1.838,.054,.168,accent)
+        box(mid,plinth+rise*.12,4.493,.044,rise*.433,.116,bronze)
+      }
     }
     // Recessed paneled shop door, pull handle and a projecting sign.
     for (const x of [-.73,.73]) box(x,plinth,4.59,.104,2.31,.14,accent)
@@ -377,6 +436,12 @@ function model(index, shop, downtown, random) {
     box(-4.44,plinth+2.47,5.09,.17,.81,.81,accent)
     box(-4.44,plinth+2.55,5.09,.18,.65,.65,trim)
     box(-4.44,plinth+2.66,5.09,.19,.43,.43,awnings[index])
+  }
+  // Short louvres on the existing rooftop utility shed. This detail
+  // leaves the shared skyline silhouette untouched.
+  if(downtown){
+    wall(-2.92,.675,-.62,.675,roof+.86,1.5,iron)
+    for(let i=0;i<8;i++)ledge(-1.77,roof+.904+.18*i,.726,2.234,.073,.086,'#7c756e')
   }
 
   for (let i=1;i<stories;i++) {
@@ -424,7 +489,7 @@ function model(index, shop, downtown, random) {
     }
   }
   const detail = finishGeometry()
-  return {mesh, detail, roof, material: new THREE.MeshLambertMaterial({map, vertexColors:true})}
+  return {mesh, detail, roof, material:cityMaterial(map,shop,downtown,plinth,rise,weather)}
 }
 
 export function buildings(scene, plots, height) {
@@ -504,7 +569,7 @@ export function buildings(scene, plots, height) {
       : corner
       ? cornerShop(index,cornerPaint ??= shopMaterial(scene.userData.streetEnv))
       : shop || downtown
-      ? model(index, shop, downtown, random)
+      ? model(index, shop, downtown, random,scene.userData.weather)
       : victorian(index, paint ??= houseMaterial(houses,scene.userData.streetEnv,reflections))
     const group = add(mesh,material,items.length)
     group.userData.streetReflection = true

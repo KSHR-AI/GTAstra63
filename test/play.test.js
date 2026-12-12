@@ -188,16 +188,18 @@ test('an update resumes in the same car exactly once without touching the manual
  }finally{globalThis.sessionStorage=old}
 })
 
-test('adding the map and cockpit shortcuts preserves previous custom bindings',()=>{
+test('adding map, cockpit, cable and weather shortcuts preserves previous custom bindings',()=>{
  const old=preferences().mapping
  delete old.KeyM
  delete old.KeyC
  delete old.KeyT
+ delete old.KeyV
+ old.KeyX='KeyV'
  old.KeyA='KeyM'
  old.KeyD='KeyC'
  old.KeyE='KeyT'
  const settings=preferences({mapping:old})
  for(const [key,value] of Object.entries(old))assert.equal(settings.mapping[key],value)
- assert.equal(new Set(Object.values(settings.mapping)).size,12)
+ assert.equal(new Set(Object.values(settings.mapping)).size,13)
  assert.deepEqual(preferences(settings),settings)
 })

@@ -30,6 +30,11 @@ import {installCrowdRenderer} from './crowd-renderer.js'
 import {vehicleMotion} from './vehicle-motion.js'
 import {park} from './vehicle-directory.js'
 import {installRoadDrivers,roadDriverId} from './road-drivers.js'
+import {districtLight} from './district-light.js'
+import {setupWeather} from './weather.js'
+import {wetReflections} from './wet-reflection.js'
+import {drizzle} from './drizzle.js'
+import {installUmbrellas} from './umbrellas.js'
 
 const $=s=>document.querySelector(s),V=T.Vector3
 const pack=$('#pack')
@@ -58,19 +63,21 @@ const profile=recording&&params.has('profile')?createGpuProfile(renderer,scene,c
 const graphicsButton=setupGraphics(scene,camera,renderer,params,replay||drive)
 if(replay||drive)document.body.classList.add('clean')
 
+const touring=params.has('tour')
+const scripted=!!replay||drive||touring
+const weather=setupWeather(scene,params,scripted||recording)
 const light=atmosphere(scene)
 world(scene)
+districtLight(scene)
 const player=person(),cars=[],crowd=[],keys=new Set()
 player.userData.ground=ground
 scene.add(player)
-const touring=params.has('tour')
-const scripted=!!replay||drive||touring
 const spawn=drive?null:params.get('view')
 const views={
  pier:[0,-350,1.06],cutter:[-5.65,-355.5,-1.72,.14],colony:[5.9,-356.2,1.29,.3],
  cinema:[11.85,54.6,2.84,-.035],bakery:[-2.3,-131.3,-1.34,-.01],books:[11.8,-241.9,2.78,-.03],
  market:[0,-300.8,Math.PI,.034],turns:[-30,3],garden:[30,-11],curb:[-4.69,36.9,Math.PI],cable:[-1.28,74.8],
- traffic:[-.9,134,1.4,.07],
+ traffic:[-.9,134,1.4,.07],arcade:[14.75,47.87,1.831,.017],plaza:[120,60,2.36,-.046],
  wagon:[-4.32,-281.7,-2.68,.132],wharf:[0,-282],bay:[30,-240],hyde:[0,60],downtown:[120,80]}
 const [startX,startZ,startYaw=0,startPitch=.155]=corner
  ? [cornerSpawn.x,cornerSpawn.z,cornerSpawn.yaw,cornerSpawn.pitch]
@@ -82,7 +89,7 @@ let transfer=null, steering=0, lookDelay=0, recent=[]
 let ride=null,yaw=startYaw,pitch=startPitch,speed=0,time=0,jump=0,vertical=0,ammo=12,reload=0,aim=0,fire=0,step=0
 player.rotation.y=-yaw
 function addCar(x,z,a,variant,color,auto=0){
- const obj=car(color,variant,cars.length)
+ const obj=car(color,variant,cars.length,weather)
  obj.position.set(x,0,z);scene.add(obj)
  const c={obj,p:obj.position,a,auto,variant,color}
  cars.push(c);pose(c)
@@ -90,6 +97,9 @@ function addCar(x,z,a,variant,color,auto=0){
 seedDistrict({stress,touring,addCar,pedestrian,trafficSeed})
 const updateCrowd=installCrowdRenderer(crowd)
 const updateDrivers=installRoadDrivers(scene,cars)
+const updateUmbrellas=installUmbrellas(scene,crowd)
+const precipitation=drizzle(scene,cars)
+const pavement=wetReflections(scene)
 function pedestrian(x,z,dir,alongX=false,route=null,id=crowd.length%6+1){
  const obj=person(id)
  scene.add(obj);obj.position.set(x,0,z)
@@ -114,7 +124,7 @@ let paused=false,lost=false,pad=null
 const pause=value=>{paused=value;clearInput();last=performance.now()}
 const controller=createController()
 const tracking=followCamera(camera)
-const drivingView=driverCamera(camera,player,tracking)
+const drivingView=driverCamera(camera,player,tracking,weather)
 const scope=fieldScope(camera)
 const viewer=viewerPanel(canvas,leaveStand)
 function leaveStand(){
@@ -234,7 +244,7 @@ const session=createRecorder({renderer,camera,scene,cars,player,build:BUILD_ID,s
  }:undefined
 })
 function updateAudio(focus=document.hasFocus()&&!paused&&!lost&&!document.hidden){
- mix({p:ride?.p??player.position,yaw:scope.active?scope.yaw:yaw,ride,inside,cars,tram,boats:scene.userData.boats,speed,time,focus,volume:settings.volume})
+ mix({p:ride?.p??player.position,yaw:scope.active?scope.yaw:yaw,ride,inside,cars,tram,boats:scene.userData.boats,speed,time,focus,weather,volume:settings.volume})
 }
 
 function nearest(best=5.2){
@@ -339,6 +349,7 @@ onkeydown=e=>{
  if(paused||lost||e.target.closest?.('button')&&keyCode(e)==='Space')return
  if(mapKey){e.preventDefault();atlas.toggle();return}
  if(!command)return
+ if(command==='KeyV')return weather.cycle?.()
  if(command.startsWith('Arrow')||command==='Space')e.preventDefault()
  session?.input(command,true)
  if(command==='KeyG')return graphicsButton.click()
@@ -414,6 +425,7 @@ canvas.addEventListener('webglcontextrestored',()=>{
 })
 const held=(...list)=>list.some(k=>keys.has(k))
 function update(dt){
+ weather.step(dt,time+dt)
  session?.beforeStep(keys,interact,pad)
  if(pad?.use)interact()
  if(scope.active){
@@ -558,12 +570,16 @@ function footShadows(){
 function drawFrame(){
  updateCrowd()
  updateDrivers(camera,time)
+ updateUmbrellas(camera,time)
+ precipitation(camera,time,{ride,inside:inside&&!transfer,speed,reduced:settings.reduced})
  footShadows()
  renderer.info.reset()
  const car=ride||transfer?.car
  reflect(replay?null:car||nearest(14),car?.p??player.position)
  drivingView.reflect(renderer,scene,ride)
  scene.userData.reflectBay(renderer,camera)
+ scene.userData.pavementFocus=replay?null:ride?.p??player.position
+ pavement(renderer,camera)
  if(scene.userData.graphics.name==='max'){
   finish??=lens(renderer)
   finish(scene,camera,0)
@@ -622,7 +638,8 @@ function frame(now){
 if(touring){
  document.body.classList.add('clean')
  beam.visible=flash.visible=false
- const render=createTour({camera,scene,player,cars,crowd,ground,pose,light,renderer,reflect,updateDrivers})
+ const render=createTour({camera,scene,player,cars,crowd,ground,pose,light,renderer,reflect,updateDrivers,
+  updateUmbrellas,precipitation,pavement})
  const start=performance.now()
  function tourFrame(now){
   render(Math.max(0,now-start)/1000%24)

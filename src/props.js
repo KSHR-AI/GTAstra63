@@ -173,8 +173,8 @@ export function props(scene,height) {
   }
 
   function hydrant(x,z) {
-    record(x,z,.23)
     const y=height(x,z)+.15
+    record(x,z,.23,0,y+.945)
     contact(x,z,1.1)
     post(x,y+.4,z,.28,.79,.28,0xd3ccba)
     post(x,y+.042,z,.41,.17,.41,0x655548)

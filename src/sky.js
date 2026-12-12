@@ -43,7 +43,9 @@ function cloudField(){
 // Single source for direct light, cloud rims, reflections and water glints.
 export function atmosphere(scene){
  const noon = new URLSearchParams(globalThis.location?.search).get('light') === 'noon'
- const direction = (noon ? new T.Vector3(.18,.94,.29) : new T.Vector3(-.53,.376,-.788)).normalize()
+ const direction = (noon ? new T.Vector3(.18,.94,.29) : new T.Vector3(-.46,.305,-.84)).normalize()
+ const {weather}=scene.userData
+ const cloud=weather?.cloud??{value:0},mist=weather?.mist??{value:0}
  scene.userData.sunDirection = direction
  scene.userData.noon = noon
  scene.userData.streetEnv = scene.environment = streetLight(direction,noon)
@@ -51,7 +53,8 @@ export function atmosphere(scene){
  scene.fog = new T.Fog(noon ? 0xc3d5e3 : 0xc4d1e0, 12, noon ? 1150 : 990)
  // The filtered panorama already supplies diffuse light. Add only a small
  // residual sky and warm bounce to hold detail on the shaded side of the street.
- scene.add(new T.HemisphereLight(0xcde1ff,0xffdfc6, noon ? .6 : .58))
+ const fill=new T.HemisphereLight(0xcde1ff,0xffdfc6, noon ? .6 : .58)
+ scene.add(fill)
  const sun = new T.DirectionalLight(noon ? 0xfff2e0 : 0xffd2a0, noon ? 2.79 : 5.55)
  sun.castShadow = true
  const extent = 44
@@ -60,14 +63,15 @@ export function atmosphere(scene){
  scene.add(sun,sun.target)
  const field = cloudField()
  scene.userData.cloudField = field
- scene.userData.skyClock = {value:0}
+ scene.userData.skyClock = weather?.time??{value:0}
  const sky=new T.Mesh(new T.SphereGeometry(1500,32,24),new T.ShaderMaterial({
-  side:T.BackSide,depthWrite:false,
-  uniforms:{sun:{value:direction},t:scene.userData.skyClock,field:{value:field},day:{value:noon?1:0}},
+  side:T.BackSide,depthWrite:false,fog:true,
+  uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),sun:{value:direction},t:scene.userData.skyClock,field:{value:field},day:{value:noon?1:0},
+   cover:cloud,marine:mist},
   vertexShader:'varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader:`varying vec3 v;
-  uniform vec3 sun;
-  uniform float t,day;
+  uniform vec3 sun,fogColor;
+  uniform float t,day,cover,marine;
   uniform sampler2D field;
   void main(){
    vec3 d=normalize(v);
@@ -80,7 +84,7 @@ export function atmosphere(scene){
    vec3 blue=mix(vec3(.041,.209,.534),vec3(.024,.159,.46),day);
    vec3 core=mix(vec3(1.,.699,.41),vec3(1.,.93,.8),day);
    vec3 c=mix(blue,mist,exp(-mix(3.4,3.45,day)*y));
-   c+=.20*glow*glow*core;
+   c+=.28*glow*glow*core;
 
    // Advection in two thin layers. Stretch the upper wisps across the wind
    // and sample towards the light to separate warm cloud rims and blue cores.
@@ -103,9 +107,26 @@ export function atmosphere(scene){
    float halo=.72/(1.+angle*70.)+2./(1.+angle*1260.);
    float disc=1.-smoothstep(.00001,.00003,angle);
    c+=core*(halo+disc*8.)*(1.-bank*.61);
+   if(cover>0.){
+    // A fast, low deck moves in from the water below the bright upper layer.
+    // Cloud bases lose contrast as the sightline approaches the sea fog.
+    vec2 low=d.xz/(y+.24)*vec2(.142,.187)+vec2(-.0017,.00069)*t;
+    float sheet=texture2D(field,low+warp*.082).r;
+    float broken=texture2D(field,low*1.76+sheet*.13).r;
+    float thickness=smoothstep(.39,.755,sheet+.37*(broken-.44)+.23*(n-.48));
+    float brightness=.35+.18*glow-.16*thickness-.042*shade;
+    vec3 overcast=vec3(.72,.828,.975)*brightness;
+    vec3 horizon=mix(vec3(.437,.503,.588),vec3(.533,.584,.626),marine);
+    overcast=mix(overcast,horizon,exp(-3.*y));
+    float opacity=cover*(1.+.245*marine+.09*(broken-.5));
+    c=mix(c,overcast,clamp(opacity,0.,1.));
+   }
    gl_FragColor=vec4(c,1.);
    #include <tonemapping_fragment>
    #include <colorspace_fragment>
+   // Use the same colour space and extinction as the far silhouettes.
+   float lowHaze=smoothstep(.43,.96,marine)*(1.-smoothstep(.155,.35,y));
+   gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,lowHaze);
   }`
  }))
  sky.name='Marine sky'
@@ -114,14 +135,32 @@ export function atmosphere(scene){
  // Quantize the light in shadow-map pixels to prevent crawling during movement.
  const right=new T.Vector3().crossVectors(sun.up,direction).normalize()
  const up=new T.Vector3().crossVectors(direction,right)
+ const clearFog=scene.fog.color.clone(),grey=new T.Color(0xb1c1cb),fog=new T.Color(0xc5cdd1)
+ const clearSun=sun.color.clone(),diffuseSun=new T.Color(0xe7f0fe)
+ const clearFill=fill.color.clone(),rainFill=new T.Color(0xc1d0e2)
+ const clearBounce=fill.groundColor.clone(),rainBounce=new T.Color(0xa2afbd)
+ const sunlight=sun.intensity,ambient=fill.intensity,reflection=scene.environmentIntensity
+ const horizon=scene.fog.far
  return (camera,p,time)=>{
   sky.position.copy(camera.position)
   sky.material.uniforms.t.value=time
+  const density=mist.value, veil=cloud.value
+  // Interpolate extinction (inverse visibility), so the far bank recedes
+  // smoothly and the first block remains navigable even in dense fog.
+  scene.fog.near=12-10*density
+  scene.fog.far=1/((1-density*density)/horizon+density*density/237)
+  scene.fog.color.copy(clearFog).lerp(grey,veil).lerp(fog,density*density)
+  scene.environmentIntensity=reflection*(1-.21*veil)
+  sun.color.copy(clearSun).lerp(diffuseSun,veil)
+  sun.intensity=sunlight*(1-.94*veil)
+  fill.color.copy(clearFill).lerp(rainFill,veil)
+  fill.groundColor.copy(clearBounce).lerp(rainBounce,veil)
+  fill.intensity=ambient+1.52*veil
   sun.shadow.mapSize.setScalar(scene.userData.graphics.shadowSize)
   const size=2*extent/sun.shadow.mapSize.x
   sun.shadow.normalBias=.51*size
   sun.shadow.bias=-.31*size/sun.shadow.camera.far
-  sun.shadow.radius=1.08+.025/size
+  sun.shadow.radius=1.08+.025/size+veil*1.55
   sun.target.position.copy(p)
   for(const axis of [right,up]){
    const d=p.dot(axis)

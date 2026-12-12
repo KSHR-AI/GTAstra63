@@ -97,7 +97,10 @@ function localScene(world) {
   const sun = world.children.find(c=>c.isDirectionalLight)
   const direct = new T.DirectionalLight(sun.color,sun.intensity)
   direct.position.copy(world.userData.sunDirection)
-  scene.add(direct,new T.HemisphereLight(0xc9dfff,0xffcf9a,1.05))
+  const ambient = new T.HemisphereLight(0xc9dfff,0xffcf9a,1.05)
+  const fill = world.children.find(c=>c.isHemisphereLight)
+  scene.add(direct,ambient)
+  scene.fog = world.fog.clone()
   const road = reflectedStreet(world)
   scene.add(road.mesh)
   const batches = []
@@ -112,6 +115,18 @@ function localScene(world) {
   }
   function place(origin) {
     sky?.position.copy(origin)
+    direct.color.copy(sun.color)
+    direct.intensity = sun.intensity
+    if (fill) {
+      ambient.color.copy(fill.color)
+      ambient.groundColor.copy(fill.groundColor)
+      ambient.intensity = fill.intensity+.47
+    }
+    scene.fog.color.copy(world.fog.color)
+    scene.fog.near = world.fog.near
+    scene.fog.far = world.fog.far
+    const wet = world.userData.weather?.wet?.value ?? 0
+    road.mesh.material.color.setHex(0x65636b).multiplyScalar(1-.43*wet)
     road.place(origin)
     for (const {source,mesh} of batches) {
       const matrices = source.instanceMatrix.array
@@ -174,14 +189,21 @@ export function streetReflections(renderer, scene, camera, cars) {
   }
   renderer.domElement.addEventListener('webglcontextrestored',reset)
   const roof = new T.Vector3()
+  let skyAtCapture, lastSky
   function capture(car, seconds) {
     roof.copy(car.p)
     roof.y += 1.32
     const distance = origin.distanceToSquared(roof)
     const first = !streetMap.value || distance > 30*30
+    // Parked cars also need a fresh probe when the sun comes back out.
+    // Throttle during transitions, with one final capture at steady state.
+    const sky = scene.userData.weather?.cloud?.value ?? 0
+    const changed = sky!==skyAtCapture && (sky===lastSky || Math.abs(sky-skyAtCapture)>.18)
+    lastSky = sky
     if (first) face=0
     if (face===0) {
-      if (!first && (distance<4*4 || streetBlend.value<1)) return
+      if (!first && ((!changed && distance<4*4) || streetBlend.value<1)) return
+      skyAtCapture = sky
       // A new view may have no previous frame, e.g. when loading a save.
       // Prime the neighbourhood's visibility buffers before copying them.
       if (first) {

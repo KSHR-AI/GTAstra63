@@ -6,8 +6,8 @@ export function headlands(box){
   const vertices=[], colors=[], indices=[]
   let seed=3381
   const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
-  const rock=new T.Color(0x796b5d), dark=new T.Color(0x21372c)
-  const scrub=new T.Color(0x506a35), dry=new T.Color(0xc4a04c)
+  const rock=new T.Color(0x756e65), dark=new T.Color(0x233a35)
+  const scrub=new T.Color(0x526c4a), dry=new T.Color(0xbda15d)
   const color=new T.Color()
   const {smoothstep}=T.MathUtils
   function vertex(x,y,z,c){
@@ -50,49 +50,66 @@ export function headlands(box){
       box(x+w*.24*side,y+h-1.45,z+d*.5,1.74,1.43,.28,0x374958)
     }
   }
-  function ridge(cx,cz,rx,rz,height){
-    const n=88,steps=16, first=vertices.length/3, forest=[]
+  function ridge(cx,cz,rx,rz,height,steps=17){
+    const forest=[]
+    let previous,inner
     for(let i=0;i<=steps;i++){
-      const r=i/steps
-      for(let j=0;j<(i===0?1:n);j++){
+      // Grow sample count with circumference. A constant ring count
+      // concentrates triangles in the summit, leaving flat coastal facets.
+      const r=i/steps,n=i===0?1:i*8+4,first=vertices.length/3
+      for(let j=0;j<n;j++){
         const a=2*Math.PI*j/n
-        const shore=1+.048*Math.sin(7*a)+.027*Math.sin(13*a)+.014*Math.cos(33*a)
+        const shore=1+.058*Math.sin(5*a+cx)+.032*Math.sin(11*a-cz)+.009*Math.cos(26*a)
         const x=cx+rx*r*Math.cos(a)*shore, z=cz+rz*r*Math.sin(a)*shore
-        const folds=.12*Math.sin(.027*x+.016*z)+.065*Math.sin(.062*x-.033*z)
-          +.047*Math.sin(.143*x+.084*z)+.027*Math.cos(.32*x-.08*z)
-        const fan=.17*Math.cos(4*a+r)+.14*Math.sin(9*a)+.074*Math.cos(19*a-r)
-        const y=height*(1-r**1.55)*(1+folds+r*(fan+random()*.06))-5
-        const brush=.49+.19*Math.sin(.069*x+.015*z)+.19*Math.cos(.027*x-.041*z)+.82*folds+.14*(random()-.5)
-        color.copy(dark).lerp(scrub,smoothstep(brush,.03,.51)).lerp(dry,smoothstep(brush,.43,.91))
-        color.lerp(rock,1-smoothstep(y,1,9+8*brush))
-        vertex(x,y,z,color)
-        if(i>0){
-          const b=first+1+(i-1)*n, k=(j+1)%n
-          if(i===1)indices.push(first,b+k,b+j)
-          else indices.push(b+j-n,b+k-n,b+j, b+k-n,b+k,b+j)
+        const folds=.1*Math.sin(.026*x+.016*z)+.053*Math.sin(.055*x-.033*z)
+          +.024*Math.sin(.092*x+.062*z)+.011*Math.cos(.132*x-.072*z)
+        const spur=.156*Math.cos(4*a+r+cz)+.093*Math.sin(9*a+cx)+.048*Math.cos(15*a-r)
+        let y=height*(1-r**1.79)*(.942+folds+r*spur)-5
+        // Bring the east approach up behind the cable anchorage, tapering
+        // the fill into the foreshore before the low tide mark.
+        if(cx===98){
+          const run=smoothstep(x,18,59)*(1-smoothstep(x,79,119))
+          const lateral=Math.abs(z+642-.25*(x-57))
+          y+=9.6*run*(1-smoothstep(lateral,9,41))*smoothstep(y,0,8)
         }
+        const brush=.49+.161*Math.sin(.06*x+.018*z)+.18*Math.cos(.028*x-.037*z)+.82*folds+.11*(random()-.5)
+        color.copy(dark).lerp(scrub,smoothstep(brush,.12,.53)).lerp(dry,smoothstep(brush,.49,.88))
+        color.lerp(rock,1-smoothstep(y,1,8+6*brush))
+        vertex(x,y,z,color)
         const village=x>208 && z< -423 && z> -790 && y>4 && y<54 && (cx===645||cx===305||cx===195)
         if(village && i>=7 && i%2===0 && j%2===0 && z>cz-28 && houseRandom()>.36){
           cottage(x,y,z)
         }else if(brush<.34 && y>6 && random()>.62)forest.push([x,y,z])
         if(village && houseRandom()>.76)forest.push([x,y,z])
       }
+      // Walk both rings in angular order to join the mismatched counts.
+      if(i===1){
+        for(let j=0;j<n;j++)indices.push(previous,first+(j+1)%n,first+j)
+      }else if(i>1){
+        for(let j=0,k=0;j<inner || k<n;){
+          const u=previous+j%inner,v=first+k%n
+          if((j+1)*n<(k+1)*inner)indices.push(u,previous+(++j)%inner,v)
+          else indices.push(u,first+(++k)%n,v)
+        }
+      }
+      previous=first
+      inner=n
     }
     for(const [x,y,z] of forest){
       grove(x,y,z)
       if(random()>.76)grove(x+random()*4,y-1,z+random()*4)
     }
   }
-  ridge(-502,-956,620,220,94)
-  ridge(183,-985,560,230,91)
+  ridge(-502,-949,620,227,92,22)
+  ridge(183,-985,560,230,84,23)
   ridge(-645,-615,241,195,115)
   ridge(645,-506,294,161,78)
-  ridge(-770,112,300,476,181)
-  ridge(20,820,900,370,184)
-  ridge(574,502,315,230,111)
-  ridge(195,-720,230,158,54)
-  ridge(305,-654,152,108,35)
-  ridge(112,-643,98,66,23)
+  ridge(-770,112,300,476,181,14)
+  ridge(20,820,900,370,184,14)
+  ridge(574,502,315,230,111,13)
+  ridge(195,-713,230,173,59,19)
+  ridge(305,-654,152,108,35,13)
+  ridge(98,-645,121,66,29,13)
   const g=new T.BufferGeometry()
   g.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
   g.setAttribute('color',new T.Float32BufferAttribute(colors,3))

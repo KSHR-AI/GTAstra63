@@ -6,8 +6,11 @@ Append `&profile` to a recorded run. Use the same camera and settings for a comp
 | --- | --- |
 | `?replay=drive&quality=max&reference&profile` | The hill, street reflections, waterfront and postprocessing |
 | `?replay=drive&quality=air&reference&profile` | The same route with Air settings |
+| `?replay=wharf&quality=max&weather=rain&reference&profile` | Rain, wet roads and traffic on both legs of the wharf drive |
 | `?replay=corner&quality=max&profile` | Corner replay |
 | `?record&quality=max&camera=driver&profile` | Live driving with the rear-view mirror |
+
+The street reflection uses a single plane aligned to the local grade. Near a sharp crest the reflection fades into the filtered environment. The pass runs at most 24 times per simulation second during steady movement. Air and dry roads release the reflection target. Distant building shadows use a static float depth texture generated from the building footprints at startup, with 4.5 MiB for afternoon or 9 MiB for noon. This texture is shared by both modes and adds no scene pass.
 
 ## CPU and draw counts
 
@@ -19,7 +22,7 @@ Append `&profile` to a recorded run. Use the same camera and settings for a comp
 | `reflections` | Each captured cube face |
 | `water` | Mirrored skyline geometry, vessels and wildlife near the waterfront on Max |
 | `mirror` | Rear camera when refreshed |
-| `water` | Bay reflection when refreshed |
+| `pavement` | Max only, local street and traffic reflected in wet pavement |
 | `glow` | Highlight extraction and each blur pass |
 | `finish` | Final screen composite |
 | `other` | Any unclassified outer render |

@@ -5,6 +5,7 @@ import { exposure, bayExposure, streetExposure } from '../src/acoustics.js'
 import { createCableLine, stepCableLine } from '../src/cable-line.js'
 import { seaLionCycle, seaLionCalls, seaLionSplashes } from '../src/sea-lion-cues.js'
 import { gullPosition } from '../src/gulls.js'
+import { districtWeather } from '../src/weather.js'
 
 // Observe the graph and scheduled values without a browser or audio device.
 function param(){
@@ -54,8 +55,8 @@ class Audio {
     return source
   }
   createBuffer(channels,length,rate){
-    const data=new Float32Array(length)
-    return {duration:length/rate,getChannelData:()=>data}
+    const data=Array.from({length:channels},()=>new Float32Array(length))
+    return {duration:length/rate,numberOfChannels:channels,getChannelData:i=>data[i]}
   }
 }
 
@@ -433,4 +434,185 @@ test('a gull follows its rendered flight path and timber support rows change foo
     steps.add(audio.samples.at(-1))
   }
   assert.equal(steps.size,3)
+})
+
+async function rainScene(t,id){
+  const mock=device(t)
+  const mixer=await import('../src/audio.js?rain='+id)
+  const weather={rain:{value:0},wet:{value:0},time:{value:0}}
+  const p={x:0,z:60,y:0}
+  const state={p,weather,yaw:0,cars:[],speed:0,focus:true}
+  mixer.sound('unlock')
+  const {audio}=mock
+  const count=audio.sources.length
+  const loops=()=>audio.sources.slice(count).filter(s=>s.loop&&!s.stopped)
+  const tick=time=>{
+    audio.currentTime=time
+    mixer.mix({...state,time})
+  }
+  return {weather,p,state,tick,loops,audio,visibility:mock.visibility}
+}
+
+test('dry weather creates no sources, then sparse splashes build over fine stereo rain',async t=>{
+  const {weather,p,tick,loops,audio,state}=await rainScene(t,'street')
+  const before=audio.sources.length
+  tick(0)
+  weather.wet.value=1
+  tick(.1)
+  assert.equal(audio.sources.length,before)
+  weather.rain.value=.25
+  tick(.2)
+  tick(.3)
+  const [fine,large]=loops()
+  const fineGain=fine.output.output.gain, largeGain=large.output.output.gain
+  const quiet=fineGain.value, ratio=largeGain.value/quiet
+  weather.rain.value=1
+  tick(.4)
+  assert.ok(fineGain.value>quiet)
+  assert.ok(largeGain.value/fineGain.value>ratio*3)
+  const pavement=largeGain.value
+  const high=large.output.frequency.value
+  const pitch=large.playbackRate.value
+  p.x=150
+  p.z=90
+  tick(.5)
+  assert.ok(largeGain.value<pavement*.7)
+  p.x=0
+  p.z=-340
+  tick(.6)
+  assert.ok(largeGain.value>pavement&&large.output.frequency.value<high)
+  assert.ok(large.playbackRate.value<pitch)
+  for(let i=7;i<=200;i++)tick(i/10)
+  assert.deepEqual(loops(),[fine,large])
+  for(const source of loops()){
+    const left=source.buffer.getChannelData(0),right=source.buffer.getChannelData(1)
+    let peak=0,energy=0,diff=0
+    for(let i=0;i<left.length;i++){
+      peak=Math.max(peak,Math.abs(left[i]),Math.abs(right[i]))
+      diff+=(left[i]-right[i])**2
+      energy+=left[i]**2+right[i]**2
+    }
+    assert.ok(peak>.2&&peak<1)
+    assert.ok(diff/energy>.025)
+  }
+  weather.rain.value=0
+  tick(21)
+  assert.equal(loops().length,0)
+  weather.rain.value=1
+  tick(22)
+  assert.equal(loops()[0].buffer,fine.buffer)
+  assert.equal(loops()[1].buffer,large.buffer)
+  const outside=loops()[0].output.output.gain
+  const open=outside.value
+  state.tram=createCableLine()
+  state.tram.riding=true
+  state.tram.p.set(p.x,p.y,p.z)
+  tick(23)
+  assert.ok(outside.value<open)
+  assert.equal(loops().filter(s=>s.buffer.numberOfChannels===2).length,3)
+})
+
+test('wet glass follows the rendered sweep, roof patter stops on exit and spray follows road wetness',async t=>{
+  const {state,p,weather,tick,loops}=await rainScene(t,'car')
+  weather.rain.value=weather.wet.value=1
+  tick(0)
+  tick(.1)
+  const [fine,large]=loops()
+  const outdoor=fine.output.output.gain.value
+  state.ride={p,a:0,variant:0}
+  state.inside=true
+  tick(.2)
+  const roof=loops().find(s=>s!==fine&&s!==large&&s.buffer.numberOfChannels===2)
+  const blade=loops().find(s=>s.buffer.numberOfChannels===1)
+  const pan=blade.output.output.output.pan
+  const low=blade.output.frequency.value
+  assert.ok(roof.output.output.gain.value>0)
+  assert.ok(fine.output.output.gain.value<outdoor*.4)
+  assert.ok(pan.value>.4)
+  weather.time.value=1.45/4
+  tick(.3)
+  assert.ok(Math.abs(pan.value)<.001&&blade.output.frequency.value>low*4)
+  weather.time.value=1.45/2
+  state.speed=8
+  tick(.4)
+  assert.ok(pan.value<-.4)
+  const spray=loops().at(-1)
+  const slow=spray.output.output.gain.value
+  state.speed=22
+  tick(.5)
+  assert.ok(spray.output.output.gain.value>slow*2)
+  state.inside=false
+  tick(.6)
+  assert.ok(roof.stopped&&blade.stopped)
+  assert.ok(fine.output.output.gain.value>outdoor*.95)
+  weather.rain.value=0
+  state.speed=-8
+  tick(.7)
+  assert.deepEqual(loops(),[spray])
+  state.speed=0
+  tick(.8)
+  assert.equal(loops().length,0)
+})
+
+test('passing tires brighten on wet streets and hidden or muted tabs stop rain',async t=>{
+  const {audio,state,p,weather,tick,loops,visibility}=await rainScene(t,'visibility')
+  state.cars.push({p:{x:3,z:60},auto:9})
+  tick(0)
+  const tires=audio.sources.find(s=>s.output.frequency?.value===1400&&s.output.output.gain.value>0)
+  const dry=tires.output.output.gain.value
+  weather.wet.value=1
+  tick(.1)
+  assert.ok(tires.output.frequency.value>1400&&tires.output.output.gain.value>dry)
+  weather.wet.value=0
+  tick(.2)
+  assert.equal(tires.output.frequency.value,1400)
+  assert.equal(tires.output.output.gain.value,dry)
+  weather.rain.value=1
+  state.ride={p,a:0,variant:0}
+  state.inside=true
+  tick(.3)
+  tick(.4)
+  tick(.5)
+  assert.equal(loops().length,4)
+  state.volume=0
+  tick(.6)
+  assert.equal(loops().length,0)
+  state.volume=1
+  tick(.7)
+  assert.equal(loops().length,4)
+  document.hidden=true
+  visibility()
+  assert.equal(loops().length,0)
+  document.hidden=false
+  visibility()
+  tick(.8)
+  assert.equal(loops().length,4)
+  state.focus=false
+  tick(.9)
+  assert.equal(loops().length,0)
+})
+
+test('rain clears before roads dry and fog alone produces no falling droplets',async t=>{
+  const {state,p,tick,loops}=await rainScene(t,'transition')
+  const climate=state.weather=districtWeather('rain')
+  state.ride={p,a:0}
+  state.inside=true
+  state.speed=14
+  tick(0)
+  tick(.05)
+  tick(.1)
+  assert.equal(loops().length,5)
+  climate.transition('clear')
+  for(let i=1;i<=50;i++){
+    climate.step(.1,i/10)
+    tick(.1+i/10)
+    if(i===20)assert.equal(loops().length,1)
+  }
+  assert.equal(loops().length,0)
+  climate.transition('fog',true)
+  tick(6)
+  assert.equal(loops().length,1)
+  state.ride=null
+  tick(7)
+  assert.equal(loops().length,0)
 })

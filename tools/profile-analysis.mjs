@@ -1,6 +1,6 @@
 // Only display recognized pass names and internally consistent measurements.
 // GPU timers run intermittently, so their sample count can be lower than renders.
-const names = ['scene', 'mirror', 'reflections', 'water', 'glow', 'finish', 'other']
+const names = ['scene', 'mirror', 'reflections', 'water', 'pavement', 'glow', 'finish', 'other']
 const count = n => Number.isSafeInteger(n) && n >= 0
 const positive = n => count(n) && n > 0
 const time = n => Number.isFinite(n) && n >= 0

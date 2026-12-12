@@ -15,6 +15,18 @@ export const drive=corner || wharf || (route==='drive' && !params.has('tour'))
 export const recording=drive || (!replay && !params.has('tour') && params.has('record'))
 export const stress=(replay || recording) && params.get('stress')==='2'
 
+// Recordings ignore saved free-roam preferences. Include warnings so older
+// schema 1 checkers also treat these runs as diagnostic.
+export function recordingConditions(query) {
+  const requested = query.get('weather')
+  const weather = requested === 'rain' || requested === 'fog' ? requested : 'clear'
+  const light = query.get('light') === 'noon' ? 'noon' : 'afternoon'
+  const warnings = []
+  if (weather !== 'clear') warnings.push('Non-reference weather')
+  if (light !== 'afternoon') warnings.push('Non-reference lighting')
+  return { weather, light, warnings }
+}
+
 // The drive operates on the same key set and interaction handler as free roam.
 // Cues are zero-based at 60 Hz, including the one-tick entry and exit presses.
 const cues = [
@@ -49,7 +61,8 @@ function startCamera(start, { gl, build, trafficSeed }) {
   const started = new Date().toISOString()
   const device = gl ? environment(gl) : null
   const settings = [], intervalsMs = [], cameraSamples = []
-  const warnings = new Set()
+  const { weather, light, warnings: initialWarnings } = recordingConditions(params)
+  const warnings = new Set(initialWarnings)
   function visibility() { if (globalThis.document?.hidden) warnings.add('Tab hidden') }
   function resized() { warnings.add('Profile, resolution or window size changed') }
   function lost() { warnings.add('WebGL context lost') }
@@ -74,7 +87,7 @@ function startCamera(start, { gl, build, trafficSeed }) {
     if (!last || last.quality !== quality || last.width !== width || last.height !== height ||
         last.viewport[0] !== w || last.viewport[1] !== h) {
       if (last) resized()
-      settings.push({ frame, quality, width, height, viewport:[w,h], fixedBuffer })
+      settings.push({ frame, quality, width, height, weather, light, viewport:[w,h], fixedBuffer })
     }
     const second = Math.floor((elapsedMs + 1e-6) / 1000)
     if (second !== lastSecond || t === 1) {
@@ -91,12 +104,12 @@ function startCamera(start, { gl, build, trafficSeed }) {
     const summary = frameStats(intervalsMs)
     const report = {
       schema:1, type:'camera', route, started, seconds, smoke, accelerated:false,
-      actors:stress ? 2 : 1, trafficSeed, build, quality, width, height, reference,
+      actors:stress ? 2 : 1, trafficSeed, build, quality, width, height, weather, light, reference,
       device, settings, warnings:[...warnings], offline:window.astraOffline,
       timingSource:'requestAnimationFrame', elapsedMs, intervalsMs, cameraSamples, ...summary
     }
     window.astraReport = report
-    console.table({ route, seconds, quality, width, height, ...summary })
+    console.table({ route, seconds, quality, width, height, weather, light, ...summary })
     if (globalThis.document) createPanel(route, seconds).finish(report)
   }
 }

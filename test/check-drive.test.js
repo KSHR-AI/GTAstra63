@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { Script } from 'node:vm'
 import { fileURLToPath } from 'node:url'
-import { createDrive } from '../src/replay.js'
+import { createDrive, recordingConditions } from '../src/replay.js'
 import { createCornerDrive, cornerSpawn } from '../src/corner-drive.js'
 import { frameStats } from '../src/performance.js'
 import { checkDrive } from '../tools/check-drive.mjs'
@@ -79,6 +79,37 @@ test('smoke, software, headless, stress and synthetic checks cannot pass as hard
     {device: {renderer: 'Apple GPU', userAgent: 'Macintosh HeadlessChrome'}}]) {
     const result = checkDrive({...fixture(), ...change})
     assert.equal(result.status, 'DIAGNOSTIC')
+  }
+})
+
+test('only clear afternoons count toward reference grading, including earlier schema 1 reports', () => {
+  const report = fixture()
+  const conditions = query => recordingConditions(new URLSearchParams(query))
+  const defaults = {weather:'clear', light:'afternoon', warnings:[]}
+  for (const query of ['', 'weather=clear', 'weather=__proto__&light=night']) {
+    assert.deepEqual(conditions(query), defaults)
+  }
+  for (const data of [report, {...report,...defaults}, {...report,capabilities:{light:'afternoon'}}]) {
+    const result = checkDrive(data)
+    assert.equal(result.status,'PASS')
+    assert.equal(result.weather,'clear')
+    assert.equal(result.light,'afternoon')
+  }
+  assert.equal(checkDrive({...report,capabilities:{light:'noon'}}).status,'DIAGNOSTIC')
+  for (const query of ['weather=fog','weather=rain','light=noon','weather=rain&light=noon']) {
+    const {weather,light,warnings} = conditions(query)
+    assert.ok(warnings.length)
+    for (const data of [{weather,light,warnings}, {weather,light}, {settings:[{...report.settings[0],weather,light}]}]) {
+      const result = checkDrive({...report,...data})
+      assert.equal(result.status,'DIAGNOSTIC')
+      assert.deepEqual(result.diagnostic,warnings)
+      assert.equal(result.weather,weather)
+      assert.equal(result.light,light)
+    }
+  }
+  for (const data of [{weather:null}, {weather:['clear']}, {light:{toString:false}}, {weather:'storm'},
+    {light:'afternoon',capabilities:{light:'noon'}}, {weather:'rain',settings:[{...report.settings[0],weather:'clear'}]}]) {
+    assert.equal(checkDrive({...report,...data}).status,'INCOMPLETE')
   }
 })
 
@@ -161,25 +192,51 @@ test('unrecognized and malformed report data cannot throw or masquerade as refer
   assert.equal(checkDrive({...report, warnings:['<img src=x onerror=alert(1)>']}).status, 'DIAGNOSTIC')
 })
 
-test('the portable companion keeps both reference launches and fourteen opt-in local diagnostics', async () => {
+test('the portable companion keeps both reference launches and sixteen opt-in local diagnostics', async () => {
   const {macCheckPage} = await import('../tools/portable.mjs')
   const page = await macCheckPage('0123456789abcdef')
   const script = page.match(/<script>([\s\S]*?)<\/script>/)[1]
   assert.doesNotThrow(() => new Script(script))
   const links = [...page.matchAll(/href="\.\/Grand Theft Astra 6\.3\.html\?([^"]+)"/g)].map(m => m[1].replaceAll('&amp;', '&'))
-  assert.equal(links.length, 16)
+  assert.equal(links.length, 18)
   for (const quality of ['max','air']) {
     const drive = 'replay=drive&reference&quality='+quality
     assert.ok(links.includes(drive))
     assert.ok(links.includes(drive+'&profile'))
     assert.ok(links.includes('replay=corner&reference&quality='+quality))
     assert.ok(links.includes('replay=wharf&reference&quality='+quality))
+    assert.ok(links.includes('replay=wharf&reference&quality='+quality+'&weather=rain'))
     assert.ok(links.includes('record&long&quality='+quality))
     for (const route of ['hill','waterfront','downtown']) {
       assert.ok(links.includes('replay='+route+'&reference&quality='+quality))
     }
   }
   assert.doesNotMatch(page, /<script[^>]+src=|\.innerHTML\s*=|\.insertAdjacentHTML\s*\(/)
+})
+
+test('the offline companion separates mixed weather and light when opening several files', async () => {
+  const {macCheckPage} = await import('../tools/portable.mjs')
+  const report = fixture()
+  const page = await macCheckPage(report.build)
+  const output = []
+  const node = tag => ({tag, dataset:{}, querySelector:node, append(){}, after(){}})
+  const elements = {
+    files:{}, air:node(), max:node(),
+    reports:{replaceChildren(){}, scrollIntoView(){}, append:el=>output.push(el)},
+    run:{content:{firstElementChild:{cloneNode:()=>node('article')}}}
+  }
+  const document = {
+    getElementById:name=>elements[name], createElement:node, querySelector:()=>({content:report.build})
+  }
+  new Script(page.match(/<script>([\s\S]*?)<\/script>/)[1]).runInNewContext({document,URLSearchParams})
+  elements.files.files = [{weather:'rain'}, {}, {light:'noon'}, {weather:'rain'}].map(fields=>({
+    name:'run.json', text:async()=>JSON.stringify({...report,...fields})
+  }))
+  await elements.files.onchange({target:elements.files})
+  assert.deepEqual(output.filter(el=>el.tag==='h3').map(el=>el.textContent),
+    ['rain · afternoon','clear · afternoon','clear · noon'])
+  assert.deepEqual(output.filter(el=>el.tag==='article').map(el=>el.dataset.status),
+    ['DIAGNOSTIC','DIAGNOSTIC','PASS','DIAGNOSTIC'])
 })
 
 test('corner diagnostics verify the exact controls, transitions and return uphill', () => {

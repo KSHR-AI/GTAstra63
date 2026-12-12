@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {PerspectiveCamera,Vector3} from 'three'
 import {followCamera} from '../src/follow-camera.js'
+import {record,resetObstacles} from '../src/obstacles.js'
 import {ground,wall} from '../src/world.js'
 
 const position = (x,z)=>new Vector3(x,ground(x,z)+.02,z)
@@ -74,4 +75,19 @@ test('the chase camera stays clear of a wall on a busy block',()=>{
   step()
   assert.ok(!wall(camera.position.x,camera.position.z))
   assert.ok(camera.position.y>ground(camera.position.x,camera.position.z)+.8)
+})
+
+test('the camera clears a low hydrant that still blocks the pedestrian',t=>{
+  t.after(resetObstacles)
+  const {tracker,step,camera,player}=crest()
+  player.position.copy(position(13.32,50.25))
+  const x=12.87,z=50.68
+  record(x,z,.23,0,ground(x,z)+.945)
+  tracker.reset()
+  step({yaw:1.58,pitch:.064})
+  assert.ok(wall(x,z,.4))
+  assert.ok(camera.position.distanceTo(player.position)>3.75)
+  record(x,z,.23)
+  step()
+  assert.ok(camera.position.distanceTo(player.position)<2.5)
 })

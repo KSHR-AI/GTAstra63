@@ -12,7 +12,7 @@ export function lens(renderer){
  const pass=new T.Scene(),ortho=new T.OrthographicCamera(-1,1,1,-1,0,1)
  const glow=halation(target,ortho)
  const uniforms={
-  bloom:{value:glow.texture},
+  bloom:{value:glow.texture},overcast:{value:0},
   color:{value:target.texture},depth:{value:target.depthTexture},
   size:{value:size},shutter:{value:0},history:{value:new T.Matrix4()}
  }
@@ -26,7 +26,7 @@ export function lens(renderer){
   uniform sampler2D color,depth,bloom;
   uniform vec2 size;
   uniform mat4 history;
-  uniform float shutter;
+  uniform float shutter,overcast;
   float distanceAt(vec2 uv){
    return .06 / (1. - texture2D(depth,uv).x*.99997);
   }
@@ -79,8 +79,8 @@ export function lens(renderer){
    vec3 bright=max(c-.68,0.);
    c=min(c,vec3(.68))+bright/(1.+bright*3.125);
    // Warm highlights, cooler shadows, and a restrained lens falloff.
-   c=mix(c,vec3(.88,.68,.52),.12*smoothstep(65.,520.,d)*(1.-step(1500.,d)));
-   c=pow(max(c,vec3(.0001)),vec3(.976,1.,1.025));
+   c=mix(c,vec3(.88,.68,.52),.072*(1.-overcast)*smoothstep(65.,520.,d)*(1.-step(1500.,d)));
+   c=pow(max(c,vec3(.0001)),mix(vec3(.985,1.,1.008),vec3(1.022,1.007,.997),overcast));
    c=c*1.04+vec3(.002,.003,.004);
    vec2 off=uv-.5;
    c*=1.-.46*dot(off,off);
@@ -94,7 +94,8 @@ export function lens(renderer){
   if(target.width!==size.x||target.height!==size.y)target.setSize(size.x,size.y)
   renderer.setRenderTarget(target)
   renderer.render(scene,camera)
-  glow.draw(renderer,camera,scene.userData.sunDirection)
+  uniforms.overcast.value=scene.userData.weather?.cloud.value??0
+  glow.draw(renderer,camera,scene.userData.sunDirection,uniforms.overcast.value)
   renderer.setRenderTarget(null)
   uniforms.shutter.value=shutter
   uniforms.history.value.copy(previous).multiply(camera.matrixWorld).multiply(camera.projectionMatrixInverse)

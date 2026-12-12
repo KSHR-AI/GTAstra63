@@ -92,3 +92,23 @@ test('a moving coupe captures one face at a time and blends only complete maps',
   assert.equal(frames.length,24)
   assert.equal(cars[0].reflection.value,0)
 })
+
+test('a parked car captures the changed sky once and releases the previous reflection',()=>{
+  const {scene,cars,reflect,frames,shader}=setup()
+  scene.userData.graphics.name='max'
+  const cloud={value:0}
+  scene.userData.weather={cloud,wet:{value:.6}}
+  reflect(cars[0])
+  const first=shader.uniforms.streetMap.value
+  cloud.value=.11
+  reflect(cars[0])
+  assert.equal(frames.length,6)
+  cloud.value=.78
+  for(let i=0;i<6;i++)reflect(cars[0])
+  assert.equal(frames.length,12)
+  assert.notEqual(shader.uniforms.streetMap.value,first)
+  scene.userData.seconds=2
+  reflect(cars[0])
+  assert.equal(shader.uniforms.streetPrevious.value,null)
+  assert.equal(frames.length,12)
+})

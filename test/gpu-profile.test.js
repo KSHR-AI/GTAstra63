@@ -56,6 +56,7 @@ test('pass totals reconcile to the renderer including repeated draws and nested 
     renderer.target={}
     renderer.render(world,{})
     renderer.render(world,{name:'Water reflection'})
+    renderer.render({},{name:'Wet pavement'})
     renderer.render(world,camera)
     for(let i=0;i<3;i++)renderer.render({},quad)
     renderer.target=null
@@ -69,6 +70,7 @@ test('pass totals reconcile to the renderer including repeated draws and nested 
   assert.equal(result.cpuMs.samples,2)
   const {reflections,mirror,water,scene,glow,finish}=result.passes
   assert.deepEqual([reflections,mirror,water,scene,glow,finish].map(p=>p.renders),[12,2,2,2,6,2])
+  assert.equal(result.passes.pavement.renders,2)
   assert.equal(reflections.peakCalls,12)
   assert.equal(glow.peakTriangles,57)
   assert.equal(scene.calls,8)

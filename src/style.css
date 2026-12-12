@@ -56,6 +56,24 @@ dialog kbd{float:right;margin:-2px 0}
 .preferences{border-top:1px solid #fff2;display:grid;gap:15px;padding:17px 0 22px}
 .preferences div:not([hidden]),.preferences label{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .preferences button{padding:6px 14px;color:var(--accent)}
+#conditions kbd{float:none;margin-left:5px;color:#b9c8d6;border-color:#b9c8d657;padding:2px 5px}
+#conditions span+span{display:flex;background:#07111c88;border-radius:6px;padding:3px;gap:1px}
+#conditions button{display:flex;align-items:center;justify-content:center;gap:6px;min-width:76px;padding:8px 10px;font-size:13px;background:none;color:#b9c8d6}
+#conditions button:hover{background:#ffffff15}
+#conditions button[aria-pressed=true]{background:#ffd07c;color:var(--ink)}
+#conditions svg{width:17px;height:17px;stroke:currentColor;stroke-linecap:round;fill:none;stroke-width:1.65}
+#forecast:not([hidden]){display:block;position:absolute;pointer-events:none;left:50%;transform:translateX(-50%);top:var(--pad);background:var(--glass);border-radius:5px;padding:11px 18px;font-weight:700}
+#forecast::before{content:'Weather';color:var(--accent);margin-right:10px;font-size:10px;letter-spacing:.14em;text-transform:uppercase}
+.viewing #forecast,.clean #forecast{display:none!important}
+@media(max-width:500px){
+ #conditions button{min-width:50px;padding:7px 8px}
+ #conditions svg,#conditions kbd{display:none}
+}
+@media(max-height:680px){
+ #settings{padding:16px 22px}
+ #settings h1{margin:6px 0 10px;font-size:28px}
+ #settings .preferences{gap:9px;padding:12px 0}
+}
 .preferences input{margin-left:auto;accent-color:var(--accent);max-width:35%}
 .preferences input[type=checkbox]{width:18px;height:18px}
 .preferences output{text-align:right;font-variant-numeric:tabular-nums;width:39px}

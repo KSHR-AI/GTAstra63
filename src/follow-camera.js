@@ -65,7 +65,7 @@ export function followCamera(camera) {
     let limit = distance
     for (let d = .24; d <= distance + .18; d += .18) {
       test.copy(focus).addScaledVector(back, Math.min(distance,d))
-      if (test.z > -285 && (wall(test.x,test.z,.22)||blocksTram(tram,test,.18))) {
+      if (test.z > -285 && (wall(test.x,test.z,.22,0,test.y-.08)||blocksTram(tram,test,.18))) {
         limit = Math.max(.22,d-.2)
         break
       }

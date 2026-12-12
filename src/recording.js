@@ -3,7 +3,7 @@ import { track, axle } from './car-model.js'
 import { ground } from './world.js'
 import { createCornerDrive } from './corner-drive.js'
 import { createWharfDrive } from './wharf-drive.js'
-import { createDrive, drive, recording, stress, corner, wharf } from './replay.js'
+import { createDrive, drive, recording, recordingConditions, stress, corner, wharf } from './replay.js'
 import { frameStats, sustainedStats, resourceStats } from './performance.js'
 import { createPanel } from './recording-ui.js'
 import { environment } from './recording-device.js'
@@ -113,6 +113,7 @@ export function createTrace({ player, camera, cars, seconds, scripted, circuit=f
 export function createRecorder({ renderer, camera, scene, cars, player, build, capabilities, settings: controlsUsed, profile }) {
   if (!recording) return null
   const params = new URLSearchParams(location.search)
+  const { weather, light, warnings } = recordingConditions(params)
   const smoke = params.has('smoke'), accelerated = drive && params.has('step')
   const route = wharf ? 'wharf' : corner ? 'corner' : drive ? 'drive' : 'live'
   const durations = { wharf:120, corner:90, drive:60, live:params.has('long') ? 1800 : 60 }
@@ -151,7 +152,7 @@ export function createRecorder({ renderer, camera, scene, cars, player, build, c
     const quality = scene.userData.graphics.name, last = settings.at(-1)
     if (last?.width !== width || last.height !== height || last.quality !== quality ||
         last.viewport[0] !== innerWidth || last.viewport[1] !== innerHeight) {
-      settings.push({ step: steps, quality, width, height, viewport: [innerWidth, innerHeight],
+      settings.push({ step: steps, quality, width, height, weather, light, viewport: [innerWidth, innerHeight],
         fixedBuffer: drive && params.has('reference'),
         shadowSize: scene.userData.graphics.shadowSize, detailRadius: scene.userData.graphics.detailRadius })
     }
@@ -175,7 +176,6 @@ export function createRecorder({ renderer, camera, scene, cars, player, build, c
     renderer.domElement.removeEventListener('webglcontextlost', lost)
     const { poses } = session.trace
     const reference = referenceSettings(quality)
-    const warnings = []
     if (profile) warnings.push('Render profiling enabled')
     if (drive && params.get('camera') === 'driver') warnings.push('Driver camera')
     if (hidden) warnings.push('Tab hidden')
@@ -219,7 +219,7 @@ export function createRecorder({ renderer, camera, scene, cars, player, build, c
     const report = {
       schema: 1, build, started, route, seconds, smoke, accelerated, warnings,
       ...(profile ? {renderProfile:profile.finish()} : {}),
-      actors: stress ? 2 : 1, trafficSeed, quality, width, height, settings, reference,
+      actors: stress ? 2 : 1, trafficSeed, quality, width, height, weather, light, settings, reference,
       device, capabilities, controlsUsed, memory, draws, offline: window.astraOffline, resources: resourceStats(),
       firstRenderMs, firstInputMs: firstInputMs ?? null,
       timingSource: 'requestAnimationFrame', worstStep, ...frameStats(intervals),

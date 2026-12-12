@@ -67,7 +67,7 @@ export function halation(target,ortho) {
  }})
  const quad=new T.Mesh(new T.PlaneGeometry(2,2),threshold)
  pass.add(quad)
- function draw(renderer,camera,direction){
+ function draw(renderer,camera,direction,cloud=0){
    const w=Math.ceil(target.width/4),h=Math.ceil(target.height/4)
    for(const b of buffers)b.setSize(w,h)
    pixel.set(1/w,1/h)
@@ -75,7 +75,7 @@ export function halation(target,ortho) {
    if(sun.z<-.01){
      sun.applyMatrix4(camera.projectionMatrix).multiplyScalar(.5).addScalar(.5)
      const border=Math.max(Math.abs(sun.x-.5)*w/h-w/h*.5,Math.abs(sun.y-.5)-.5)
-     sun.z=1-T.MathUtils.smoothstep(border,0,.11)
+     sun.z=(1-cloud)*(1-T.MathUtils.smoothstep(border,0,.16))
    }else sun.z=0
    quad.material=threshold
    renderer.setRenderTarget(buffers[0])

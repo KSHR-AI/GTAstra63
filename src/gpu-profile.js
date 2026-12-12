@@ -2,6 +2,7 @@
 // as renderer.render(), including any internal shadow and environment work.
 function classify(scene,camera,target,world,main){
   if(camera.name==='Water reflection')return 'water'
+  if(camera.name==='Wet pavement')return 'pavement'
   if(target?.isWebGLCubeRenderTarget)return 'reflections'
   if(scene===world)return camera===main?'scene':'mirror'
   if(camera.isOrthographicCamera)return target?'glow':'finish'

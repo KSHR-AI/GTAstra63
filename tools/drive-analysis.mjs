@@ -229,6 +229,22 @@ function checkCamera(report, result, seconds) {
   result.camera = { samples:index, elapsedMs:elapsed, fixedBuffer:settings[0].fixedBuffer }
 }
 
+// Early schema 1 reports predate weather and may store only capabilities.light.
+// Reject inconsistent metadata instead of choosing the most favorable value.
+function condition(report, field, allowed) {
+  const settings = Array.isArray(report.settings) ? report.settings : []
+  let value
+  function read(source) {
+    if (source == null || !Object.hasOwn(source,field)) return true
+    const next = source[field]
+    if (!allowed.includes(next) || (value !== undefined && next !== value)) return false
+    value = next
+    return true
+  }
+  if (!read(report) || !read(report.capabilities) || !settings.every(read)) return null
+  return value ?? allowed[0]
+}
+
 export function checkDrive(report) {
   const missing = [], diagnostic = [], failures = [], timing = []
   const result = { missing, diagnostic, failures, timing }
@@ -249,6 +265,12 @@ export function checkDrive(report) {
   result.build = filled(build) ? build : null
   result.route = route
   result.kind = long ? 'sustained' : route
+  result.weather = condition(report, 'weather', ['clear','fog','rain'])
+  result.light = condition(report, 'light', ['afternoon','noon'])
+  if (!result.weather) missing.push('invalid or inconsistent weather')
+  else if (result.weather !== 'clear') diagnostic.push('Non-reference weather')
+  if (!result.light) missing.push('invalid or inconsistent lighting')
+  else if (result.light !== 'afternoon') diagnostic.push('Non-reference lighting')
   if (camera) diagnostic.push('scripted camera comparison')
   if (route === 'corner') diagnostic.push('corner loop')
   if (route === 'wharf') diagnostic.push('wharf round trip')
@@ -278,7 +300,7 @@ export function checkDrive(report) {
     if (warning === 'Render profiling enabled') continue
     if (routeWarnings.includes(warning)) {
       failures.push(warning)
-    } else diagnostic.push(warning)
+    } else if (!diagnostic.includes(warning)) diagnostic.push(warning)
   }
   if (!filled(build) || !/^[a-f0-9]{16}$/i.test(build)) diagnostic.push('unverified production build')
   if (!filled(device?.renderer) || !filled(device?.userAgent)) missing.push('missing device details')
@@ -327,7 +349,8 @@ export function checkDrive(report) {
   // Notes are optional for camera comparisons, required for grading a drive.
   const invalidCamera = camera && missing.length > 0
   if (!deviceNotes) missing.push('missing Mac test notes')
-  result.status = invalidCamera ? 'INCOMPLETE' : diagnostic.length ? 'DIAGNOSTIC' : missing.length ? 'INCOMPLETE' :
+  result.status = invalidCamera || !result.weather || !result.light ? 'INCOMPLETE' :
+    diagnostic.length ? 'DIAGNOSTIC' : missing.length ? 'INCOMPLETE' :
     failures.length || timing.length ? 'FAIL' : 'PASS'
   return result
 }

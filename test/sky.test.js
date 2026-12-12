@@ -52,6 +52,8 @@ test('the reflected span lines up west of the channel and both approaches reach 
   const bridge = scene.getObjectByName('Suspension bridge')
   assert.ok(bridge.position.equals(water.bridgeCenter.value))
   assert.ok(bridge.scale.equals(water.bridgeScale.value))
+  const normal = new T.Vector3(0,0,1).transformDirection(bridge.matrixWorld)
+  assert.ok(water.bridgeNormal.value.distanceTo(new T.Vector2(normal.x,normal.z))<1e-7)
   const tower = bridge.localToWorld(new T.Vector3(160, 176, 0))
   const yaw = T.MathUtils.radToDeg(Math.atan2(tower.x + 2, 78 - tower.z))
   assert.ok(yaw > -8 && yaw < -6)
@@ -60,6 +62,13 @@ test('the reflected span lines up west of the channel and both approaches reach 
     const deck = bridge.localToWorld(new T.Vector3(end, 45, 0))
     const ray = new T.Raycaster(new T.Vector3(deck.x, 200, deck.z), new T.Vector3(0, -1, 0))
     assert.ok(ray.intersectObject(land)[0]?.point.y > deck.y)
+  }
+  // Both edges of the approach disappear into the hillside behind the
+  // eastern cable anchorage instead of emerging from a gap in the slope.
+  for (const side of [-13,13]) {
+    const deck=bridge.localToWorld(new T.Vector3(400,45,side))
+    const ray=new T.Raycaster(new T.Vector3(deck.x,200,deck.z),new T.Vector3(0,-1,0))
+    assert.ok(ray.intersectObject(land)[0]?.point.y>deck.y)
   }
   const fleet = scene.getObjectByName('Bay sailboats')
   const m = new T.Matrix4(), p = new T.Vector3()
@@ -73,4 +82,48 @@ test('the reflected span lines up west of the channel and both approaches reach 
     distant++
   }
   assert.ok(distant >= 3)
+})
+
+test('coast, water, wakes and sails share live weather uniforms through a squall', () => {
+  const scene = new T.Scene()
+  const weather=scene.userData.weather=Object.fromEntries(
+    ['mist','cloud','rain','wet','time'].map(key=>[key,{value:0}])
+  )
+  atmosphere(scene)
+  bay(scene)
+  const material=name=>scene.getObjectByName(name).material
+  function compile(name) {
+    const shader={...T.ShaderLib.lambert,uniforms:{}}
+    material(name).onBeforeCompile(shader)
+    return shader.uniforms
+  }
+  const ocean=material('Bay water'),wakes=material('Hull reflections and wakes')
+  const hills=compile('Bay headlands'),bridge=compile('Suspension bridge')
+  for(const m of [ocean,wakes]){
+    assert.equal(m.fog,true)
+    assert.ok(m.uniforms.fogFar && m.uniforms.fogNear && m.uniforms.fogColor)
+  }
+  for(const u of [ocean.uniforms,wakes.uniforms,hills,bridge])assert.equal(u.bayMist,weather.mist)
+  for(const u of [ocean.uniforms,compile('Bay sailboats'),bridge])assert.equal(u.bayCloud,weather.cloud)
+  assert.equal(ocean.uniforms.bayRain,weather.rain)
+  assert.equal(ocean.uniforms.bayTime,weather.time)
+  assert.equal(hills.bayWet,weather.wet)
+  weather.mist.value=.6
+  weather.rain.value=1
+  assert.equal(bridge.bayMist.value,.6)
+  assert.equal(ocean.uniforms.bayRain.value,1)
+})
+
+test('shore and summit rings are joined by upward-facing triangles',()=>{
+  const scene=new T.Scene()
+  bay(scene)
+  const land=scene.getObjectByName('Bay headlands').geometry
+  const position=land.attributes.position
+  const p=new T.Vector3(),a=new T.Vector3(),b=new T.Vector3()
+  for(let i=0;i<land.index.count;i+=3){
+    p.fromBufferAttribute(position,land.index.getX(i))
+    a.fromBufferAttribute(position,land.index.getX(i+1)).sub(p)
+    b.fromBufferAttribute(position,land.index.getX(i+2)).sub(p)
+    assert.ok(a.cross(b).y>0)
+  }
 })

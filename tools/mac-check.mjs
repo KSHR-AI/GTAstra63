@@ -54,8 +54,9 @@ function summarize(file, data) {
   card.querySelector('h3').textContent = title
   const buffer = Number.isSafeInteger(data?.width) && Number.isSafeInteger(data?.height) ?
     data.width+' × '+data.height : null
+  if (result.weather && result.light) card.dataset.conditions = result.weather+' · '+result.light
   const device = [buffer, data?.notes?.machine, data?.notes?.display, data?.notes?.power, data?.notes?.software]
-  card.querySelector('small').textContent = [file.name,...device].filter(s => typeof s === 'string').map(s=>s.slice(0,256)).join(' · ')
+  card.querySelector('small').textContent = [card.dataset.conditions,file.name,...device].filter(s => typeof s === 'string').map(s=>s.slice(0,256)).join(' · ')
 
   const stepped = data?.accelerated === true
   const functional = stepped || data?.smoke === true
@@ -110,14 +111,23 @@ $('files').onchange = async event => {
   if (!files.length) return
   event.target.disabled = true
   box.replaceChildren()
+  const groups = new Map()
   for (const file of files) {
     try {
       // 30-minute traces can include 240,000 controller events alongside poses.
       if (file.size > 64*1024*1024) throw Error('Oversized file')
-      box.append(summarize(file, JSON.parse(await file.text())))
+      const card = summarize(file, JSON.parse(await file.text()))
+      const key = card.dataset.conditions || 'Unknown conditions'
+      if (!groups.has(key)) groups.set(key, [])
+      groups.get(key).push(card)
     } catch {
       box.append(text('p', 'Cannot read '+file.name+'. Select a game JSON file under 64 MB.'))
     }
+  }
+  if (groups.size > 1) box.append(text('p', 'Compare only runs with matching weather and lighting.'))
+  for (const [conditions,cards] of groups) {
+    if (groups.size > 1) box.append(text('h3', conditions))
+    for (const card of cards) box.append(card)
   }
   event.target.value = ''
   event.target.disabled = false

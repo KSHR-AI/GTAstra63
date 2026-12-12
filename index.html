@@ -17,6 +17,7 @@
 </section>
 <div id="line" hidden><strong>H</strong><div><small></small><b></b></div></div>
 <div id="prompt"></div><div id="cross"></div>
+<output id="forecast" hidden aria-live="polite"></output>
 <footer><div id="hints"></div><button id="graphics" type="button" aria-keyshortcuts="G"><kbd aria-hidden="true">G</kbd>Graphics <b></b></button></footer>
 <div id="viewfinder">
   <div class="view-scale"><span id="rail"></span><b>Hyde Street Pier</b><output id="bearing" aria-live="off"></output></div>
@@ -74,6 +75,14 @@
   <div class="preferences">
     <div id="pack" hidden>Local copy <output aria-live="polite"></output></div>
     <div>Graphics <button id="quality">Max</button></div>
+    <div id="conditions" role="group" aria-label="Weather">
+      <span>Weather <kbd>V</kbd></span>
+      <span>
+        <button data-sky="clear"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>Clear</button>
+        <button data-sky="fog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a4 4 0 0 1 3-6 6 6 0 0 1 11 2 4 4 0 0 1 3 4M2 14h12m3 0h5M4 18h5m3 0h8M7 22h10"/></svg>Fog</button>
+        <button data-sky="rain"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 14a4 4 0 1 1 1-8 6 6 0 0 1 12 1 4 4 0 0 1 1 7M10 12l-4 8m9-8-5 10m7-5-2 4"/></svg>Rain</button>
+      </span>
+    </div>
     <label>Volume<input id="volume" type="range" min="0" max="1" step=".05"><output></output></label>
     <label>Camera sensitivity<input id="sensitivity" type="range" min=".25" max="2" step=".05"><output></output></label>
     <label>Reduced camera motion<input id="reduced" type="checkbox"></label>

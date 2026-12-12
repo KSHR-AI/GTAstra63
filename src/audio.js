@@ -3,13 +3,14 @@ import { block, parks } from './world.js'
 import { exposure, bayExposure, streetExposure, seeded } from './acoustics.js'
 import { createCableAudio } from './cable-audio.js'
 import { createVehicleAudio } from './vehicle-audio.js'
+import { createRainAudio } from './rain-audio.js'
 import { createWaterfrontAudio } from './waterfront-audio.js'
 import { driveHalfWidth, isDrive, pathCenter, windingCenter } from './street-surface.js'
 
 let context, output, master, exterior, cabin, vehicle
 let city, wind, surf, level=1, foot=.1, surface='step', pace=0
 let nextTraffic=0, trafficWave, bay, bayGain, street=1
-let fieldTime=-1, launch, cableAudio, waterfront
+let fieldTime=-1, launch, cableAudio, waterfront, rainAudio
 const variation=seeded(631)
 const samples = new Map()
 const lastPlayed = new Map()
@@ -134,6 +135,7 @@ function start(Context) {
     return {gain:volume.gain,hz:tone.frequency}
   }
   vehicle=createVehicleAudio(context,output,{gain,lowpass,noise,engineTone,target})
+  rainAudio=createRainAudio(context,output,{texture,gain,lowpass,pan,target})
   city=noise(cabin,190)
   wind=[noise(pan(cabin,-.77),460),noise(pan(cabin,.77),460)]
   surf=[noise(pan(bay,-.6),1360),noise(pan(bay,.6),1360)]
@@ -150,6 +152,7 @@ function start(Context) {
       master.gain.setValueAtTime(0,context.currentTime)
       targets.set(master.gain,0)
       vehicle.silence()
+      rainAudio()
       cableAudio()
       waterfront()
       context.suspend().catch(()=>{})
@@ -239,7 +242,7 @@ function joints(p,heading,moving) {
   }
 }
 
-function traffic(p,yaw,ride,cars,now) {
+function traffic(p,yaw,ride,cars,now,wet) {
   if(now<nextTraffic)return
   const dt=now-nextTraffic+.05
   nextTraffic=now+.05
@@ -285,7 +288,11 @@ function traffic(p,yaw,ride,cars,now) {
     const pitch=variant===2?17+speed*2.4:variant===1?16+speed*5:40+speed*5
     const detune=(v.id%7)*(variant ? .55:2)
     target(v.source.frequency,(pitch+detune)*(1+Math.max(-.13,Math.min(.13,closing/343))))
-    target(v.tires.gain,.23*unit(speed/10))
+    if(wet||v.wet){
+      target(v.tires.hz,1400+wet*1900)
+      v.wet=wet
+    }
+    target(v.tires.gain,(.23+.16*wet)*unit(speed/10))
   }
 }
 
@@ -395,7 +402,7 @@ function ambience(p,yaw,time,boats) {
   }
 }
 
-export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,inside=false}) {
+export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,inside=false,weather}) {
   level=focus&&!globalThis.document?.hidden?unit(volume):0
   if(!context)return
   if(!level||context.state!=='running'){
@@ -403,6 +410,7 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,ins
     cableAudio()
     waterfront()
     vehicle.silence()
+    rainAudio()
     fieldTime=time
     return
   }
@@ -421,8 +429,9 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,ins
     target(exterior.gain,tram?.riding ? .78 : 1,.17)
     target(cabin.frequency,tram?.riding?7800:17000,.11)
   }
-  traffic(p,yaw,ride,cars,now)
+  traffic(p,yaw,ride,cars,now,weather?.wet.value??0)
   cableAudio(tram,p,yaw,time)
   ambience(p,yaw,time,boats)
+  rainAudio(weather,ride,inside,tram?.riding,pace,surface,street)
   waterfront(p,yaw,time)
 }

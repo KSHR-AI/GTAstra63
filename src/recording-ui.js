@@ -6,7 +6,9 @@ const titles = { ...cameraTitles, live:'Live recording', corner:'Corner loop', w
 function download(report) {
   const link = document.createElement('a')
   link.href = URL.createObjectURL(new Blob([JSON.stringify(report)], {type: 'application/json'}))
-  link.download = `astra-${report.route}-${report.quality}-${report.started.replace(/[:.]/g, '-')}.json`
+  const weather = report.weather === 'clear' ? '' : '-'+report.weather
+  const light = report.light === 'noon' ? '-noon' : ''
+  link.download = `astra-${report.route}-${report.quality}${weather}${light}-${report.started.replace(/[:.]/g, '-')}.json`
   document.body.append(link)
   link.click()
   link.remove()
@@ -57,11 +59,15 @@ export function createPanel(route, seconds) {
       const timing = accelerated || smoke || !medianFps ? 'Functional check only' :
         `Median ${medianFps.toFixed(1)} callbacks/s · p95 ${p95ms.toFixed(1)} ms · p99 ${p99ms.toFixed(1)} ms`
       const summary = dialog.querySelector('p')
-      summary.append(`${quality.toUpperCase()} · ${width} × ${height}`, document.createElement('br'), timing)
+      const { weather, light } = report
+      summary.append(`${quality.toUpperCase()} · ${width} × ${height} · ${weather} · ${light}`, document.createElement('br'), timing)
       if (report.type === 'camera') {
         summary.append(document.createElement('br'), 'Camera comparison · Diagnostic only')
+      } else if (route === 'wharf') {
+        summary.append(document.createElement('br'), 'Vehicle change · Diagnostic only')
+      } else if (weather !== 'clear' || light !== 'afternoon') {
+        summary.append(document.createElement('br'), 'Diagnostic only')
       }
-      if (route === 'wharf') summary.append(document.createElement('br'), 'Vehicle change · Diagnostic only')
       if (report.renderProfile) {
         const {gpu,memory} = report.renderProfile
         const storage = (memory.peak.totalBytes/1048576).toFixed(1)

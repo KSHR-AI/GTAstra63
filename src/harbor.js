@@ -165,6 +165,23 @@ function sailRoute(boat,seconds){
   boat.heading=angle+(returning?Math.PI:0)
 }
 
+// Fraction of mainsail and jib set, canvas tint, and height of the mast.
+// Neighbouring boats at the moorings stow their sails in different ways.
+function sailPlan(b){
+  if(b.type!=='sloop')return [1,1,0,1]
+  if(b.speed)return [.91,1,.11,1]
+  if(b.z<-460){
+    if(b.x< -40)return [.88,.036,.17,.95]
+    if(b.x< -30)return [.025,.03,.52,.89]
+    if(b.x<0)return [.71,.69,.09,.87]
+    if(b.x<50)return [1,.92,.33,1]
+    return [.025,.03,.72,.86]
+  }
+  if(b.x<0)return [.027,.03,.51,.89]
+  if(b.x<90)return [.028,.03,.8,.92]
+  return [.71,.035,.48,.96]
+}
+
 export function harbor(scene,random,waves) {
   const moorings=[[-27,-352],[46,-332],[-81,-385],[110,-391]]
   for(let i=0;i<32;i++){
@@ -183,23 +200,37 @@ export function harbor(scene,random,waves) {
   const fabric=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
   fabric.onBeforeCompile = shader => {
     shader.uniforms.harborTime=wakes.material.uniforms.clock
-    shader.vertexShader='attribute float cloth; varying float canvasLight; uniform float harborTime;\n'+shader.vertexShader.replace(
+    shader.uniforms.bayCloud=scene.userData.weather?.cloud??{value:0}
+    shader.vertexShader='attribute float cloth; attribute vec4 sailPlan; varying float canvasLight; uniform float harborTime;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>', `
         #include <begin_vertex>
         canvasLight=max(0.,cloth);
         float gust=harborTime*2.4+instanceMatrix[3].x+position.y*.46;
         if(cloth<0.)transformed.z+=position.z*1.36*sin(gust*3.);
-        if(cloth>0.)transformed.z*=1.+.058*sin(gust);
+        if(cloth>0.) {
+          // Gather the mainsail along its boom and the jib along the stay.
+          bool jib=position.x>.8;
+          float spread=jib?sailPlan.y:sailPlan.x;
+          float stowed=jib?15.75-2.37*(position.x-.68):2.31;
+          transformed.y=mix(stowed,position.y,spread);
+          transformed.z*=mix(.17,1.,spread)*(1.+.058*sin(gust));
+          vColor.rgb*=mix(vec3(.91,.91,.88),vec3(.33,.39,.44),sailPlan.z);
+          canvasLight*=spread;
+        }
+        transformed.y-=max(0.,transformed.y-2.24)*(1.-sailPlan.w);
       `)
-    shader.fragmentShader='varying float canvasLight;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', `
-      float distanceFill = .32 * smoothstep(120.,420.,length(vViewPosition));
-      outgoingLight += diffuseColor.rgb * vec3(1.,.9,.74) * (canvasLight + distanceFill*step(.01,canvasLight));
+    shader.fragmentShader='varying float canvasLight; uniform float bayCloud;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', `
+      if(canvasLight>0.) {
+        outgoingLight+=diffuseColor.rgb*vec3(1.,.9,.74)*canvasLight*(.85-.71*bayCloud);
+        outgoingLight/=1.+.49*outgoingLight;
+      }
       #include <opaque_fragment>
     `)
   }
   const hulls = ['sloop','cutter','launch'].map(type=>{
     const group=boats.filter(b=>b.type===type && b!==boats[0])
     const mesh=new T.InstancedMesh(vessel(type),fabric,group.length)
+    mesh.geometry.setAttribute('sailPlan',new T.InstancedBufferAttribute(new Float32Array(group.flatMap(sailPlan)),4))
     mesh.name=type==='sloop'?'Bay sailboats':'Bay '+type
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
     scene.add(mesh)
@@ -263,16 +294,22 @@ function waterline(scene,boats,waves){
   const craft=[]
   boats.forEach((b,i)=>{
     b.index=i
-    craft.push(i===0?9.4:b.type==='launch'?3.5:b.type==='cutter'?14:16,b.speed/4.6)
+    const [main,jib,,mast]=sailPlan(b)
+    const height=b.type==='sloop'?2+14*mast*Math.max(main,jib):b.type==='launch'?3.5:i===0?9.4:14
+    craft.push(height,b.speed/4.6,i===0?1:0)
   })
-  g.setAttribute('craft',new T.InstancedBufferAttribute(new Float32Array(craft),2))
+  g.setAttribute('craft',new T.InstancedBufferAttribute(new Float32Array(craft),3))
   const mat=new T.ShaderMaterial({
-    transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,
+    transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,fog:true,
     uniforms:{wind:{value:waves},clock:scene.userData.skyClock??{value:0},
+      ...T.UniformsUtils.clone(T.UniformsLib.fog),
+      bayMist:scene.userData.weather?.mist??{value:0},
       waterReflection:scene.userData.waterReflection??={value:0}},
     vertexShader:`
-      attribute vec2 craft;
-      varying vec2 p, water, details;
+      #include <fog_pars_vertex>
+      attribute vec3 craft;
+      varying vec2 p, water;
+      varying vec3 details;
       varying vec3 eye;
       void main(){
         p=position.xz;
@@ -281,12 +318,16 @@ function waterline(scene,boats,waves){
         water=world.xz;
         vec3 delta=cameraPosition-instanceMatrix[3].xyz;
         eye=(delta*mat3(instanceMatrix))/dot(instanceMatrix[0].xyz,instanceMatrix[0].xyz);
-        gl_Position=projectionMatrix*viewMatrix*world;
+        vec4 mvPosition=viewMatrix*world;
+        gl_Position=projectionMatrix*mvPosition;
+        #include <fog_vertex>
       }`,
     fragmentShader:`
-      uniform float clock,waterReflection;
+      #include <fog_pars_fragment>
+      uniform float clock,waterReflection,bayMist;
       uniform sampler2D wind;
-      varying vec2 p, water, details;
+      varying vec2 p, water;
+      varying vec3 details;
       varying vec3 eye;
       void main(){
         vec2 a=texture2D(wind,water*.049-vec2(.02,.031)*clock,-.7).rg-.502;
@@ -304,7 +345,7 @@ function waterline(scene,boats,waves){
         float shade=1.-smoothstep(.57,1.17,length((p+a*.65)/vec2(7.,3.2)));
         // Roll the leading edge of the wash against the actual waterline.
         // The large fishing cutter sits wider and carries a fuller stern.
-        bool fishing=details.x>9. && details.x<10.;
+        bool fishing=details.z>.5;
         vec2 size=fishing?vec2(7.52,2.02):vec2(6.32,1.51);
         float x=p.x/size.x;
         float beam=size.y*(1.-.45*x-.54*x*x);
@@ -328,6 +369,9 @@ function waterline(scene,boats,waves){
         c=mix(c,vec3(.67,.80,.8),smoothstep(.02,.27,foam));
         float alpha=max(.62*shade+.36*reflection,min(.89,.82*foam));
         alpha*=1.-smoothstep(15.,26.,length(p));
+        #if defined(USE_FOG) && !defined(FOG_EXP2)
+          alpha*=1.-smoothstep(0.,.6,bayMist)*smoothstep(fogNear,fogFar,vFogDepth);
+        #endif
         gl_FragColor=vec4(c,alpha);
         #include <colorspace_fragment>
       }`

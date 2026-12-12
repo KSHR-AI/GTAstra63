@@ -38,12 +38,12 @@ export function ground(x,z){
   return h
 }
 
-export function wall(x,z,r=0,heading=0){
+export function wall(x,z,r=0,heading=0,base=-Infinity){
   if(Math.abs(x)>294-r||z>294-r)return true
   // Zero-radius probes sample structural walls only. Cars stop at the
   // promenade before the benches and other fixtures on the boardwalk.
   if(z< -286 && r>1)return true
-  if(r>0 && hitsObstacle(x,z,r,heading))return true
+  if(r>0 && hitsObstacle(x,z,r,heading,base))return true
   if(z< -286){
     // The shore curb begins at -299.42. Walkers can reach its lamps
     // and pass between fixtures up to the timber rails on the pier.
@@ -77,7 +77,7 @@ export function freePosition(p,r,heading=0,occupied=()=>false){
 export function world(scene){
   resetObstacles()
   bay(scene)
-  const materials=streetMaterials()
+  const materials=streetMaterials(scene.userData.weather)
   pier(scene,materials.sidewalk)
   gulls(scene)
   seaLions(scene)
