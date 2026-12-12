@@ -5,7 +5,7 @@ import {planting} from '../src/planting.js'
 import {frondMesh} from '../src/treeMesh.js'
 import {resetObstacles} from '../src/obstacles.js'
 
-test('palm pinnae split into two ranks across the arch',()=>{
+test('palm pinnae form one folded surface across the arch',()=>{
   for(const shoot of [false,true]){
     const {position,uv}=frondMesh(shoot).attributes
     const rows=new Map()
@@ -14,18 +14,13 @@ test('palm pinnae split into two ranks across the arch',()=>{
       if(!rows.has(v))rows.set(v,[])
       rows.get(v).push({u:uv.getX(i),p:new Vector3().fromBufferAttribute(position,i)})
     }
-    const sides=new Set()
     for(const row of rows.values()){
+      assert.deepEqual(row.map(({u})=>u),[0,.5,1])
       const rib=row.find(({u})=>u===.5).p
-      for(const edge of [0,1]){
-        const tips=row.filter(({u})=>u===edge)
-        if(tips.length<2)continue
-        const [a,b]=tips.map(({p})=>p.clone().sub(rib))
-        assert.ok(a.angleTo(b)>.45,'a second rank must open away from the first')
-        sides.add(edge)
-      }
+      const left=row[0].p.clone().sub(rib)
+      const right=row[2].p.clone().sub(rib)
+      assert.ok(left.angleTo(right)<Math.PI-.05,'the sides must fold away from the rib')
     }
-    assert.equal(sides.size,shoot?1:2)
   }
 })
 
