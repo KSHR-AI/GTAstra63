@@ -29,12 +29,16 @@ export function sustainedStats(intervals) {
 }
 
 export function resourceStats() {
-  const resources = ['navigation', 'resource'].flatMap(type => performance.getEntriesByType(type))
-    .filter(entry => new URL(entry.name).origin === location.origin)
-    .map(entry => ({
-      file: new URL(entry.name).pathname.split('/').pop() || 'index.html',
+  const resources = []
+  const entries = ['navigation', 'resource'].flatMap(type => performance.getEntriesByType(type))
+  for (const entry of entries) {
+    const url = new URL(entry.name)
+    if (url.origin !== location.origin) continue
+    resources.push({
+      file: url.protocol === 'file:' ? 'local file' : url.pathname.split('/').pop() || 'index.html',
       transferBytes: entry.transferSize, encodedBytes: entry.encodedBodySize, decodedBytes: entry.decodedBodySize
-    }))
+    })
+  }
   return {
     entries: resources.length,
     transferBytes: resources.reduce((sum, entry) => sum + (entry.transferBytes || 0), 0),
