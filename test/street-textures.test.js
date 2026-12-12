@@ -49,8 +49,21 @@ function compile(material,base=T.ShaderLib.physical){
 
 const {source,materials}=district()
 
+test('asphalt filters surface relief by projected grain size before wet shading',()=>{
+  for(const name of ['asphalt','patch']){
+    const material=materials[name]
+    assert.equal(material.roughnessMap,materials.asphalt.bumpMap)
+    const {vertexShader,fragmentShader}=compile(material)
+    assert.match(vertexShader,/vRoughnessMapUv = mat2\([^)]+\)\*vRoughnessMapUv/)
+    assert.match(fragmentShader,/grainSlope\*resolved/)
+    const slope=fragmentShader.indexOf('dFdx(grainHeight)')
+    assert.ok(slope>=0 && slope<fragmentShader.indexOf('float film='))
+    assert.doesNotMatch(fragmentShader,/dHdxy_fwd\(\)|textureGrad\(roughnessMap/)
+  }
+})
+
 test('foot-level grain uses a single filtered sample of each existing finish before rain and lighting',()=>{
-  for(const name of ['asphalt','patch','white','yellow','sidewalk','rail']){
+  for(const name of ['white','yellow','sidewalk','rail']){
     const material=materials[name]
     assert.equal(material.roughnessMap,name==='rail'?material.metalnessMap:materials.asphalt.bumpMap)
     const {fragmentShader}=compile(material)

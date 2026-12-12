@@ -477,22 +477,29 @@ function railDetail(shader){
   `)
 }
 
-// A second, rotated sample adds coarser rock and dust between the grains.
-// Contrast survives mip filtering from both the chase and foot cameras.
+// Asphalt and trench fills share the aggregate atlas with the other paving.
+// Use a smaller, rotated repeat on the road and the same sampled grain for
+// colour, roughness and relief so the facets stay registered in motion.
 function asphaltDetail(shader) {
+  shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>',`
+    #include <uv_vertex>
+    vRoughnessMapUv = mat2(1.24,.43,-.43,1.24)*vRoughnessMapUv;
+  `)
   shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
     #include <roughnessmap_fragment>
     vec2 coarseUV = mat2(.28,.17,-.17,.28)*vRoughnessMapUv;
     vec4 coarse = texture2D(roughnessMap,coarseUV);
-    float dust = mix(coarse.a,texelRoughness.a,.42);
+    float dust = mix(coarse.a,texelRoughness.a,.24);
     float mineral = texelRoughness.b;
     float chips = smoothstep(.44,.76,mineral);
-    float oxide = mix(coarse.a,texelRoughness.a,.27+.65*chips)-.5;
-    vec3 gritTint = vec3(1.09,1.015,.946)+vec3(.69,.12,-.68)*oxide;
-    vec3 stone = vec3(.25 + mineral*1.96) + vec3(1.66,1.52,1.23)*chips;
-    float grading = .61 + .94*coarse.b + .41*smoothstep(.59,.86,coarse.b);
-    diffuseColor.rgb *= gritTint * stone * grading * (.55 + .9*dust);
-    roughnessFactor += .24*(coarse.g-.81) - .085*chips;
+    vec2 grainDx = 1024.*dFdx(vRoughnessMapUv);
+    vec2 grainDy = 1024.*dFdy(vRoughnessMapUv);
+    float footprint = max(dot(grainDx,grainDx),dot(grainDy,grainDy));
+    float resolved = 1.-smoothstep(.64,12.25,footprint);
+    float grading = .93 + .36*(coarse.b-.37) + .28*(dust-.5);
+    vec3 mineralTint = vec3(.11,.025,-.105)*(texelRoughness.a-.5);
+    diffuseColor.rgb *= grading * (1.+resolved*(.75*(mineral-.37)+mineralTint));
+    roughnessFactor += .13*(coarse.g-.81) - .039*chips*resolved;
     float tar = 0.;
     float relief = 0.;
     #ifdef HYDE_TRACKS
@@ -520,18 +527,13 @@ function asphaltDetail(shader) {
     float pitchTone = .39+.93*coarse.b+.59*dust;
     diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.018,.017,.018)*pitchTone,tar);
     roughnessFactor = mix(clamp(roughnessFactor,.34,1.),.434+.2*coarse.r+.11*dust,tar);
-    ${closeDetail(`
-      // Pits collect in the binder. Sealed cuts and polished stones have
-      // less exposed sand and a shallower surface.
-      float exposed=reach*(1.-.64*tar)*(1.-.47*chips);
-      float pit=1.-smoothstep(.11,.34,grain.r);
-      diffuseColor.rgb*=1.+exposed*(.79*(grain.b-.37)-.41*pit+.22*(grain.a-.5));
-      roughnessFactor=clamp(roughnessFactor+.18*exposed*(grain.g-.81),.34,1.);
-      relief+=exposed*(.088*pit-.18*(grain.r-.48));
-    `)}
   `).replace('#include <normal_fragment_maps>',`
+    // Attenuate the slope after taking derivatives so the transition to
+    // a wider pixel footprint does not introduce a ridge of its own.
+    float grainHeight = .25*texelRoughness.r + .043*coarse.r;
+    vec2 grainSlope = vec2(dFdx(grainHeight),dFdy(grainHeight));
     vec2 cutSlope = vec2(dFdx(relief),dFdy(relief));
-    normal = perturbNormalArb(-vViewPosition,normal,dHdxy_fwd()*(1.-.64*tar)-cutSlope,faceDirection);
+    normal = perturbNormalArb(-vViewPosition,normal,grainSlope*resolved*(1.-.78*tar)-cutSlope,faceDirection);
   `)
 }
 
@@ -728,8 +730,8 @@ export function streetMaterials(weather) {
   gutter.repeat.set(1/2,1/.42)
   studs.repeat.setScalar(1/.88)
   const grit=aggregate()
-  const porous={bumpMap:grit,bumpScale:.92,roughnessMap:grit}
-  const worn={...porous,vertexColors:true,bumpScale:.5,alphaTest:.51,alphaMap:paintEdges(),specularIntensity:.33}
+  const porous={bumpMap:grit,roughnessMap:grit}
+  const worn={...porous,vertexColors:true,bumpScale:.23,alphaTest:.51,alphaMap:paintEdges(),specularIntensity:.33}
   const asphalt=surface('#676a6e',road,{...porous,roughness:.98,specularIntensity:.54})
   asphalt.defines.HYDE_TRACKS=1
   asphalt.onBeforeCompile=shader=>{
@@ -738,7 +740,7 @@ export function streetMaterials(weather) {
   }
   const patchMap=detailMap('patch')
   patchMap.channel=1
-  const patch=surface('#ffffff',patchMap,{...porous,alphaTest:.48,bumpScale:.69,roughness:.91,specularIntensity:.48})
+  const patch=surface('#ffffff',patchMap,{...porous,alphaTest:.48,roughness:.91,specularIntensity:.48})
   patch.onBeforeCompile=asphaltDetail
   const steel=ironFinish('rail'),iron=ironFinish('cover')
   const rail=surface('#f1f0ee',detailMap('rail'),{roughnessMap:steel,metalnessMap:steel,metalness:.94,specularIntensity:.85})
