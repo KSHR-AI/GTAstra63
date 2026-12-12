@@ -2,15 +2,21 @@ import * as T from 'three'
 import {focusShader} from './portrait-optics.js'
 import {night} from './daylight.js'
 import {halation} from './halation.js'
+import {contactLight,screenProjection} from './contact-light.js'
 
-// Both display paths see the same linear-light response. The shoulder
-// joins the straight section with unit slope and approaches white.
+// Both display paths share the same exposure and highlight shoulder.
+// Separate warm sunlit surfaces from cool shaded ones without tinting
+// the blacks. Ease saturation as the emulsion approaches white.
 const response=`
 vec3 filmResponse(vec3 c){
  float y=dot(c,vec3(.2126,.7152,.0722));
- c*=.97+.17*smoothstep(.025,.38,y);
- vec3 bright=max(c-.68,0.);
- return min(c,vec3(.68))+bright/(1.+bright*3.125);
+ float middle=smoothstep(.012,.36,y);
+ vec3 balance=mix(vec3(.963,.988,1.034),vec3(1.035,1.006,.978),middle);
+ c*=balance*(.99+.17*middle);
+ float white=smoothstep(.41,1.6,y);
+ c=mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),.055+.12*white);
+ vec3 bright=max(c-.58,0.);
+ return min(c,vec3(.58))+bright/(1.+bright*2.38);
 }
 `
 
@@ -47,7 +53,7 @@ export function lens(renderer){
  const pass=new T.Scene(),ortho=new T.OrthographicCamera(-1,1,1,-1,0,1)
  const glow=halation(target,ortho)
  const uniforms={
-  night,optics:{value:new T.Vector3()},bloom:{value:glow.texture},overcast:{value:0},
+  frustum:{value:new T.Vector4()},night,optics:{value:new T.Vector3()},bloom:{value:glow.texture},overcast:{value:0},
   color:{value:target.texture},depth:{value:target.depthTexture},
   size:{value:size},shutter:{value:0},history:{value:new T.Matrix4()}
  }
@@ -63,9 +69,7 @@ export function lens(renderer){
   uniform mat4 history;
   uniform float shutter,overcast,night;
   ${response}
-  float distanceAt(vec2 uv){
-   return .06 / (1. - texture2D(depth,uv).x*.99997);
-  }
+  ${contactLight}
   ${focusShader}
   // Reconstruct thin edges from the resolved HDR image. Filter along
   // the edge, keeping the grain in low-contrast pavement and clothing.
@@ -89,16 +93,7 @@ export function lens(renderer){
   void main(){
    vec2 uv=coord;
    float d=distanceAt(uv);
-   float occ=0.;
-   vec2 v=vec2(.92,.38);
-   for(int i=0;i<6;i++){
-    vec2 dir=v*min(24.,size.y*.31/max(d,1.))*(.21+.15*float(i))/size;
-    float a=distanceAt(uv+dir),b=distanceAt(uv-dir);
-    float gap=min(d-a,d-b);
-    float delta=2.*d-a-b;
-    occ+=smoothstep(.012,.24,delta)*smoothstep(-.24,0.,gap)*(1.-smoothstep(.4,1.8,delta));
-    v=mat2(.36,.933,-.933,.36)*v;
-   }
+   float occ=contact(uv,d);
    vec3 c=texture2D(color,uv).rgb;
    if(shutter>0.){
     vec4 old=history*vec4(uv*2.-1.,texture2D(depth,uv).x*2.-1.,1.);
@@ -110,7 +105,9 @@ export function lens(renderer){
     c=defocus(uv,c,d);
     occ*=1.-smoothstep(1.,6.,lensRadius(d));
    #endif
-   c*=1.-occ*.083;
+   // Preserve self-lit details and sunlight reflected in glass.
+   float indirect=1.-smoothstep(.12,.72,dot(c,vec3(.2126,.7152,.0722)));
+   c*=1.-occ*mix(.27,1.,indirect)*mix(.91,1.,overcast);
    c+=texture2D(bloom,uv).rgb*mix(.133,.206,night);
    c=filmResponse(c);
    // Warm highlights, cooler shadows, and a restrained lens falloff.
@@ -141,6 +138,7 @@ export function lens(renderer){
   uniforms.overcast.value=scene.userData.weather?.cloud.value??0
   glow.draw(renderer,camera,scene.userData.sunDirection,uniforms.overcast.value)
   renderer.setRenderTarget(null)
+  screenProjection(uniforms.frustum.value,camera)
   uniforms.shutter.value=shutter
   uniforms.history.value.copy(previous).multiply(camera.matrixWorld).multiply(camera.projectionMatrixInverse)
   previous.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)

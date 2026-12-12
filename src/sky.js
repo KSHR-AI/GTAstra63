@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {streetLight} from './streetLight.js'
-import {lunarRelief,marineSky} from './clouds.js'
+import {lunarRelief,marineSky,rotatedCloudGrid} from './clouds.js'
 import {night,sunset} from './daylight.js'
 
 // Bake tileable turbulence once. Mipmapping keeps the cloud banks steady at
@@ -15,17 +15,17 @@ function cloudField(){
    seed=(Math.imul(seed,1664525)+1013904223)>>>0
    grid[i]=seed/4294967296
   }
-  // Rotating alternate octaves breaks up the square lattice. The 3:4:5
-  // rotation still tiles exactly because each grid is a multiple of five.
+  // Rotating alternate octaves breaks up the square lattice.
   const rotate=n===20||n===80||n===320
+  const samples=rotate?rotatedCloudGrid(grid,n):grid,stride=rotate?2*n:n
   const c=(rotate?.6:1)*n/size,s=(rotate?.8:0)*n/size
   for(let y=0;y<size;y++){
    for(let x=0;x<size;x++){
     const u=c*x-s*y+n,v=s*x+c*y
-    const i=Math.floor(u)%n,j=(i+1)%n,fx=smooth(u-Math.floor(u))
-    const row=Math.floor(v)%n,a=row*n,b=((row+1)%n)*n,fy=smooth(v-Math.floor(v))
-    const lo=grid[a+i]+fx*(grid[a+j]-grid[a+i])
-    const hi=grid[b+i]+fx*(grid[b+j]-grid[b+i])
+    const i=Math.floor(u)%stride,j=(i+1)%stride,fx=smooth(u-Math.floor(u))
+    const row=Math.floor(v)%stride,a=row*stride,b=((row+1)%stride)*stride,fy=smooth(v-Math.floor(v))
+    const lo=samples[a+i]+fx*(samples[a+j]-samples[a+i])
+    const hi=samples[b+i]+fx*(samples[b+j]-samples[b+i])
     field[y*size+x]+=weight*(lo+fy*(hi-lo))
    }
   }
@@ -47,7 +47,7 @@ export function atmosphere(scene){
  const noon = new URLSearchParams(globalThis.location?.search).get('light') === 'noon'
  // Raking light clears the ridge and passes through the west palm crown
  // before reaching the line of parked cars on the east side of Hyde.
- const dayDirection = (noon ? new T.Vector3(.18,.94,.29) : new T.Vector3(-.418,.339,-1)).normalize()
+ const dayDirection = (noon ? new T.Vector3(.18,.94,.29) : new T.Vector3(-.244,.335,-1)).normalize()
  // Just above the saddle to the right of the east tower from the pier.
  // Keep the same vector in the sky, specular highlights and moving shadow.
  const eveningDirection = new T.Vector3(-.118,.152,-.98).normalize()
@@ -62,9 +62,9 @@ export function atmosphere(scene){
  scene.fog = new T.Fog(noon ? 0xb9cfe0 : 0xc1ccd7, 12, noon ? 1150 : 1060)
  // The filtered panorama already supplies diffuse light. Add only a small
  // residual sky and warm bounce to hold detail on the shaded side of the street.
- const fill=new T.HemisphereLight(0xc5deff,0xffdfc2, noon ? .6 : .56)
+ const fill=new T.HemisphereLight(0xcbdfff,0xffd9b5, noon ? .645 : .58)
  scene.add(fill)
- const sun = new T.DirectionalLight(noon ? 0xfff2e0 : 0xffd2a0, noon ? 2.79 : 5.55)
+ const sun = new T.DirectionalLight(noon ? 0xfff2e0 : 0xffd39f, noon ? 2.85 : 6.12)
  sun.castShadow = true
  const extent = 44
  Object.assign(sun.shadow.camera,{left:-extent,right:extent,top:extent,bottom:-extent,near:1,far:210})

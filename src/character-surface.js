@@ -6,6 +6,7 @@ import {cafeX,cafeY,cafeZ} from './cafe-layout.js'
 export const surfaces={
   cotton:[.81,.58,0,.48],
   twill:[.80,.45,0,.51],
+  knit:[.89,.63,0,.57],
   skin:[.55,.17,0,.12],
   ear:[.57,.18,0,.11],
   lip:[.42,.13,0,.18],
@@ -60,13 +61,17 @@ function weaveMap(){
     const a=Math.PI*.5*x+broken*.64,b=Math.PI*.5*y+patch*.8
     const rib=Math.cos(a-b+broken*.74)
     const yarn=Math.cos(a-b*.5)*.45+Math.cos(b+a*.5)*.55
-    data[i]=byte(.11*rib+.12*yarn+.38*fuzz+.26*pile+.23*broken)
+    // Occasional thick warp yarns form longer streaks than the loose
+    // fibres on top. Reuse the existing field to keep the pore, hair
+    // and weather data and their deterministic sequence unchanged.
+    const warp=strand(x,y)
+    data[i]=byte(.145*rib+.12*yarn+.32*fuzz+.18*pile+.16*broken+.25*warp)
     // Fine pores, a few deeper pits, then directional strands in locks
     // of uneven width and a lower-frequency field for damp patches.
     const pore=random()
     data[i+1]=byte(.48*pore+.46*pile+.21*broken-(pore<-.42?.16:0))
     const lock=a+6.1*patch+3.5*broken+.79*pile
-    data[i+2]=byte(.119*Math.sin(lock)+.085*Math.cos(.5*lock-3.1*patch)+.195*fuzz+.16*pile+.36*strand(x,y))
+    data[i+2]=byte(.119*Math.sin(lock)+.085*Math.cos(.5*lock-3.1*patch)+.195*fuzz+.16*pile+.36*warp)
     data[i+3]=byte(.68*patch+.44*broken+.25*pile)
   }
   const map=new T.DataTexture(data,size,size)
@@ -81,7 +86,8 @@ function weaveMap(){
 
 const profile=`
   int kind = int(floor(vSurface.y*255.+.5));
-  bool cloth = kind==${tag('cotton')} || kind==${tag('twill')};
+  bool knit = kind==${tag('knit')};
+  bool cloth = knit || kind==${tag('cotton')} || kind==${tag('twill')};
   bool hair = kind==${tag('curl')} || kind==${tag('brow')};
   bool ear = kind==${tag('ear')}, lip = kind==${tag('lip')};
   bool tissue = kind==${tag('skin')} || ear || lip;
@@ -94,14 +100,29 @@ const profile=`
   vec2 mapDX = dFdx(pattern), mapDY = dFdy(pattern);
   vec4 grain = texture2D(map,pattern)-.5;
   float relief = cloth ? grain.r : (hair || lip ? grain.b : grain.g);
-  float textureTone = relief+.36*grain.a;
-  diffuseColor.rgb *= 1.+textureTone*vSurface.w*1.17;
+  if (knit) {
+    // Count complete ribs around the cuff and waistband. Filter their
+    // contrast by the angular footprint before the pixel grid aliases.
+    // Differentiate the position, avoiding the wrap at +/- pi.
+    float ribs = dot(vBand,vBand)>.01 ? 152. : 42.;
+    vec2 tangent = vec2(-vBand.y,vBand.x)/max(.0001,dot(vBand,vBand));
+    float footprint = dot(abs(tangent),fwidth(vBand))*ribs;
+    float phase = atan(vBand.y,vBand.x+.00001)*ribs;
+    relief += .46*cos(phase)*(1.-smoothstep(1.3,3.9,footprint));
+  }
+  float textureTone = relief+(cloth ? .17 : .36)*grain.a;
+  diffuseColor.rgb *= 1.+textureTone*vSurface.w*(cloth ? 1.49 : 1.17);
   // Patchy loss of dye along the yarn, and lighter fibres exposed at
   // cracks in the leather. The shared mip chain softens both at distance.
-  if (kind==${tag('cotton')} || kind==${tag('hide')}) {
+  if (cloth) {
+    // Fading follows exposed fibres, with less dye loss in the broad
+    // low-frequency patches than along individual yarns.
+    float worn = smoothstep(.04,.32,.47*grain.a+.79*grain.r+.24*grain.g);
+    vec3 fibre = kind==${tag('twill')} ? vec3(.26,.23,.19) : vec3(.095,.25,.43);
+    diffuseColor.rgb *= 1.+fibre*worn+.12*grain.a;
+  } else if (kind==${tag('hide')}) {
     float worn = smoothstep(.09,.41,grain.a+.56*grain.r+.32*grain.g);
-    vec3 fibre = kind==${tag('cotton')} ? vec3(.25,.43,.63) : vec3(.83,.68,.51);
-    diffuseColor.rgb *= 1.+fibre*worn+.37*grain.a;
+    diffuseColor.rgb *= 1.+vec3(.83,.68,.51)*worn+.37*grain.a;
   }
   if (iris) {
     // Radial pigment fibres stop short of the pupil and fade into the
@@ -161,6 +182,12 @@ const response=`
     material.specularColorBlended = material.specularColor;
     if (cornea) material.roughness = clamp(vSurface.x+.39*geometryRoughness,.21,.41);
   }
+  if (cloth) {
+    // The dry pile breaks up the broad specular lobe. A water film
+    // restores the dielectric reflection as exposed panels saturate.
+    material.specularColor = vec3(mix(.021,.039,damp));
+    material.specularColorBlended = material.specularColor;
+  }
 `
 
 const scatter=`
@@ -199,10 +226,17 @@ const scatter=`
       float transmission = thin*behind*smoothstep(.04,.79,-nl);
       scatter += sqrt(pigment)*vec3(.067,.014,.007)*transmission;
       outgoingLight += directLight.color*scatter;
-    } else if (hair || cloth) {
+    } else if (cloth) {
+      // Light grazes the nap near the silhouette. The dye filters light
+      // scattered back through the yarn. Damp cloth flattens the pile.
+      vec3 threads = sqrt(max(diffuseColor.rgb,vec3(0.)));
+      float nap = vSurface.y*(.81+.41*relief)*(1.-.77*damp);
+      float grazing = smoothstep(-.47,.31,nl)*behind*edge;
+      outgoingLight += directLight.color*nap*grazing*(.25+.75*edge)*(.068+.24*threads);
+    } else if (hair) {
       float facing = smoothstep(-.56,.26,nl);
       float nap = vSurface.y*(.77+relief*.63+grain.a*.31)*(1.-.72*damp);
-      outgoingLight += directLight.color*facing*behind*nap*edge*edge*vec3(.115,.092,.078);
+      outgoingLight += directLight.color*facing*behind*nap*edge*edge*vec3(.24,.161,.096);
     }
     if (hair) {
       // The broad specular band runs across the fibres. Reduce glints
@@ -241,13 +275,13 @@ export function jacketMaterial(){
   const material=new T.MeshStandardMaterial({map:weaveMap(),vertexColors:true})
   material.onBeforeCompile=shader=>{
     shader.uniforms.characterMoisture=moisture
-    const varying='varying vec4 vSurface;\n'
+    const varying='varying vec4 vSurface;\nvarying vec2 vBand;\n'
     shader.vertexShader='attribute vec4 surface;\n'+varying+shader.vertexShader.replace(
-      '#include <color_vertex>','#include <color_vertex>\n  vSurface=surface;')
+      '#include <color_vertex>','#include <color_vertex>\n  vSurface=surface;\n  vBand=position.xz;')
     shader.fragmentShader='uniform float characterMoisture;\n'+varying+shader.fragmentShader
       .replace('#include <map_fragment>',profile)
       .replace('#include <roughnessmap_fragment>',`
-        float variation = tissue ? .23 : .36;
+        float variation = cloth ? .21 : (tissue ? .23 : .36);
         float roughnessFactor = clamp(vSurface.x+variation*(grain.a+.53*relief),.15,.97);
       `)
       .replace('#include <metalnessmap_fragment>','float metalnessFactor=vSurface.z;')

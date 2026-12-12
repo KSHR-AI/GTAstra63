@@ -60,6 +60,7 @@ import {focusThroughLeaves} from './planting.js'
 import {sunsetCoffee} from './cafe.js'
 import {atCafe,cafeY} from './cafe-layout.js'
 import {chinatown} from './chinatown.js'
+import {hillDetails} from './hill-details.js'
 import {paloma,auditoriumLayer} from './paloma.js'
 import {screening,screeningPanel} from './screening.js'
 import {atPaloma,canWatch,houseX,houseY,houseZ} from './paloma-layout.js'
@@ -116,6 +117,7 @@ const light=atmosphere(scene)
 world(scene)
 await prepare('Fitting storefronts')
 const showChinatown=chinatown(scene)
+const showHill=hillDetails(scene)
 scene.userData.updateLawn=gardenLawn(scene,height)
 scene.userData.updateCafe=sunsetCoffee(scene)
 const showPaloma=paloma(scene)
@@ -815,6 +817,7 @@ function drawFrame(){
  }
  if(!replay)player.visible=!tracking.atEye||framing
  showChinatown(camera,time,settings.reduced)
+ showHill(camera,time,settings.reduced)
  scene.userData.updateLawn(camera,time)
  scene.userData.updateCafe(camera,time,pedestrian)
  updateCrowd(!!(framing||ride||transfer||tram.riding),framing)

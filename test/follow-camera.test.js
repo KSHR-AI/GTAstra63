@@ -70,6 +70,36 @@ test('reduced motion holds a steady angle of view, including when crossing the y
   assert.equal(camera.fov,50)
 })
 
+test('the crest camera follows distance walked and stays released after stopping',()=>{
+  const {camera,step}=crest()
+  step({speed:2},45)
+  step({speed:0},90)
+  // At 1.5 m, the wider shoulder angle still shows the rear of the coupe.
+  assert.ok(camera.rotation.y<-.14 && camera.fov<47)
+  step({speed:2},76)
+  step({speed:0},90)
+  assert.ok(Math.abs(camera.rotation.y)<.001 && Math.abs(camera.fov-50)<.01)
+})
+
+test('both front doors get a smooth side view without overriding manual look or reduced motion',()=>{
+  for(const side of [-1,1])for(const option of ['normal','turning','reduced']){
+    const {camera,tracker,step}=crest()
+    const car={p:position(1.1,71.7)}
+    tracker.reset()
+    step({turning:option==='turning',reduced:option==='reduced'})
+    for(let i=0;i<=90;i++){
+      const previous=camera.rotation.y
+      step({transfer:{car,side,enter:true,elapsed:i/60,duration:1.5}})
+      const angle=camera.rotation.y
+      assert.ok(Math.abs(angle-previous)<.035)
+      if(option!=='normal')assert.ok(Math.abs(angle)<.001)
+      else if(i===40)assert.ok(side*angle>.38)
+    }
+    step({transfer:null,ride:car},60)
+    assert.ok(Math.abs(camera.rotation.y)<.001)
+  }
+})
+
 test('the camera eases between standing and driving through either door transition',()=>{
   const {step,camera}=crest()
   const car={p:position(1.1,71.7)}

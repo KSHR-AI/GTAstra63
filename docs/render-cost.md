@@ -26,6 +26,10 @@ The selected vehicle projects its beams onto nearby surfaces. Its soft shadow us
 
 ## CPU and draw counts
 
+At Russian Hill the roof trim and curb fittings share a material. Their batches leave the scene beyond 96 m and 44 m from their bounds on Max, or 66 m and 30 m on Air. Only Max casts their small shadows. Fallen leaves remain near the camera and settle when wet or when reduced camera motion is on.
+
+The Max finishing pass uses the current camera projection to measure contact shading. It estimates the surface normal from four adjacent depth samples and tests six opposing pairs of points. At 65 m the effect drops out. Test the junction from a low, wide camera as well as the chase view. Check the tyres, shoes, and rails for dark edges on the road that move with the camera. Air skips these samples.
+
 `frames` counts wrapped draws. The recorder has one fewer callback interval because the first draw starts its clock. The top-level `cpuMs` measures elapsed time inside the draw function, including target setup and profiling overhead. It excludes simulation, input and HUD updates outside that function. Each entry under `passes` measures time spent inside the outermost Three.js `renderer.render()` call. CPU times can include driver stalls, shader compilation and scheduling delays.
 
 | Pass | Included work |

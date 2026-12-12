@@ -16,13 +16,14 @@ export function followCamera(camera) {
   const focus = new Vector3(), back = new Vector3(), test = new Vector3()
   let initialized = false, opening, offset, grade, distance, boom, fov, elevation
   let shoulder, eye, view, prevYaw, atEye=false
-  let post, orbit = 0
+  let post, orbit = 0, walkOut = 0
   function reset(atCrest = false) {
     initialized = false
     atEye = false
     prevYaw = undefined
     post = undefined
     orbit = 0
+    walkOut = 0
     opening = atCrest
   }
   // Ease around a post before the reversing car pushes the lens into it.
@@ -70,8 +71,19 @@ export function followCamera(camera) {
     const aspect = clamp(camera.aspect / (16 / 9), .48, 1)
     const follow = (value, target, rate = 6) => initialized ? damp(value,target,rate,dt) : target
     const look = turning || aiming || Math.abs(turn(prevYaw ?? yaw, yaw)) > .002
-    if (look || (initialized && speed) || transfer || ride || reduced) opening = false
-    offset = follow(offset, opening ? .224 * aspect : 0, look ? 15 : 4)
+    // Keep the coupe in frame for the first few strides. Release the
+    // composition by the distance walked, independent of walking speed.
+    if (opening) walkOut += Math.abs(footSpeed)*dt
+    if (look || walkOut >= 4 || transfer || ride || reduced) opening = false
+    const crest = opening ? 1-smoothstep(walkOut, .2, 4) : 0
+    // Swing to the opening door while the latch turns, then settle on
+    // the rear axle. Leave manual look and reduced motion in control.
+    const latch = transfer?.side && !transfer.driver && !turning && !reduced
+      ? -transfer.side * .46 * smoothstep(progress,0,.34) * (1-smoothstep(progress,.55,.95))
+      : 0
+    const desired = (.232*crest + latch)*aspect
+    const pace = look && !transfer ? 15 : transfer ? 8 : 5
+    offset = follow(offset,desired,pace)
     // During entry the game heading changes to the car heading immediately.
     // Take the shorter arc around the actor without making manual look lag.
     if (!initialized) view = yaw
@@ -83,14 +95,14 @@ export function followCamera(camera) {
     grade = follow(grade, targetGrade * (reduced ? .35 : 1))
     // Start at standing eye level on the crest. Raise the camera as soon
     // as the player moves so the steep road ahead comes into view.
-    elevation = follow(elevation, pitch - (opening ? .062 : 0), look ? 48 : 6)
+    elevation = follow(elevation, pitch - .062*crest, look ? 48 : 6)
     const angle = clamp(elevation + grade * (.4 + seated * .4), -.65, .88)
-    eye = follow(eye, lerp(aiming ? 1.35 : opening ? 1.296 : 1.17, 1.22, seated))
-    shoulder = follow(shoulder, (aiming ? .78 : opening ? .809 : .69) * (1-seated) * aspect, 8)
+    eye = follow(eye, lerp(aiming ? 1.35 : 1.17+.126*crest, 1.22, seated))
+    shoulder = follow(shoulder, (aiming ? .78 : .69+.085*crest) * (1-seated) * aspect, 8)
     focus.x += Math.cos(heading) * shoulder
     focus.y += eye
     focus.z += Math.sin(heading) * shoulder
-    const pull = aiming ? 3.12 : opening ? 4.06 : 4 + moving * .48 * motion
+    const pull = aiming ? 3.12 : 4 + .14*crest + moving * .48 * motion
     distance = follow(distance, lerp(pull, 7.25 + driving * 1.22 * motion, seated) + (1-aspect) * 1.3, 7)
     const avoid = ride && !transfer && !turning && (speed < 0 || post)
       ? reverseOrbit(heading,angle,speed,reduced) : 0
@@ -99,7 +111,7 @@ export function followCamera(camera) {
     orbit = clamp(follow(orbit,avoid,12),orbit-swing,orbit+swing)
     if (!avoid && Math.abs(orbit) < .0001) orbit = 0
     back.set(-Math.sin(heading+orbit)*Math.cos(angle), Math.sin(angle), Math.cos(heading+orbit)*Math.cos(angle))
-    const walkFov = aiming ? 50 : opening ? 45 : 50 + motion * (moving * 2 + smoothstep(footSpeed,5,9) * 3)
+    const walkFov = aiming ? 50 : 50 - 5*crest + motion * (moving * 2 + smoothstep(footSpeed,5,9) * 3)
     fov = follow(fov, lerp(walkFov, 53 + driving * 6 * motion, seated) + (1-aspect) * 14)
     // Go to eye height while approaching the glass door. A normal
     // four-metre boom would reach through the shopfront or into a booth.

@@ -1,5 +1,26 @@
 import * as T from 'three'
 
+// Extend a noise octave across the edges of a rotated square. In lattice
+// space the two repeat vectors are (3,4) and (-4,3) times n/5. Wrapping
+// each coordinate at n instead leaves a seam through the wisps. Map the
+// border samples back along whole repeat vectors, retaining all interior
+// samples and the original random sequence. The rotated tile, including
+// its bilinear neighbours, fits in a 2n square with origin at (n,0).
+export function rotatedCloudGrid(grid,n){
+  const stride=2*n,extended=new Float32Array(stride*stride)
+  const unit=n/5
+  for(let j=0;j<stride;j++){
+    for(let i=0;i<stride;i++){
+      const x=Math.floor((3*(i-n)+4*j)/(5*n))
+      const y=Math.floor((3*j-4*(i-n))/(5*n))
+      const u=(i+4*n-(3*x-4*y)*unit)%n
+      const v=(j+4*n-(4*x+3*y)*unit)%n
+      extended[j*stride+i]=grid[v*n+u]
+    }
+  }
+  return extended
+}
+
 // An original lunar albedo map. Reuse the marine turbulence at two scales
 // to break up the edges of the basalt plains. Stamp small impact bowls and
 // their sunward rims into the same map, including at the day/night boundary.
@@ -112,11 +133,11 @@ export const marineSky=`
     float dusk=twilight*(1.-noon*.75);
     float aerosol=exp(-y*(4.78+1.77*y));
     vec3 source=mix(vec3(1.,.584,.274),vec3(1.,.917,.785),noon);
-    vec3 blue=mix(vec3(.022,.135,.363),vec3(.019,.151,.419),noon);
-    vec3 coast=mix(vec3(.586,.648,.719),vec3(.564,.707,.84),noon);
+    vec3 blue=mix(vec3(.037,.158,.364),vec3(.022,.146,.367),noon);
+    vec3 coast=mix(vec3(.513,.625,.736),vec3(.528,.682,.819),noon);
     vec3 air=mix(blue,coast,aerosol);
-    air+=source*(.225*glow*glow+.18*glow*exp(-8.*y));
-    air+=vec3(.344,.182,.062)*glow*glow*glow*(1.-noon)*(1.-cover);
+    air+=vec3(1.,.819,.643)*(.127*glow*glow*glow+.125*glow*exp(-8.*y));
+    air+=vec3(.148,.112,.065)*glow*glow*glow*glow*(1.-noon)*(1.-cover);
     air+=vec3(.36,.116,.036)*glow*dusk;
 
     // The north bay stays cool. A low amber light dome rises over the
@@ -128,7 +149,7 @@ export const marineSky=`
     dark+=vec3(.22,.063,.024)*dusk*glow*exp(-6.*y);
     vec3 c=mix(dark,air,daylight);
     float sunDisc=1.-smoothstep(.0045-.62*pixel,.0045+.62*pixel,sqrt(2.*angle));
-    float halo=.81/(1.+angle*152.)+2.0/(1.+angle*1790.);
+    float halo=.94/(1.+angle*263.)+2.42/(1.+angle*2130.);
     vec3 body=source*daylight*(halo+10.*sunDisc);
     float facing=0.;
     if(sunset>0.){
@@ -149,21 +170,33 @@ export const marineSky=`
       body=(moon(d,angle,pixel)+points*vec3(.124,.147,.178))*moonlight*moonlight;
     }
 
-    // Sheared high cirrus and a broken cloud deck at two different heights.
-    // The different height offsets compress the layers near the horizon.
+    // The inversion follows the low cloud field reflected in the bay.
     vec2 p=d.xz/(y+.12);
     vec2 uv=p*vec2(.28,.18)+vec2(.5+t*.00072,.34);
     float warp=texture2D(field,uv*.83).r-.48;
-    vec2 high=d.xz/(.24+y)*vec2(.157,.424)+vec2(.21+t*.00039,warp*.11);
+    float direct=daylight*(1.-sunset);
+
+    // Cirrus fallstreaks. Stretch the ice along the prevailing westerly,
+    // bending the fine filaments through the wider folds above the coast.
+    vec2 high=d.xz/(.24+y)*vec2(.157,.424)+vec2(.21+t*.00039,warp*.063);
     float wisp=texture2D(field,high).r;
-    float strands=texture2D(field,high*vec2(1.73,2.81)+.069*wisp).r;
+    vec2 shear=high*vec2(1.73,2.81)+.069*wisp;
+    float strands=texture2D(field,shear).r;
     float veil=smoothstep(.475,.716,wisp+.38*(strands-.48))*smoothstep(.013,.17,y);
     vec3 silk=mix(vec3(.029,.057,.112),mix(vec3(.88,.925,1.),vec3(1.1,.88,.72),glow),daylight);
+    float streak=0.;
+    if(daylight>0.||sunset>0.){
+      vec2 wind=d.xz/(.173+y)*vec2(.173,.987)+vec2(.083+t*.00054,.034*warp);
+      streak=texture2D(field,wind+vec2(.09*(wisp-.48),.068*(strands-.48))).r;
+    }
+    if(direct>0.){
+      float fibers=.48*wisp+.33*(strands-.48)+.74*(streak-.48);
+      float plume=smoothstep(.226,.578,fibers)*smoothstep(.031,.274,y);
+      veil=mix(veil,plume*(.61+.11*glow),direct);
+      silk=mix(silk,mix(vec3(.693,.804,.945),vec3(1.24,.929,.711),glow*(1.-.67*noon)),direct);
+    }
     if(sunset>0.){
       // High streamers catch the last direct light above the cooler bank.
-      // Shear the existing turbulence along the coast at a different speed.
-      vec2 wind=d.xz/(.173+y)*vec2(.105,.702)+vec2(.083+t*.00054,.061*warp);
-      float streak=texture2D(field,wind+vec2(.096*warp,.061*(strands-.48))).r;
       float curls=smoothstep(.452,.718,streak+.225*(strands-.48)+.124*(wisp-.48));
       veil=mix(veil,(1.25*curls+.23*veil)*smoothstep(.017,.128,y),sunset);
       vec3 feather=mix(vec3(.74,.301,.393),vec3(1.31,.533,.214),facing);
@@ -171,10 +204,10 @@ export const marineSky=`
     }
     c=mix(c,silk,veil*.43);
 
-    uv+=vec2(.108,.082)*warp;
+    uv+=vec2(.056,.052)*warp;
     float n=texture2D(field,uv).r;
-    float lace=texture2D(field,uv*2.39+vec2(warp*.069,t*.00041)).r-.48;
-    float mass=n+.27*lace+.14*(strands-.48)-.023*noon-.019*daylight;
+    float lace=texture2D(field,uv*vec2(3.11,3.82)+vec2(warp*.048,t*.00041)).r-.48;
+    float mass=n+(.27+.26*direct)*lace+.14*(strands-.48)-.023*noon-.019*daylight;
     float bank=smoothstep(.491,.664,mass)*smoothstep(.014,.112,y);
     // The up-sun density at two distances approximates occlusion inside
     // the bank, separating cool, thick bases from sunlit shoulders.
@@ -183,9 +216,18 @@ export const marineSky=`
     float farMass=textureLod(field,uv+offset*3.1,3.75).r;
     float depth=clamp(.22+3.14*(nearMass-n)+1.21*(farMass-.49)+.67*smoothstep(.57,.76,mass),0.,1.);
     float edge=clamp(3.57*(n-nearMass)+.64*lace,0.,1.);
-    vec3 rim=mix(vec3(.987,1.01,1.045),vec3(1.38,1.06,.804),glow*(1.-.53*noon));
-    vec3 base=mix(vec3(.297,.385,.492),vec3(.522,.501,.524),glow);
-    vec3 cumulus=mix(rim,base,depth)+source*edge*(.22+.71*glow);
+
+    // Foreground tufts cast soft shadows on the layer underneath. At
+    // grazing angles, the long path through the air subdues the contrast.
+    float tuft=smoothstep(.45,.706,mass);
+    float reach=1.-aerosol*aerosol;
+    bank=mix(bank,tuft*reach*(.925-.26*smoothstep(.12,.56,y)),direct);
+    float shadow=clamp(.107+2.1*(nearMass-n)+1.18*(farMass-.48)+.64*tuft,0.,1.);
+    float scatter=smoothstep(-.084,.223,n-nearMass+.63*lace);
+    float silver=scatter*(1.-shadow*.82);
+    vec3 rim=mix(vec3(1.,.977,.982),vec3(1.52,1.08,.697),glow*(1.-.74*noon));
+    vec3 base=mix(vec3(.32,.401,.552),vec3(.548,.501,.492),glow);
+    vec3 cumulus=mix(rim,base,shadow)+source*silver*(.39+.91*glow);
     vec3 moonlit=mix(vec3(.036,.072,.144),vec3(.009,.018,.046),depth);
     moonlit+=vec3(.076,.105,.161)*edge*glow+city*vec3(.038,.014,.004)*depth;
     vec3 cloud=mix(moonlit,cumulus,daylight)+vec3(.147,.042,.019)*dusk*(1.-depth)*glow;

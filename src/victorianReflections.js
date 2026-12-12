@@ -20,7 +20,7 @@ export function streetElevations(batches,sun) {
     return sample
   }
 
-  const normal=new T.Vector3(),color=new T.Color()
+  const normal=new T.Vector3(),tint=[new T.Color(),new T.Color(),new T.Color()]
   const points=[new T.Vector3(),new T.Vector3(),new T.Vector3()]
   // +X, -X, +Z and -Z, viewed outward from Hyde and Lombard. Match the
   // 120 by 32 metre coverage of each strip in the reflection shader.
@@ -54,8 +54,11 @@ export function streetElevations(batches,sun) {
       const u=uv.getX(start)*128,v=(1-uv.getY(start))*128
       const du=uv.getX(indices[k+1])*128-u,dv=(1-uv.getY(indices[k+1]))*128-v
       const eu=uv.getX(indices[k+2])*128-u,ev=(1-uv.getY(indices[k+2]))*128-v
-      color.fromBufferAttribute(tints,start)
-      color.multiplyScalar(.32+Math.max(0,normal.dot(sun))).convertLinearToSRGB()
+      // Keep the falloff beneath sills and crowns in the reflected image.
+      // Compute three tints per face so the inner loop only has to blend
+      // them with the same weights as depth and the texture coordinates.
+      const light=.32+Math.max(0,normal.dot(sun))
+      for(let j=0;j<3;j++)tint[j].fromBufferAttribute(tints,indices[k+j]).multiplyScalar(light).convertLinearToSRGB()
       for(let y=bottom;y<top;y++) for(let x=left;x<right;x++) {
         const tx=x+.5-a.x,ty=y+.5-a.y
         const s=(tx*y2-ty*x2)/det,t=(ty*x1-tx*y1)/det
@@ -67,9 +70,10 @@ export function streetElevations(batches,sun) {
         const line=Math.min(127,Math.floor(v+dv*s+ev*t))
         const sample=4*(col+128*line)
         depth[i]=z
-        bytes[i*4]=Math.min(255,color.r*texels[sample])
-        bytes[i*4+1]=Math.min(255,color.g*texels[sample+1])
-        bytes[i*4+2]=Math.min(255,color.b*texels[sample+2])
+        const r=1-s-t
+        bytes[i*4]=Math.min(255,(tint[0].r*r+tint[1].r*s+tint[2].r*t)*texels[sample])
+        bytes[i*4+1]=Math.min(255,(tint[0].g*r+tint[1].g*s+tint[2].g*t)*texels[sample+1])
+        bytes[i*4+2]=Math.min(255,(tint[0].b*r+tint[1].b*s+tint[2].b*t)*texels[sample+2])
         bytes[i*4+3]=255
       }
     }

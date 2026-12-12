@@ -4,6 +4,92 @@ import {gardenGround} from './garden-ground.js'
 import {aggregate,ironFinish,weathering} from './street-grit.js'
 import {wetPaving} from './wet-paving.js'
 
+// The squeegee leaves an uneven ribbon of sealer on top of each saw cut.
+// Keep the black split, the overband and its crumbling lip on the same
+// centre line. Coordinates are metres from the centre of the intersection.
+function repairs(ctx,size,random){
+  const scale=size/60
+  ctx.save()
+  ctx.translate(size/2,size/2)
+  ctx.scale(scale,-scale)
+  function seam(points,width,filled=false){
+    ctx.beginPath()
+    let [x,z]=points[0]
+    ctx.moveTo(x,z)
+    for(const [u,v] of points.slice(1)){
+      const dx=u-x,dz=v-z,d=Math.hypot(dx,dz)
+      const count=Math.ceil(d/.046)
+      let shift=0
+      for(let k=1;k<count;k++){
+        shift=shift*.72+(random()-.5)*(filled ? .019 : .061)
+        const a=x+dx*k/count-dz/d*shift, b=z+dz*k/count+dx/d*shift
+        ctx.lineTo(a,b)
+        if(random()<.23){
+          ctx.fillStyle=random()<.55?'#6355449e':'#fbe6c2b8'
+          ctx.fillRect(a+.12*random()-.06,b+.12*random()-.06,.016+.034*random(),.018+.018*random())
+        }
+      }
+      ctx.lineTo(u,v)
+      x=u
+      z=v
+    }
+    ctx.lineWidth=width*3.6
+    ctx.strokeStyle='#60594f46'
+    ctx.stroke()
+    ctx.lineWidth=width
+    ctx.strokeStyle=filled?'#29272aec':'#19181afa'
+    ctx.stroke()
+  }
+  // Partial resurfacing over buried services. Break up the broad face
+  // with the overlapping passes of the roller along the cut.
+  for(const [x,z,w,h] of [[-1.95,9.44,.67,4.41],[4.1,-24.9,2.74,1.45],
+    [-5.02,-6.86,2.29,1.08],[12.57,.78,5.9,.8],[-22.94,-7.7,1.39,4.55]]){
+    ctx.fillStyle='#514e5157'
+    ctx.fillRect(x,z,w,h)
+    for(let j=0;j<13;j++){
+      const a=random()*.85,b=random()*.52
+      ctx.fillStyle=j%2?'#fcecd215':'#19171b18'
+      ctx.fillRect(x+a*w,z+b*h,w*.15,h*(.37+random()*.11))
+    }
+    seam([[x,z],[x+w,z],[x+w,z+h],[x,z+h],[x,z]],.038,true)
+  }
+  // Joined fatigue cracks run out from the old trench into the crossing.
+  // Several branches converge, leaving irregular islands of intact stone.
+  const a=[-1.28,12.27], b=[-.83,12.88], c=[-.47,12.67], d=[-.34,13.31]
+  seam([a,[-1.16,12.72],b,c,[-.11,12.8],[.15,12.53],[.7,12.43]],.024)
+  seam([b,[-.98,13.25],[-.79,13.41],d,c],.021)
+  seam([d,[-.03,13.34],[.15,13.74],[.13,14.2],[.44,14.53]],.026)
+  seam([[-1.95,13.85],[-1.47,14.35],[-1.09,14.44],[-.76,14.93]],.024)
+  seam([[-1.28,10.17],[-.86,10.44],[-.36,10.32],[.22,10.63],[.85,10.47],[1.33,10.63]],.034)
+  seam([[.22,10.63],[.19,11.08],[.43,11.32],[.26,11.91]],.022)
+  ctx.restore()
+}
+
+// Thin, interrupted rubber ribs along a pair of braking or turning tyres.
+function scuffs(ctx,size,random){
+  ctx.save()
+  ctx.translate(size/2,size/2)
+  ctx.scale(size/60,-size/60)
+  for(const [x,z,bend,run] of [[.77,9.14,-1.51,8.37],[-3.89,-12.22,.35,-6.6],
+    [4.08,7.4,1.21,7.71],[-3.16,9.84,-5.7,-6.25]]){
+    for(const offset of [0,1.59])for(let j=0;j<6;j++){
+      const u=x+offset+.034*j
+      const rubber=ctx.createLinearGradient(0,z,0,z+run)
+      rubber.addColorStop(0,'#241f1c00')
+      rubber.addColorStop(.12+random()*.26,'#231f1c41')
+      rubber.addColorStop(.68+random()*.14,'#1a19182b')
+      rubber.addColorStop(1,'#241f1c00')
+      ctx.strokeStyle=rubber
+      ctx.beginPath()
+      ctx.moveTo(u,z)
+      ctx.bezierCurveTo(u,z+.48*run,u+.85*bend,z+.63*run,u+bend,z+run)
+      ctx.lineWidth=.022+random()*.014
+      ctx.stroke()
+    }
+  }
+  ctx.restore()
+}
+
 // Bake wheel paths and gutter grime into a single city block of road.
 function roadWear(ctx,size,random){
   const scale=size/60
@@ -134,6 +220,8 @@ function roadWear(ctx,size,random){
   }
   ctx.lineJoin='round'
   ctx.lineCap='round'
+  repairs(ctx,size,random)
+  scuffs(ctx,size,random)
   joint(14.03,.21,1.14)
   joint(11.95,-.075,.99)
   joint(-7.25,.16,1.52)
@@ -204,17 +292,19 @@ function paving(kind){
       if(paint) {
         // Worn bands have a fringe of grey, thin paint around the exposed
         // asphalt. Islands of intact thermoplastic keep a brighter centre.
-        const pit=wear[i/4]+(random()-.5)*32
-        if(pit < -20 || wear[i/4]<-18 || random()<.048) pixels.data[i+3]=0
-        const film=T.MathUtils.smoothstep(pit,-20,3)
-        grain=grain*.63-107*(1-film)
+        const pit=wear[i/4]+(random()-.5)*24
+        if(pit < -19 || wear[i/4]<-16 || random()<.028) pixels.data[i+3]=0
+        const film=T.MathUtils.smoothstep(pit,-19,5)
+        grain=grain*.49-122*(1-film)
       } else if(road) {
         // The opaque street has a spare canvas alpha channel. Store the wear
         // before adding grain so the shader can distinguish worn paths
         // and overbanded cracks from dark stones in the asphalt itself.
         pixels.data[i+3]=Math.max(64,pixels.data[i]*(255/198))
-        grain*=.62
-        if(random()<.063)grain-=50
+        // Leave the millimetre-scale speckle to the rock map. This layer
+        // carries larger faded and oxidised patches between the repairs.
+        grain=.38*grain+.69*wear[i/4]
+        if(random()<.035)grain-=38
       } else grain*=.42
     }
     for(let j=0;j<3;j++)pixels.data[i+j]+=grain
@@ -256,12 +346,24 @@ function paintEdges() {
   return map
 }
 
-// The canvas is neutral except for the warm rubber and gutter stains.
-// Approximate their small tint from the wear mask in both street views.
+// Vary repairs along each street, keeping the wheel paths, drains and
+// intersections fixed. The offset eases to zero at block boundaries and
+// stays below the rate that would fold the surface back on itself. Apply
+// the same warp to the road, its painted film and the reflection proxy.
+const blockWear=`
+    vec2 blockPhase = mat2(.413,.273,-.327,.471)*(floor(wearUV)-vec2(0.,1.));
+    vec2 fromCentre = abs(fract(wearUV)-.5);
+    wearUV += .064*(fract(blockPhase+.5)-.5)
+            * smoothstep(vec2(.134),vec2(.222),fromCentre)
+            * (1.-smoothstep(vec2(.28),vec2(.5),fromCentre));
+`
+
 export const asphaltMap=`
   #ifdef USE_MAP
-    vec2 roadSample=texture2D(map,vMapUv).rg;
-    vec3 stain=1.+vec3(.08,-.013,-.12)*(1.-roadSample.g);
+    vec2 wearUV=vMapUv;
+    ${blockWear}
+    vec2 roadSample=texture2D(map,wearUV).rg;
+    vec3 stain=1.+vec3(.11,-.013,-.15)*(1.-roadSample.g);
     diffuseColor.rgb*=roadSample.r*stain;
   #endif
 `
@@ -273,39 +375,45 @@ function asphaltDetail(shader) {
     #include <roughnessmap_fragment>
     vec2 coarseUV = mat2(.28,.17,-.17,.28)*vRoughnessMapUv;
     vec4 coarse = texture2D(roughnessMap,coarseUV);
-    float dust = mix(coarse.a,texelRoughness.a,.37);
+    float dust = mix(coarse.a,texelRoughness.a,.42);
     float mineral = texelRoughness.b;
-    float chips = smoothstep(.41,.76,mineral);
-    vec3 gritTint = mix(vec3(.74,.8,.91),vec3(1.37,1.2,1.01),dust);
-    vec3 stone = vec3(.19 + mineral*2.11) + vec3(1.55,1.31,.97)*chips;
-    float grading = .57 + 1.01*coarse.b + .31*smoothstep(.57,.83,coarse.b);
-    diffuseColor.rgb *= gritTint * stone * grading * (.39 + 1.23*dust);
-    roughnessFactor += .28*(coarse.g-.81) - .11*chips;
+    float chips = smoothstep(.44,.76,mineral);
+    float oxide = mix(coarse.a,texelRoughness.a,.27+.65*chips)-.5;
+    vec3 gritTint = vec3(1.09,1.015,.946)+vec3(.69,.12,-.68)*oxide;
+    vec3 stone = vec3(.25 + mineral*1.96) + vec3(1.66,1.52,1.23)*chips;
+    float grading = .61 + .94*coarse.b + .41*smoothstep(.59,.86,coarse.b);
+    diffuseColor.rgb *= gritTint * stone * grading * (.55 + .9*dust);
+    roughnessFactor += .24*(coarse.g-.81) - .085*chips;
     float tar = 0.;
+    float relief = 0.;
     #ifdef HYDE_TRACKS
       float wear = roadSample.g;
       float polish = 1.-smoothstep(.78,.996,wear+.18*(coarse.a-.5));
-      roughnessFactor -= .089*polish;
-      float brokenEdge = .032*(coarse.r-.5) + .021*(mineral-.37);
-      float joint = 1.-smoothstep(.38,.66,wear+brokenEdge*4.);
+      roughnessFactor -= .077*polish;
+      float brokenEdge = .049*(coarse.r-.5) + .029*(mineral-.37);
+      float joint = 1.-smoothstep(.33,.63,wear+brokenEdge*4.);
+      relief = .23*joint;
       // Irregular tar around the slot, rail heads and crest service lid.
       vec2 street = (vMapUv-.5)*60.;
       vec2 p = abs(street);
       float railDistance = min(abs(p.x-3.),abs(abs(p.x-3.)-.75));
       float seal = 1.-smoothstep(.066,.115,railDistance+brokenEdge*1.3);
       float rim = distance(street,vec2(-2.62,73.55));
-      float collar = 1.-smoothstep(.298,.37,rim+brokenEdge*2.);
+      float collar = 1.-smoothstep(.305,.385,rim+brokenEdge*2.);
       tar = max(max(seal*(1.-smoothstep(279.,282.,p.y)),collar),joint);
     #else
       vec2 trench = abs(vMapUv-.5);
-      tar = smoothstep(.467,.496,max(trench.x,trench.y)+.025*(mineral-.37));
+      tar = smoothstep(.457,.494,max(trench.x,trench.y)+.032*(mineral-.37));
+      relief = .13*tar;
     #endif
     // A seal fills the cavities between stones. The bitumen is darker
     // than the surrounding stone but catches a narrow sun reflection.
-    diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.017,.017,.019)*(.62+coarse.b),tar);
-    roughnessFactor = mix(clamp(roughnessFactor,.32,1.),.46+.16*coarse.r,tar);
+    float pitchTone = .39+.93*coarse.b+.59*dust;
+    diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.018,.017,.018)*pitchTone,tar);
+    roughnessFactor = mix(clamp(roughnessFactor,.34,1.),.434+.2*coarse.r+.11*dust,tar);
   `).replace('#include <normal_fragment_maps>',`
-    normal = perturbNormalArb(-vViewPosition,normal,dHdxy_fwd()*(1.-.73*tar),faceDirection);
+    vec2 cutSlope = vec2(dFdx(relief),dFdy(relief));
+    normal = perturbNormalArb(-vViewPosition,normal,dHdxy_fwd()*(1.-.64*tar)-cutSlope,faceDirection);
   `)
 }
 
@@ -319,18 +427,20 @@ function wornPaint(material,road) {
       diffuseColor *= texture2D(map,vMapUv).rrrg;
     `).replace('#include <alphamap_fragment>',`
       #include <alphamap_fragment>
-      vec2 bond=texture2D(streetWear,vMapUv*(7.19/60.)+.5).rg;
-      bond.r*=1.+.08*(1.-bond.g);
-      float abrasion=smoothstep(.46,.76,bond.g)*smoothstep(.095,.31,bond.r);
+      vec2 wearUV=vMapUv*(7.19/60.)+.5;
+      ${blockWear}
+      vec2 bond=texture2D(streetWear,wearUV).rg;
+      float abrasion=smoothstep(.34,.58,bond.g)*smoothstep(.052,.18,bond.r);
       float edge = smoothstep(.31,.5,abs(vAlphaMapUv.x-.5));
       abrasion *= 1.-edge*(1.-smoothstep(.24,.63,bond.r));
       diffuseColor.a *= abrasion;
-      diffuseColor.rgb *= mix(.56,1.,abrasion);
+      float scuff = 1.-smoothstep(.67,.965,bond.g);
+      diffuseColor.rgb *= mix(.56,1.,abrasion)*(1.-.24*scuff);
     `).replace('#include <roughnessmap_fragment>',`
       #include <roughnessmap_fragment>
       // Sand and aggregate show through the thin, scuffed film.
-      diffuseColor.rgb *= .69+.68*texelRoughness.b+.19*texelRoughness.a;
-      roughnessFactor = max(.43,roughnessFactor);
+      diffuseColor.rgb *= .66+.77*texelRoughness.b+.19*texelRoughness.a;
+      roughnessFactor = max(.43,roughnessFactor-.07*scuff);
     `)
   }
   return material

@@ -90,43 +90,68 @@ export function leaflets(paint,random) {
       const t=i/97
       const tuft=Math.sin(i*.34+side*2.4)+.46*Math.cos(i*.71+side)
       const fold=Math.cos(i*1.31+side*1.96)
-      const y=985-t*907+random()*4+2.7*tuft
-      const reach=Math.min(1,Math.sqrt(t*14),Math.sqrt((1-t)*10))
-      const span=(114+random()*30+10*tuft)*(fold<-.85 ? .67 : 1)*reach
+      const y=988-t*924+random()*4+2.7*tuft
+      const reach=Math.min(1,Math.sqrt(t*13),Math.sqrt((1-t)*6.5))
+      const length=123+random()*28+11*tuft
+      const span=Math.min(155,length)*(fold<-.86 ? .68 : 1)*reach
       const x=160+side*span
-      const tip=y-Math.min(y*.92,18+(48+random()*26+40*t+15*tuft)*reach)
-      const bend=y-14-29*t-random()*20+8*tuft
-      const w=7+random()*6+1.8*fold
-      const brightness=20+random()**1.8*16+8*t+3.5*tuft+2*fold
-      const hue=86+random()*24-7*tuft
-      const mid=160+side*span*.58
-      c.fillStyle='hsl('+hue+' 26% '+brightness+'%)'
+      const tip=y-Math.min(y-3,19+(42+random()*31+47*t+19*tuft)*reach)
+      const bend=y-11-24*t-random()*21+8*tuft
+      const w=8+random()*7+2*fold
+      const brightness=19+random()**1.8*14+6*t+2.35*tuft+1.3*fold
+      const hue=91+random()*21-7*tuft
+      const mid=160+side*span*.56
+      // The sharp fold alternates between glancing light and a cooler
+      // underside. Spread these faces enough to survive mip filtering.
+      const ridge=bend+w*.52
+      c.fillStyle='hsl('+(hue+6)+' 27% '+(brightness-3)+'%)'
       c.beginPath()
       c.moveTo(160,y)
       c.quadraticCurveTo(mid,bend,x,tip)
-      c.quadraticCurveTo(mid,bend+w,160,y+8)
+      c.quadraticCurveTo(mid,bend+w,160,y+9)
       c.fill()
-      // Narrow glints along a vein come and go with the turn of the blade.
-      c.strokeStyle=fold>.3?'#ffeca950':'#9ab99442'
-      c.lineWidth=fold>.3?1.9:1.25
+      c.fillStyle='hsl('+(hue-7)+' 33% '+(brightness+2+1.1*fold)+'%)'
       c.beginPath()
-      c.moveTo(160,y+2)
-      c.quadraticCurveTo(mid,bend+2,x,tip)
-      c.stroke()
-      if(fold>.58){
-        c.strokeStyle=i%7===0?'#877e52':'#405b3c'
-        c.lineWidth=2.3
+      c.moveTo(160,y)
+      c.quadraticCurveTo(mid,bend,x,tip)
+      c.quadraticCurveTo(mid,ridge,160,y+5)
+      c.fill()
+      // Wind tears the outer halves into loose trailing fibres. Some
+      // hang below the adjacent blade while others curl towards the sky.
+      if(fold>.36 || i%4===0){
+        const split=Math.sin(i*27.2+side)*16
+        c.strokeStyle=i%7===0?'#a27946':fold>.7?'#748746':'#455e34'
+        c.lineWidth=2+1.1*fold
         c.beginPath()
-        c.moveTo(160,y+9)
-        c.quadraticCurveTo(mid,bend+15,x+side*2,tip+16+14*tuft)
+        c.moveTo(160+side*.39*span,(y+bend)*.5+6)
+        c.quadraticCurveTo(mid+side*23,bend+split+16,x+side*4,
+          Math.max(2,tip+12+18*tuft+split))
+        c.stroke()
+      }
+      if(fold>.78){
+        c.strokeStyle='#ebed9948'
+        c.lineWidth=1.85
+        c.beginPath()
+        c.moveTo(160,y+2)
+        c.quadraticCurveTo(mid,ridge,x,tip)
         c.stroke()
       }
     }
+    // Split the tips into fine points that overlap at their bases so
+    // the silhouette holds up in the smaller mips.
+    for(let k=-3;k<=3;k++){
+      c.fillStyle=k%2?'#6a803c':'#475e2a'
+      c.beginPath()
+      c.moveTo(157,78)
+      c.quadraticCurveTo(160+k*13,49,163+k*19,2+k*k*2)
+      c.quadraticCurveTo(160+k*11,51,163,78)
+      c.fill()
+    }
     // Taper the midrib over the overlapping blade bases.
-    c.fillStyle='#c4a45fcc'
+    c.fillStyle='#ad9c6395'
     c.beginPath()
     c.moveTo(154,1024)
-    c.lineTo(160,46)
+    c.lineTo(160,84)
     c.lineTo(163,1024)
     c.fill()
     const shadow=c.createLinearGradient(0,1024,0,558)
@@ -135,7 +160,7 @@ export function leaflets(paint,random) {
     c.globalCompositeOperation='source-atop'
     c.fillStyle=shadow
     c.fillRect(0,0,320,1024)
-    underpaint(c,'#514d2f08',320,1024)
+    underpaint(c,'#44532d0e',320,1024)
   })
 }
 
@@ -145,45 +170,86 @@ export function palmBark(paint,random) {
   return paint(256,1024,c=>{
     c.fillStyle='#53483b'
     c.fillRect(0,0,256,1024)
-    for(let j=41;j>=-1;j--)for(let i=-1;i<9;i++){
-      const x=(i+(j&1)*.5)*32+3*Math.sin(j*.86)
-      const y=25*j+random()*11-3+3*Math.sin(i*.785+j*.23)
-      const h=21+random()*15,u=x+8+random()*14
+    // Wrap a complete row of ten cuts across the seam. Keep the fibres
+    // in local coordinates so the entire edge cut repeats exactly.
+    const step=256/10
+    const fibres=new Float32Array(26*4)
+    for(let j=41;j>=-1;j--)for(let i=0;i<10;i++){
+      const x=(i+(j&1)*.5)*step+3*Math.sin(j*.86)
+      const y=25*j+random()*8-3+3*Math.sin(i*.628+j*.23)
+      const h=25+random()*11,tip=8+random()*10
       const older=Math.min(1,Math.max(0,(j-3)/21))
-      const light=25+7*older+random()*(20-8*older)
-      c.fillStyle='hsl('+(21+random()*14)+' '+(24-older*14)+'% '+light+'%)'
-      c.beginPath()
-      c.moveTo(x,y)
-      c.lineTo(x+random()*4,y+15)
-      c.quadraticCurveTo(x+6,y+22,u,y+h)
-      c.quadraticCurveTo(u+9,y+h-5,x+30,y+15)
-      c.lineTo(x+32,y)
-      c.fill()
-      c.strokeStyle=j<12?'#291d19ce':'#291d194e'
-      c.lineWidth=2
-      c.stroke()
-      c.beginPath()
-      c.moveTo(x+5,y+13)
-      c.lineTo(u,y+h-4)
-      c.lineTo(x+27,y+13)
-      c.strokeStyle=j<12?'#eac89188':'#e2cab74b'
-      c.lineWidth=j<12?2.4:1.5
-      c.stroke()
-      // Broken fibres radiate away from each cut in the skirt.
-      if(j<10)for(let k=0;k<6;k++){
-        const curl=Math.sin(51*k+i*16-j*25)
-        c.strokeStyle=k%3===0?'#ecd29c87':'#1e130ec2'
-        c.lineWidth=1+Math.abs(curl)
+      const light=26+7*older+random()*(22-8*older)
+      const hue=21+random()*14
+      const chip=1+random()*4
+      for(let k=0;k<fibres.length;k++)fibres[k]=random()
+      function cut(x){
+        const u=x+tip,r=x+step
+        const fresh=j<10
+        // A ragged diamond of cut wood sits above the dark slot left
+        // by the old petiole. Expose more of that slot under the crown.
+        c.fillStyle=fresh?'#291b12':'#3b3028'
         c.beginPath()
-        c.moveTo(x+5+4*k,y+9)
-        c.quadraticCurveTo(u+10*curl,y+h*.8,u+4*curl,y+h+11*curl)
+        c.moveTo(x,y+9)
+        c.lineTo(r,y+10)
+        c.lineTo(r+1,y+18)
+        c.lineTo(u,y+h+5)
+        c.lineTo(x-2,y+17)
+        c.fill()
+        c.fillStyle='hsl('+hue+' '+(30-older*18)+'% '+light+'%)'
+        c.beginPath()
+        c.moveTo(x,y+12)
+        c.lineTo(u-3,y-5)
+        c.lineTo(r,y+11)
+        c.lineTo(r-chip,y+21)
+        c.lineTo(u+3,y+h-4)
+        c.lineTo(u,y+h)
+        c.lineTo(x+chip,y+20)
+        c.fill()
+        // The bevels catch a sliver of light. Bleach and fray the
+        // lower edges with age while the old central cut fades to grey.
+        c.fillStyle=fresh?'#ffe0a38a':'#ffebcd53'
+        c.beginPath()
+        c.moveTo(x+chip,y+20)
+        c.lineTo(u-1,y+h-7)
+        c.lineTo(r-chip,y+21)
+        c.lineTo(u+3,y+h-4)
+        c.lineTo(u,y+h)
+        c.fill()
+        c.fillStyle='#160e0a4d'
+        c.beginPath()
+        c.moveTo(u-3,y-5)
+        c.lineTo(r,y+11)
+        c.lineTo(r-chip,y+21)
+        c.lineTo(u+1,y+h-8)
+        c.fill()
+        for(let k=0;k<fibres.length;k+=4){
+          const t=fibres[k]
+          const py=y+fibres[k+1]*17+7
+          const w=.5+fibres[k+2]*1.65
+          const span=fibres[k+3]*(13+9*older)
+          c.fillStyle=k%8?'#261c1582':'#eee1cd75'
+          if(k<32){
+            c.beginPath()
+            c.moveTo(x+t*step,py)
+            c.lineTo(x+t*step+w,py)
+            c.lineTo(u+(t-.5)*18,py+span+6)
+            c.fill()
+          }else c.fillRect(x+t*step,py,w,span)
+        }
+        c.strokeStyle=fresh?'#160d09c9':'#291d198a'
+        c.lineWidth=fresh?2.4:1.3
+        c.beginPath()
+        c.moveTo(x,y+15)
+        c.lineTo(x+chip,y+21)
+        c.lineTo(u,y+h+1)
+        c.lineTo(u+chip,y+h-4)
+        c.lineTo(r,y+17)
         c.stroke()
       }
-      for(let k=0;k<26;k++){
-        c.fillStyle=k%2?'#281c1679':'#eee1cd65'
-        const px=x+random()*31,py=y+random()*22
-        c.fillRect(px,py,1+random()*2,random()*(12+12*older))
-      }
+      cut(x)
+      if(x<3)cut(x+256)
+      if(x+step+3>256)cut(x-256)
     }
     const shade=c.createLinearGradient(0,0,0,1024)
     shade.addColorStop(0,'#271602bf')

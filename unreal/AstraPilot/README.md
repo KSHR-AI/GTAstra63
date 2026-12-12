@@ -40,7 +40,7 @@ Start at [the compatibility check](http://localhost:8986/?compat=1), then open [
 
 ## Check the shared models
 
-The console marker `ASTRA ART coupe=24544 house825=6544 wheels=4 vertexpaint=1` gives assembled triangle counts, wheel count and house material availability for the current [art export](../../docs/art.md). The marker confirms construction. Check rendering in the actual viewport.
+The console marker `ASTRA ART coupe=24874 house825=6544 wheels=4 vertexpaint=1` gives assembled triangle counts, wheel count and house material availability for the current [art export](../../docs/art.md). The marker confirms construction. Check rendering in the actual viewport.
 
 - Circle the coupe. The long axis points downhill. Its wheelbase is 276 cm, wheel centres sit 34.2 cm above level pavement, and the left and right rims face out. Check both door hinges with E. Hold A or D while driving to see front steering, reverse to check wheel rotation, then brake to check the red lamps.
 - Walk downhill to the first crossing. The house on the left at browser `(-19.6, 40.4)` faces uphill. Check the bay, gable, trim and bottom step against the sidewalk. Its foundation extends 5 m below the stoop datum.

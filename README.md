@@ -10,6 +10,8 @@ For a copy you can open from disk, run `npm run portable`. Copy `dist/Grand Thef
 
 ## Free roam
 
+For the Russian Hill descent, [start above Lombard in afternoon light](http://127.0.0.1:4173/?light=afternoon&weather=clear). Hold **Q + W** for a few strides beside the gold coupe, tap **E** and wait for the door to close. Follow Hyde downhill past the gardens toward the pier. The opening camera widens over the first four metres on foot. Turning the view releases the opening angle immediately. Reduced camera motion also skips the sweep around the door.
+
 Move or drive with WASD or the arrows. Hold **Q** to walk, release it to jog or hold **Shift** to sprint. Space jumps on foot and brakes while driving. E takes the nearest car or gets out. Once seated, press C to switch between the chase camera and the driver’s seat. Drag the right mouse button to look around, or use Z and X to turn. Left click or F fires, R reloads. H hides or restores the HUD.
 
 Walk along the [wet cable car tracks](http://127.0.0.1:4173/?weather=rain) or cross to the sidewalk. Listen for changes in the footfalls on rails, stone, grass and the timber pier. On wet pavement, each planted shoe leaves a brief print and throws spray. Reduced camera motion disables the spray and keeps the camera closer to street level while jumping.

@@ -41,11 +41,12 @@ function dataMap(bytes,width,height) {
 export function aggregate() {
   const n=1024, data=new Uint8ClampedArray(n*n*4)
   const random=noise(763)
+  const quarry=noise(946)
   const grain=weathering(n,random,[[32,13],[8,19],[2,30]])
-  const dust=weathering(n,random,[[256,36],[64,45],[16,44],[4,28]])
+  const dust=weathering(n,random,[[256,24],[64,41],[16,43],[4,24]])
   for(let i=0;i<n*n;i++){
     const pit=random()<.083?66:0
-    const binder=grain[i]+(random()-.5)*94-pit
+    const binder=grain[i]+(random()-.5)*73-pit
     data[4*i]=107+binder
     data[4*i+1]=225+dust[i]*.57-binder*.33
     data[4*i+2]=89+binder*.96
@@ -56,12 +57,17 @@ export function aggregate() {
   // crossing a map edge so the facets stay intact at repeat boundaries.
   for(let i=0;i<131000;i++) {
     const x=random()*n, y=random()*n
-    const radius=.62+random()**2*1.13, stretch=1+random()*.63
+    const radius=.57+random()**2*1.36, stretch=1+random()*.72
     const angle=random()*Math.PI, sin=Math.sin(angle), cos=Math.cos(angle)
     const mineral=random(), pale=mineral>.8
     const tone=pale?219+36*random():37+137*random()
     const rough=pale?74+random()*46:127+random()*70
     const level=172+random()*47
+    // The last channel carries both broad dust deposits and the mineral
+    // colour of each individual face. Keep one hue across a broken stone,
+    // including the portions that wrap to the other side of this tile.
+    const hue=quarry()
+    const oxide=hue<.18?-90:hue>.82?103:0
     for(let j=Math.floor(y)-2;j<=y+2;j++) for(let k=Math.floor(x)-2;k<=x+2;k++){
       const u=((k-x)*cos+(j-y)*sin)/radius
       const v=((j-y)*cos-(k-x)*sin)/radius*stretch
@@ -72,6 +78,7 @@ export function aggregate() {
       data[index]=level-71*(1-shoulder)+u*17
       data[index+1]=rough+(1-shoulder)*34
       data[index+2]=tone*(.73+.27*shoulder)
+      data[index+3]=127+dust[index>>2]+oxide*(.68+.32*shoulder)
     }
   }
   const map=dataMap(data,n,n)
@@ -84,19 +91,27 @@ export function aggregate() {
 export function ironFinish(kind) {
   const width=256, height=256, data=new Uint8ClampedArray(width*height*4)
   const random=noise(618)
+  const rail=kind==='rail'
+  const tarnish=rail?null:weathering(width,noise(314),[[32,28],[8,31],[2,18]])
+  // The cast crosshatch is rotated on the canvas. Undo that turn and the
+  // canvas Y flip to put the narrow highlights on top of the raised ribs.
+  const cosine=Math.cos(.3),sine=Math.sin(.3)
+  const rib=p=>Math.abs(p-10*Math.round(p/10))<1.5
   for(let x=0;x<width;x++){
     const line=random()*17
     for(let y=0;y<height;y++){
       const i=4*(x+width*y)
       const u=(x+.5)/width
-      const radius=Math.hypot(x-127.5,y-127.5)
-      const polished=kind==='rail'
+      const dx=x-127.5,dy=127.5-y
+      const radius=rail?0:Math.hypot(dx,dy)
+      const polished=rail
         ? (u>.143 && u<.297 || u>.703 && u<.857) && y<255
-        : (radius>99 && radius<106 || radius<90 && (x%10<3 || y%10<3))
-      const gap=kind==='rail' ? (u>.33 && u<.67) : radius>90 && radius<98
+        : (radius>101 && radius<105 || radius<87.5 && (rib(dx*cosine+dy*sine) || rib(dy*cosine-dx*sine)))
+      const gap=rail ? (u>.33 && u<.67) : radius>90 && radius<98
+      const rust=rail?0:Math.max(0,17+tarnish[i>>2])
       data[i]=gap?41:polished?197:117
-      data[i+1]=(gap?226:polished?62:137)+line+random()*17
-      data[i+2]=gap?19:polished?223:149
+      data[i+1]=(gap?226:polished?62:137)+line+random()*17+rust
+      data[i+2]=gap?19:(polished?223:149)-rust
       data[i+3]=255
     }
   }

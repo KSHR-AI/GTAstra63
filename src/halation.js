@@ -32,15 +32,20 @@ void main(){
    // Integrate towards the light source. Stop at the viewport border and
    // taper the scatter before the sun leaves the frame.
    float sky=0.;
+   // The sun can be just above the top of the frame. Integrate to
+   // the last visible sky texel instead of stretching the edge sample.
+   vec2 edge=(mix(vec2(.003),vec2(.997),step(0.,delta))-coord) /
+     (delta+mix(vec2(-.00001),vec2(.00001),step(0.,delta)));
+   float reach=clamp(min(edge.x,edge.y),0.,1.);
    vec2 uv=coord;
    for(int i=0;i<12;i++){
-     uv+=delta*.072;
+     uv+=delta*(.076*reach);
      sky+=smoothstep(.99987,.99997,texture2D(depth,uv).x);
    }
-   float veil=sky/12.*sun.z*(1.-smoothstep(.08,.74,r))/(1.+24.*r*r);
+   float veil=sky/12.*sun.z*(1.-smoothstep(.065,.7,r))/(1.+30.*r*r);
    scatter=vec3(1.,.654,.331)*veil;
  }
- gl_FragColor=vec4(sum*.25+scatter*1.13,1.);
+ gl_FragColor=vec4(sum*.25+scatter*1.25,1.);
 }`
 const blur = `
 uniform sampler2D image;
@@ -77,7 +82,7 @@ export function halation(target,ortho) {
    if(sun.z<-.01){
      sun.applyMatrix4(camera.projectionMatrix).multiplyScalar(.5).addScalar(.5)
      const border=Math.max(Math.abs(sun.x-.5)*w/h-w/h*.5,Math.abs(sun.y-.5)-.5)
-     sun.z=(1-night.value)*(1-cloud)*(1-T.MathUtils.smoothstep(border,0,.16))
+     sun.z=(1-night.value)*(1-cloud)*(1-T.MathUtils.smoothstep(border,.03,.29))
    }else sun.z=0
    quad.material=threshold
    renderer.setRenderTarget(buffers[0])

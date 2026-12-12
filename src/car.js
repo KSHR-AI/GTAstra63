@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { night } from './daylight.js'
 import { staticView } from './visibility.js'
+import { roadWear, tailOptics } from './coach-paint.js'
 import { panelWear } from './panel-damage.js'
 import { carWeather, lampControl, roadLamps, waterFilm } from './rain-car.js'
 import { axle, bodywork, distantBody, doorFront, hinge, radius, seat, track, wheelGeometry } from './car-model.js'
@@ -208,8 +209,9 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
     shader.uniforms.lampRun=lamps?.run||{value:0}
     shader.uniforms.rightSignal=lamps?.signal||{value:0}
     shader.uniforms.registration={value:plate || new Int32Array(6)}
+    const viewRay=distant || (surface.defines.ASTRA_COUPE && !surface.defines.ASTRA_WHEEL)
     const varying='varying vec3 vFinish; varying vec3 vPanel; varying float vClearance; uniform int registration[6];\n'+
-      (distant?'varying vec3 vCabinRay;\n':'')
+      (viewRay?'varying vec3 vCabinRay;\n':'')
     const tire=surface.userData.tireSink
     if(tire)shader.uniforms.tireSink=tire
     shader.vertexShader=(tire?'uniform vec4 tireSink;\n':'')+'attribute vec3 finish; '+varying+
@@ -232,16 +234,23 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
             #endif
             objectNormal = normalize(objectNormal + crown * vec3(.011,.014,.008));
           }
+          #ifdef ASTRA_COUPE
+            // Continue the curvature of the folded bumper across its broad
+            // face so it reflects the horizon above the darker road return.
+            if (finish.y>.9 && abs(position.z)>2.09 && position.y>.36 && position.y<.48) {
+              float roll = clamp((position.y-.416)*3.1,-.14,.14);
+              objectNormal.y += abs(objectNormal.z)*roll;
+              objectNormal = normalize(objectNormal);
+            }
+          #endif
         #endif
       `).replace('#include <begin_vertex>',`
         #include <begin_vertex>
         vFinish = finish;
         vPanel = position;
         vClearance = 1.;
-        #ifdef PHONG
-          // Rigid vehicle frame. Keep parallax valid in rear-view cameras.
-          vCabinRay=position-(cameraPosition-modelMatrix[3].xyz)*mat3(modelMatrix);
-        #endif
+        // Rigid vehicle frame. Keep parallax valid in rear-view cameras.
+        ${viewRay?'vCabinRay=position-(cameraPosition-modelMatrix[3].xyz)*mat3(modelMatrix);':''}
         // Hide the cast BAY63 letters on other coupes behind the plate face.
         if (finish.z < -3.5 && finish.z > -4.5 && registration[0]!=0) transformed.z -= .015;
         #ifdef ASTRA_WHEEL
@@ -291,7 +300,15 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
       shader.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
         bool enamel = vFinish.z < -.5 && vFinish.z > -1.5;
-        if (enamel) diffuseColor.rgb *= paint;
+        if (enamel) {
+          diffuseColor.rgb *= paint;
+          #ifdef ASTRA_COUPE
+            // Lift the secondary pigment in the metallic ground. Preserve
+            // achromatic finishes and the same colour through LOD changes.
+            float chroma = max(max(paint.r,paint.g),paint.b)-min(min(paint.r,paint.g),paint.b);
+            diffuseColor.rgb *= 1.+.39*chroma*(1.-paint)*(1.-paint);
+          #endif
+        }
         bool stopLight = vFinish.z < -1.5 && vFinish.z > -3.5;
         float glow = stopLight ? .33 + 2.5 * brake : max(vFinish.z, 0.);
         bool lampPanel = abs(vPanel.z)>1.96;
@@ -304,9 +321,10 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
           float grain = .5;
           if (fine > 0.) {
             vec3 panel = vPanel - dot(vPanel,vec3(2./3.));
-            float detail = 1.-smoothstep(.0022,.0068,footprint);
-            grain = panelGrain(panel*136.);
-            if (detail > 0.) grain = mix(grain,panelGrain(panel*424.),.82*detail);
+            float detail = 1.-smoothstep(.0013,.0036,footprint);
+            float fleck = 1.-smoothstep(.004,.011,footprint);
+            if (fleck > 0.) grain = mix(.5,panelGrain(panel*101.),fleck);
+            if (detail > 0.) grain = mix(grain,panelGrain(panel*328.),.82*detail);
           }
           float dirt = 0.;
           float occlusion = 1.;
@@ -353,10 +371,10 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
               vec3 flecks = fract(floor(field.xyx) * vec3(.103,.109,.097));
               flecks += dot(flecks,flecks.zxy+19.19);
               float speck = fract((flecks.x + flecks.z) * flecks.y);
-              float coarse = 1.-smoothstep(.013,.037,footprint);
+              float coarse = 1.-smoothstep(.004,.014,footprint);
               float deposit = smoothstep(.79,.99,speck)*coarse;
               vec2 drop = fract(field)-.5+.31*(fract(flecks.xy)-.5);
-              float spot = 1.-smoothstep(.015,.111,dot(drop,drop));
+              float spot = 1.-smoothstep(.001,.115,dot(drop,drop));
               deposit *= spot*(.37+.56*grain);
               speck = mix(.5,speck,spot);
               float low = 1. - smoothstep(.16,.61,vPanel.y);
@@ -369,24 +387,7 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
               }
               occlusion = mix(.49,1.,smoothstep(.17,.485,vPanel.y));
               #ifdef ASTRA_COUPE
-                float height = vPanel.y;
-                // Road spray collects behind the wheel and pits the chrome
-                // apron. It breaks up glossy highlights before the paint.
-                float apron = (1.-smoothstep(.455,.49,height))*smoothstep(1.84,2.13,vPanel.z);
-                float grit = .13*coarse + .34*deposit + .22*grain*fine;
-                dirt += apron*grit*.53;
-                diffuseColor.rgb += vec3(.061,.039,.021)*apron*deposit;
-                occlusion *= 1.-apron*(.13+.23*deposit);
-                if(enamel) {
-                  float rocker = 1.-smoothstep(.17,.51,height);
-                  float peel = .075*(grain-.42)*fine + .065*(speck-.48)*coarse;
-                  diffuseColor.rgb *= 1. + peel - rocker*.16;
-                  dirt += .041*deposit;
-                  // Under the trunk lip and at the recessed panel edge.
-                  if(vPanel.z>2.15 && height>.765) {
-                    occlusion *= 1.-.45*smoothstep(.878,.94,height);
-                  }
-                }
+                ${roadWear}
               #endif
             }
             #ifdef ASTRA_ESTATE
@@ -450,23 +451,13 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
               glow += .24 + fine*(.19*segment + .09*grain) + .17*reflector;
               #endif
             } else if (stopLight) {
-              // A deep reflector behind a moulded lens, with two bright bands
-              // and a darker bevel around each cell of the six-light cluster.
-              vec2 p = vec2(mod(abs(vPanel.x)-.269,.18)-.09,vPanel.y-.617);
-              vec2 uv = p / vec2(.077,.083);
-              vec2 bead = fract(p/vec2(.016,.014))-.5;
-              float prism = mix(1.,.55+1.18*(1.-smoothstep(.08,.29,dot(bead,bead)))+.38*(grain-.5),fine);
-              // The filament sits below centre and lights the reflector
-              // differently in each cell. Glass ribs break up its image.
-              float cell = floor((abs(vPanel.x)-.269)/.18);
-              vec2 focus = uv*vec2(.88,1.33)+vec2(.12*(cell-1.),.37);
-              float halo = 1. - smoothstep(.06,1.16,length(focus));
-              float bands = .52 + .48*cos(uv.y*10.+2.9 + focus.x*.51);
-              float hot = 1.-smoothstep(.03,.37,length(focus*vec2(.77,1.22)));
-              float rim = 1.-smoothstep(.81,1.,max(abs(uv.x),abs(uv.y)));
-              glow = (.016 + hot*.58 + halo*(.31 + 1.45*bands) + (1.5+halo*1.53)*brake)*prism;
-              diffuseColor.rgb *= vec3(.63 + .37*halo,1.+halo*4.5+hot*4.,1.);
-              occlusion *= (.46+.54*rim)*(1.-.42*smoothstep(.22,1.,uv.y));
+              #ifdef ASTRA_COUPE
+                ${tailOptics}
+              #else
+                // Continuous reflector between the roadster's LED guides.
+                float facet = cos(vPanel.x*286.)*cos(vPanel.y*371.);
+                glow *= (.62+.33*facet*fine);
+              #endif
             }
             #ifdef ASTRA_COUPE
               // The end-light cutoff crosses the outer edges of both
@@ -600,6 +591,13 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
             #endif
             float grazing = 1. - clamp(dot(eye,coatNormal),0.,1.);
             float coat = (.066 + .86*pow(grazing,5.)) * (1.-dirt);
+            #ifdef ASTRA_COUPE
+              // The flake below the lacquer returns light through pigment.
+              // Let it retain colour as the shoulder turns into the sky.
+              vec3 tint = paint / max(.08,max(max(paint.r,paint.g),paint.b));
+              outgoingLight *= mix(vec3(1.),tint,.22*grazing*grazing);
+              coat = (.097+.64*pow(grazing,5.))*(1.-dirt);
+            #endif
             float blur = .045+dirt*.32;
             #ifdef ASTRA_WEATHER
               blur *= 1.-.32*film;
@@ -609,10 +607,10 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
             // where a single pixel spans several reflection directions.
             blur = sqrt(blur*blur + .48*min(.16,geometryRoughness));
             vec3 reflected = getIBLRadiance(eye,coatNormal,blur);
-            // The flake rides under the clear layer. Only the brightest
-            // flecks pick up the incident light, fading at chase distance.
-            float sparkle = smoothstep(.70,.93,grain)*fine*(1.-dirt);
-            outgoingLight += reflected*(.012+.086*sparkle);
+            // Blend unresolved flakes into the metallic base before they
+            // can flash from one sample to the next in a moving camera.
+            float sparkle = smoothstep(.56,.94,grain)*(1.-smoothstep(.002,.006,footprint));
+            outgoingLight += reflected*(.012+.042*sparkle*(1.-dirt));
             outgoingLight = mix(outgoingLight,reflected,coat);
             outgoingLight += vec3(.44,.51,.58)*drops.w*(1.-.907*lampNight);
           } else if (vFinish.y > .6) {
@@ -620,6 +618,13 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
           }
         #endif
         #ifdef STANDARD
+          #if defined(ASTRA_COUPE) && !defined(ASTRA_WHEEL)
+            // The narrow window channels are satin. Soften the sun image
+            // there without removing the highlight from the rolled belt.
+            if (!enamel && vPanel.y>.89 && vFinish.y<.3 && vFinish.x<.4) {
+              outgoingLight /= 1.+outgoingLight*2.4;
+            }
+          #endif
           outgoingLight *= occlusion;
         #endif
         ${distant?fleetLighting:''}
@@ -632,7 +637,7 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
 
 function glazing(heated,weather) {
   const glass=new T.MeshStandardMaterial({
-    color:0x17242d,roughness:.072,metalness:.07,transparent:true,opacity:.29,
+    color:0x12232b,roughness:.083,metalness:0,transparent:true,opacity:.235,
     depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
   })
   if(heated)glass.defines.ASTRA_HEATED_GLASS=1
@@ -668,11 +673,16 @@ function glazing(heated,weather) {
         }
       #endif
       float grazing = 1. - clamp(dot(normal,eye),0.,1.);
-      diffuseColor.a += .54 * grazing * grazing;
+      // Keep the view through the cabin clear until the sheet is nearly
+      // edge-on. The standard material already includes the sky return.
+      float edgeReflection = grazing*grazing*grazing;
+      diffuseColor.a += .49*edgeReflection;
       #ifdef USE_ENVMAP
-        vec3 mirror = getIBLRadiance(eye,normal,.052);
-        outgoingLight += mirror * (.22 + .60*grazing*grazing);
+        vec3 mirror = getIBLRadiance(eye,normal,.069);
+        outgoingLight *= .67;
+        outgoingLight += mirror*vec3(.89,.97,1.)*(.142+.39*edgeReflection);
       #endif
+      outgoingLight /= 1.+.49*outgoingLight;
       #ifdef ASTRA_HEATED_GLASS
         vec2 texel = max(fwidth(vBacklight),vec2(.0001));
         // Other windows share the material and have zero UVs. The dark
@@ -688,12 +698,12 @@ function glazing(heated,weather) {
           float span = texel.y*15.;
           float wire = (1.-smoothstep(.0,.037+span*.53,d)) * min(1.,.13/span);
           wire *= (1.-smoothstep(.46,.94,span))*smoothstep(.017,.023,inset.x);
-          diffuseColor.a = .32+.36*grazing*grazing;
-          outgoingLight *= .66;
+          diffuseColor.a = .29+.34*edgeReflection;
+          outgoingLight *= vec3(.79,.85,.92);
           float bus = max(frit,.83*bar);
           outgoingLight = mix(outgoingLight,vec3(.012,.013,.015),bus);
-          outgoingLight = mix(outgoingLight,vec3(.26,.178,.102)*(1.-.88*glassNight),wire*.69);
-          diffuseColor.a = mix(diffuseColor.a,.95,max(bus,wire*.63));
+          outgoingLight = mix(outgoingLight,vec3(.23,.151,.087)*(1.-.88*glassNight),wire*.53);
+          diffuseColor.a = mix(diffuseColor.a,.95,max(bus,wire*.49));
         }
       #endif
       #ifdef ASTRA_WEATHER

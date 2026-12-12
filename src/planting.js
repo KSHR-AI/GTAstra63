@@ -41,7 +41,7 @@ function foliage(map,palm=false) {
     map, alphaTest: .24, side: T.DoubleSide, alphaToCoverage: true
   })
   // Transmission tint and sheen for waxy palm blades and small glossy leaves.
-  const optics=palm ? new T.Vector4(1.02,1.09,.62,.23) : new T.Vector4(.73,.94,.72,.34)
+  const optics=palm ? new T.Vector4(.70,.89,.57,.135) : new T.Vector4(.73,.94,.72,.34)
   const seconds = new T.Uniform(0)
   const sight=new T.Vector4(0,0,0,0)
   material.onBeforeRender = (_,scene,camera) => {
@@ -156,12 +156,12 @@ function treeWell(paint, random) {
 // its seed with roadside fixtures, so keep the count and sampling stable.
 const tiers=[
   // count, pitch, length scale, tint
-  [7,-.96,.94,0xfff5bd],
-  [9,-.63,.99,0xf5f2c4],
-  [10,-.33,1.04,0xdce3d0],
-  [9,.015,1.02,0xcddacb],
-  [8,.33,1,0xe1cd97],
-  [4,.68,.85,0xd4a465]
+  [7,-.84,.95,0xfff6bd],
+  [9,-.58,1.02,0xf5f2c4],
+  [9,-.29,1.05,0xdce3d0],
+  [8,.035,1.04,0xcddacb],
+  [8,.31,1,0xe0d299],
+  [6,.64,.85,0xe8af69]
 ]
 
 export function planting({batch,paint,random,height,contact,onSlope}) {
@@ -175,7 +175,7 @@ export function planting({batch,paint,random,height,contact,onSlope}) {
     map:palmMap,bumpMap:palmMap,bumpScale:.032
   }))
   const wood=bark(paint,random)
-  const limb=batch(new T.CylinderGeometry(.29,.5,1,7,1,true),
+  const limb=batch(new T.CylinderGeometry(.315,.5,1,6,1,true),
     new T.MeshLambertMaterial({map:wood,bumpMap:wood,bumpScale:.017}))
   const well=batch(new T.PlaneGeometry(1,1).rotateX(-PI/2),
     new T.MeshLambertMaterial({map:treeWell(paint,random)}),false,118)
@@ -212,21 +212,34 @@ export function planting({batch,paint,random,height,contact,onSlope}) {
     // Stagger their attachment, colour and lean around the growing point.
     for(let j=0;j<15;j++){
       const a=angle+2.4*j+.27*Math.sin(j*7.29+axis)
-      const length=size*(1.15-.01*j+.14*Math.sin(a+z)+.05*vigor)
+      const length=size*(1.12-.007*j+.125*Math.sin(a+z)+.05*vigor)
       const reach=.11+.012*j
       spear(tip+Math.sin(a)*reach,y+h-.015*j,z+Math.cos(a)*reach,
-        length,length*1.16,length*.93,j<6?0xfff5ab:0xeaf1c6,a,
-        -.17+.047*j+.15*Math.cos(a*1.75)+open,.54*Math.sin(a+axis))
+        length*1.1,length*1.14,length*.93,j%5===1?0xfff3a2:0xdbe8b7,a,
+        -.07+.057*j+.11*Math.cos(a*1.75)+open,.49*Math.sin(a+axis))
+    }
+    // Short, heavy flower sprays arc out of the bases of the lower
+    // leaves. Reuse the narrow spear and its distance cut for these.
+    for(let j=0;j<4;j++){
+      const a=axis+2.4*j+.47*Math.sin(j*axis)
+      const scale=size*(.51+.083*Math.sin(a+angle))
+      spear(tip+.32*Math.sin(a),y+h-.48,z+.32*Math.cos(a),
+        .71*size,scale,scale,j%2?0xffb44f:0xff9239,a,1.68+.21*Math.sin(a),.34*Math.cos(a))
     }
     let i=0
     for(const [count,pitch,length,tint] of tiers)for(let j=0;j<count;j++){
       const a=angle+2.4*i+random()*.29
       const side=Math.cos(a-axis)
-      const s=length*size*(.89+random()*.20+.064*side)*(pitch>.25 ? 1-.18*trim : 1)
-      const reach=.17+.005*i
-      leaves(tip+reach*Math.sin(a),y+h-.015*i,z+reach*Math.cos(a),
-        s*(.93+random()*.32),s,s*.88,tint,a,
-        pitch+open+.055*side+(random()-.5)*.29-(pitch>.4 ? .08*trim : 0),(random()-.5)*.86,i%4!==0)
+      const age=Math.sin(1.57*i+axis+.8*side)
+      const s=length*size*(.87+random()*.235+.067*side)*(pitch>.25 ? 1-.18*trim : 1)
+      const reach=.15+.006*i
+      // Adjacent leaf bases turn down at different ages. A curled,
+      // desiccated leaf contracts and fades from olive to warm straw.
+      const old=pitch>.2&&age<-.45
+      const color=old?(pitch>.4?0xd8884a:0xe6b567):tint
+      leaves(tip+reach*Math.sin(a),y+h-.016*i,z+reach*Math.cos(a),
+        s*(.98+random()*.33),s,s*(old ? .74 : .89+.052*age),color,a,
+        pitch+open+.061*side+(random()-.5)*.30-(pitch>.4 ? .08*trim : 0),(random()-.5)*.98,i%4!==0)
       i++
     }
   }
@@ -246,9 +259,11 @@ export function planting({batch,paint,random,height,contact,onSlope}) {
     const fork=[x+lean,y+(.53+.04*Math.sin(phase))*h,z+(random()-.5)*size*.36]
     const tip=[x+lean*.62,y+h+.29*size,z+lean*.5]
     const base=[x,y-.11,z]
-    stem(base,fork,.48*size)
-    stem([x,y-.19,z],[x+lean*.18,y+.6*size,z],.65*size,true)
-    stem(fork,tip,.30*size)
+    const knee=[x+lean*.38+.09*size*Math.cos(phase),y+.31*h,z+.11*size*Math.sin(phase)]
+    stem(base,knee,.52*size)
+    stem(knee,fork,.38*size)
+    stem([x,y-.19,z],[x+lean*.18,y+.6*size,z],.68*size,true)
+    stem(fork,tip,.28*size)
     const color=[0xd5dcb5,0xeee2a1,0xdfe6c4,0xc2d8ae][Math.floor(random()*4)]
     for(let i=0;i<5;i++){
       const a=i*2.4+h+.32*Math.sin(phase+i)
@@ -257,14 +272,21 @@ export function planting({batch,paint,random,height,contact,onSlope}) {
       // Stagger scaffold branches up the trunk. A slight sideways bend
       // opens each fork and prevents a straight radial fan of limbs.
       const start=fork.map((v,k)=>v+(tip[k]-v)*(.112*i))
-      const crook=.22*Math.sin(phase+2*a)
-      const elbow=[start[0]+dx*.64+dz*crook,
-        start[1]+size*(.69+random()*.46),start[2]+dz*.64-dx*crook]
+      const crook=.26*Math.sin(phase+2*a)
+      const reach=.58+.14*Math.cos(phase+a*3)
+      const elbow=[start[0]+dx*reach+dz*crook,
+        start[1]+size*(.62+random()*.57),start[2]+dz*reach-dx*crook]
       const end=[fork[0]+dx,y+h+size*(random()*.64+(i<3?-.12:.58)),fork[2]+dz]
-      const offshoot=[end[0]+dz*.46,end[1]-.16,end[2]-dx*.46]
-      stem(start,elbow,.219*size,i>2)
+      const offshoot=[end[0]+dz*.46,end[1]-.22+crook,end[2]-dx*.46]
+      stem(start,elbow,.22*size,i>2)
       stem(elbow,end,.146*size,true)
-      stem(elbow,offshoot,.102*size,true)
+      // Lower branches turn towards gaps in the crown. Let the lateral
+      // forks spread first, then send thinner shoots back up into light.
+      if(i<3){
+        const spur=[elbow[0]+dz*.42,elbow[1]+.26*size,elbow[2]-dx*.42]
+        stem(elbow,spur,.115*size,true)
+        stem(spur,offshoot,.077*size,true)
+      }else stem(elbow,offshoot,.102*size,true)
       shrub(...end,(1.1+random()*.36)*size,color,i>2)
       const r=size*(.73+.1*Math.cos(a+phase))
       branch(offshoot[0]+dx*.29,offshoot[1]+r*.51,offshoot[2]+dz*.29,

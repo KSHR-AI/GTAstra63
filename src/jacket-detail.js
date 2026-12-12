@@ -34,8 +34,10 @@ function openHood(hood){
   for(let i=0;i<p.count;i++){
     const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
     const front=1-smoothstep(z,-.04,.06)
-    const depth=lerp(.058,.077,front)
-    const edge=smoothstep(y,lerp(.54,.50,front),.635)
+    // Spread the compression over the full roll so the folded surface
+    // keeps climbing toward the neck, including at the back of the hood.
+    const depth=lerp(.052,.072,front)
+    const edge=smoothstep(y,lerp(.503,.48,front),.642)
     // The sling lifts the lower fold where it crosses the right shoulder.
     const sling=smoothstep(x,.072,.142)*smoothstep(z,.044,.117)*
       smoothstep(y,.421,.497)*(1-smoothstep(y,.54,.584))
@@ -90,11 +92,14 @@ function collar(chest,coat,{add,shade,finish}){
       const t=i/26
       const [base,lip,neck]=rails.map(c=>c.getPoint(t))
       const drift=Math.sin(t*Math.PI)
-      lip.y+=drift*(.008*Math.sin(17*t+2*s)+s*.005)
+      // Leave a high shoulder on the strap side. The unsupported rim
+      // hangs lower at the nape, its fold skewed across the centre seam.
+      const back=smoothstep(t,.62,1)
+      lip.y+=drift*(.007*Math.sin(17*t+2*s)+s*.009)-.012*back
       const nx=Math.sin(t*Math.PI),nz=-Math.cos(t*Math.PI)
       const ease=.23+.77*smoothstep(t,0,.28)
-      const wrinkle=.004*drift*Math.sin(35*t+3*s)
-      const tuck=drift*.017*Math.sin(13*t+s*1.7)
+      const wrinkle=.003*drift*Math.sin(35*t+3*s)
+      const tuck=drift*.014*Math.sin(13*t+s*1.7)+s*.013*Math.sin(Math.PI*back)
       function roll(a,b,k,offset,height,tone) {
         const d=(offset+wrinkle)*ease
         return [s*(lerp(a.x,b.x,k)+d*nx),lerp(a.y,b.y,k)+height*ease,
@@ -103,14 +108,14 @@ function collar(chest,coat,{add,shade,finish}){
       const shell=(...values)=>roll(base,lip,...values)
       const inner=(...values)=>roll(lip,neck,...values)
       const fold=[
-        shell(0,-.005,0,.32),shell(.17,.009,tuck*.6,.68),
-        shell(.35,.022,tuck,1.22),shell(.48,.009,tuck,.59),
-        shell(.57,-.005,tuck*.85,.29),shell(.68,.015,tuck*.6,1.34),
-        shell(.87,.011,tuck*.17,1.05),shell(.96,.009,.001,1.28),
-        shell(1,.004,.002,1.5),shell(1,-.002,0,.94)
+        shell(0,-.005,0,.32),shell(.17,.008,tuck*.6,.67),
+        shell(.35,.017,tuck,1.09),shell(.48,.008,tuck,.63),
+        shell(.57,-.003,tuck*.85,.34),shell(.68,.008,tuck*.6,1.04),
+        shell(.87,.011,tuck*.17,1.02),shell(.96,.009,.001,1.19),
+        shell(1,.004,.002,1.37),shell(1,-.002,0,.84)
       ]
       rows.push(fold)
-      thread.push([shell(.77,.014,tuck*.4,.7),shell(.8,.014,tuck*.33,1.14)])
+      thread.push([shell(.77,.011,tuck*.4,.64),shell(.8,.012,tuck*.33,1.08)])
       lining.push([
         fold.at(-1),inner(.095,.001,-.003,.82),inner(.152,0,-.008,.48),
         inner(.226,0,-.012,.86),inner(.406,0,-.008,1.23),

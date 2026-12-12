@@ -95,15 +95,18 @@ class Part {
       prev=row
     }
   }
-  roundEnds(){
+  roundEnds(rearOnly=false){
     const p=this.positions
     for(let i=0;i<p.length;i+=3){
+      if(rearOnly && p[i+2]<0)continue
       const x=Math.abs(p[i]),z=Math.abs(p[i+2])
       if(z<1.82)continue
       const turn=T.MathUtils.smoothstep(z,1.82,2.17)
       const side=T.MathUtils.smoothstep(x,.51,.95)
       p[i+2]-=Math.sign(p[i+2])*.048*side*turn
-      p[i+1]-=.014*turn*side
+      // At close range the coupe has a separate stamped crown. Keep the
+      // lamp centres level with their reflector coordinates in car.js.
+      if(!rearOnly)p[i+1]-=.014*turn*side
     }
   }
   geometry() {
@@ -363,6 +366,31 @@ function sides(part,s,detail,shape) {
   }
 }
 
+// The stamped blades track the curved backlight. Leave a clear gap above
+// the traces and fold the trailing edge down to catch a thin line of sky.
+function backlightLouvers(body,screen) {
+  const anodized=finish(0x343940,.33,.18)
+  for(let i=0;i<8;i++){
+    const t=.108+.112*i
+    const blade=(lift,depth)=>steps(6,u=>{
+      const [x,y,z]=screen(.94*(2*u-1),t)
+      return [x,y+lift,z+depth]
+    })
+    const edge=blade(.01,.076)
+    body.patch(anodized,[blade(.009,.009),blade(.016,.052),edge],true)
+    body.patch(trim,[edge,blade(.001,.077)],true)
+  }
+  // Two outer channels and a centre stay support the vanes. The lower
+  // flange sits in the dark ceramic border on either side of the pane.
+  for(const u of [-.94,0,.94]){
+    body.patch(trim,steps(9,t=>{
+      const [x,y,z]=screen(u,.043+t*.909)
+      const w=u?.008:.005
+      return [[x-w,y-.003,z],[x-w,y+.012,z+.023],[x+w,y+.012,z+.023],[x+w,y-.003,z]]
+    }))
+  }
+}
+
 function canopy(body,panes,doors,windows,shape,detail) {
   const {coupe,wagon,shoulder,rear,roofStart,roofEnd,top,post,taper}=shape
   const paneGlass=detail?glass:tint
@@ -477,6 +505,7 @@ function canopy(body,panes,doors,windows,shape,detail) {
         for(const pane of windows.values())pane.uv=new Float32Array(2*pane.positions.length/3)
       }
       if(dir>0 && coupe) {
+        backlightLouvers(body,screen)
         // Recessed parcel shelf and two inset speaker grilles behind the
         // rear seats, visible through the clear part of the backlight.
         body.box(trim,0,.807,1.297,1.487,.093,.451,.018)
@@ -497,7 +526,10 @@ function canopy(body,panes,doors,windows,shape,detail) {
     const zs=dir>0 ? [z0,...[1.65,1.8,1.94,2.06,2.135].filter(z=>z>z0),end] : [z0,-1.05,-1.47,-1.61,-1.8,-1.945,-2.06,-2.14,end]
     const deck=(z,u)=>{
       const x=.804-.06*clamp((Math.abs(z)-1.8)/.38,0,1)
-      const ridge=dir<0 ? .024*Math.exp(-(((Math.abs(u)-(coupe ? .58 : .78))/.13)**2))*Math.sin(pi*(z-z0)/(end-z0)) : 0
+      const crownHeight=dir<0 ? .024 : detail && coupe ? .014 : 0
+      const offset=dir>0 ? .81 : coupe ? .58 : .78
+      const ridge=dir>0 && Math.abs(u)===1 ? 0 :
+        crownHeight*Math.exp(-(((Math.abs(u)-offset)/.13)**2))*Math.sin(pi*(z-z0)/(end-z0))
       return [u*x,shoulder(z)+.075+.026*crown(u)+ridge,z]
     }
     const deckCuts=detail?zs:zs.filter((z,i)=>!i || z===end || Math.abs(z)===1.8 || Math.abs(z)===2.06 || z===-1.47)
@@ -710,6 +742,47 @@ function plate(body,coupe) {
   })
 }
 
+// Station lines through the shut edge, the shoulder roll and the return at
+// the corners. Match the side panel cuts, including the small flare over
+// the tail lamps. All rear trim is wrapped with the metal in roundEnds.
+function trunk(body,shape) {
+  const {sideX,shoulder}=shape
+  const h=shoulder(tail),w=sideX(tail,h)
+  const flank=t=>mix(.261,h,t)
+  const rows=[
+    [flank(0),.012],[flank(.12),.014],[flank(.38),.012],
+    [flank(.62),.012],[flank(.78),.012],[.766,.012],
+    [.777,.023],[.787,.026],[flank(.9),.024],
+    [h,.022,w],[h+.033,.017,w-.012],[h+.06,.009,w-.053],[h+.075,0,.744]
+  ]
+  // A shallow crown across the lid rolls sharply into the last 25 mm.
+  const point=([y,bow,x=sideX(tail,y)],u)=>[u*x,y,tail+bow*(1-.26*u**6-.74*u**80)]
+  const section=[-1,-.984,-.95,-.89,-.79,-.6,-.33,0,.33,.6,.79,.89,.95,.984,1]
+  // Split the stamping below the raised lip for a crisp shadow line.
+  for(const band of [rows.slice(0,7),rows.slice(6)]){
+    body.patch(enamel,band.map(row=>section.map(u=>point(row,u))))
+  }
+  for(const s of [-1,1]){
+    const reveal=rows.slice(6).map((row,i)=>[0,.009].map(d=>{
+      const u=mix(.877,.938,i/6)
+      const [x,y,z]=point(row,u+d)
+      return [s*x,y,z+.004]
+    }))
+    body.patch(trim,reveal,s<0)
+  }
+  // A winged diamond on the lock escutcheon. Two planes per wing pick up
+  // different reflections, with the dark backing just visible at the rim.
+  body.lathe(0,.851,2.201,[[0,.034],[.01,.034,trim],[.014,.03,chrome],[.015,0,graphite]],12,true)
+  for(const s of [-1,1]){
+    const a=[0,.873,2.22],b=[s*.018,.853,2.219],c=[0,.828,2.219],d=[0,.851,2.224]
+    body.patch(chrome,[[b,a],[d,d],[b,c]],s<0)
+    const wing=[[.028,.838,.861],[.071,.855,.87],[.113,.872,.877]]
+    const strip=(t,z)=>wing.map(([x,lo,hi])=>[s*x,mix(lo,hi,t),z-.005*x])
+    body.patch(graphite,[strip(0,2.211),strip(1,2.211)],s<0)
+    body.patch(alloy,[strip(.15,2.212),strip(.65,2.217),strip(.92,2.212)],s<0)
+  }
+}
+
 // A swept profile lets the chrome catch the road below, houses at eye level
 // and a narrow bright reflection of sky across the top. The ends wrap around
 // the rear quarters. Keep the rear lip low and taper its tips into the deck.
@@ -721,25 +794,38 @@ function rearTrim(body) {
     [x*.929,.217,2.193-inset],[x*.96,.257,2.207-inset],
     [x,.403,2.229-inset]
   ]),true)
-  const sections=[[-.897,-.116],[-.89,-.042],[-.876,-.015],[-.84,-.006],[-.7,0],
-    [0,.009],[.7,0],[.84,-.006],[.876,-.015],[.89,-.042],[.897,-.116]]
+  const sections=[[-.913,-.105],[-.901,-.038],[-.881,-.013],[-.84,-.002],[-.7,.003],
+    [0,.009],[.7,.003],[.84,-.002],[.881,-.013],[.901,-.038],[.913,-.105]]
   const profile=[[.366,2.184],[.366,2.234],[.377,2.25],[.392,2.253],
     [.458,2.254],[.469,2.251],[.477,2.239],[.478,2.179]]
-  body.patch(chrome,sections.map(([x,z])=>profile.map(([h,d])=>[x,h,d+z])),true)
+  // Pull each end into the quarter, narrowing the cross section as the
+  // bright face turns sideways so the top and bottom edges stay broad.
+  const wrap=(x,z,h,d)=>{
+    const t=T.MathUtils.smoothstep(Math.abs(x),.846,.913)
+    const depth=2.254-d
+    return [x-Math.sign(x)*depth*t,h,d+z+depth*t]
+  }
+  body.patch(chrome,sections.map(([x,z])=>profile.map(([h,d])=>wrap(x,z,h,d))),true)
   // A recessed rubber strip between the apron and the rolled bright edge.
-  body.patch(rubber,sections.map(([x,z])=>[[x,.476,2.221+z],[x,.49,2.214+z]]),true)
+  body.patch(rubber,sections.map(([x,z])=>[wrap(x,z,.476,2.221),wrap(x,z,.49,2.214)]),true)
+  body.patch(rubber,sections.map(([x,z])=>[wrap(x,z,.38,2.252),wrap(x,z,.389,2.255)]),true)
   for(const side of [-1,1]) {
     // Flanged openings frame the exhaust tips where they leave the valance.
     body.lathe(side*.648,.285,2.187,[[.019,.084],[.036,.079,rubber],[.04,.068,black]],20,true)
   }
-  const spoiler=[[-.886,.48],[-.86,.88],[-.8,1],[-.45,1],[0,1],[.45,1],[.8,1],[.86,.88],[.886,.48]]
-  const blade=[[.921,2.031],[.947,2.033],[.975,2.088],[.991,2.169],
-    [.988,2.195],[.979,2.203],[.933,2.193],[.923,2.182],[.921,2.031]]
-  const rows=spoiler.map(([x,w])=>blade.map(([h,d])=>
-    [x,.934+(h-.934)*w+.01*(1-x*x),2.176+(d-2.176)*w-.012*x*x]))
-  body.patch(trim,rows)
+  const spoiler=[[-.853,.32],[-.839,.65],[-.806,.95],[-.724,1],[-.43,1],[0,1],
+    [.43,1],[.724,1],[.806,.95],[.839,.65],[.853,.32]]
+  const blade=[[.91,2.018],[.937,2.023],[.95,2.065],[.98,2.176],
+    [.979,2.198],[.973,2.205],[.943,2.201],[.935,2.184],[.91,2.018]]
+  const rows=spoiler.map(([x,w])=>blade.map(([h,d])=>{
+    const tip=T.MathUtils.smoothstep(Math.abs(x),.73,.86)
+    const y=.948+(h-.948)*w+.027*(1-(x/.76)**2)
+    return [x,y-tip*(.012+.031*T.MathUtils.smoothstep(.953-h,0,.043)),2.15+(d-2.15)*w-.041*tip]
+  }))
+  body.patch(trim,rows.map(row=>row.slice(0,5)))
+  body.patch(rubber,rows.map(row=>row.slice(4)))
   for(const end of [rows[0],rows.at(-1)]) {
-    for(let i=1;i<4;i++)body.quad(trim,end[i-1],end[i],end[7-i],end[8-i])
+    body.patch(trim,steps(3,(_,i)=>[end[i],end[7-i]]),end===rows.at(-1))
   }
 }
 
@@ -755,22 +841,32 @@ function tailLights(body,s) {
         rim.push([s*.538+dx*.271+(.021-inset)*Math.cos(a),
           .617+dy*.094+(.021-inset)*Math.sin(a),z])
       }
+      // Keep the long top and bottom edges on the same arc as the lenses.
+      if(i%2===0)for(const x of dx*s>0 ? [.64,.45] : [.45,.64])
+        rim.push([s*x,.617+dy*(.115-inset),z])
     }
     return [...rim,rim[0]]
   }
   const edge=ring(.003,2.24),lip=ring(.01,2.241)
   body.patch(trim,[ring(0,2.196),edge])
   body.patch(graphite,[edge,lip])
-  body.patch(black,[lip,ring(.011,2.204)])
+  body.patch(black,[lip,ring(.011,2.201)])
   for(let i=0;i<3;i++) {
     const x=s*(.359+i*.18)
-    body.box(black,x,.617,2.201,.179,.209,.024,.009)
-    body.box(ruby,x,.617,2.213,.168,.19,.025,.009)
-    body.patch(red,steps(6,v=>steps(6,u=>{
+    // The rear of each reflector is hidden in the common housing. Sweep
+    // just the two visible bevels, carrying the cut corners into the lens.
+    const rim=(w,h,r,z)=>[[w,h-r],[w-r,h],[-w+r,h],[-w,h-r],[-w,r-h],
+      [r-w,-h],[w-r,-h],[w,r-h],[w,h-r]].map(([u,v])=>[x+u,.617+v,z])
+    const crown=rim(.083,.094,.009,2.219)
+    body.patch(black,[rim(.09,.103,.009,2.201),crown])
+    body.patch(ruby,[crown,rim(.073,.081,.003,2.226)])
+    body.patch(red,steps(4,v=>steps(4,u=>{
       const a=2*u-1,b=2*v-1
-      return [x+.075*a,.617+.083*b,2.226+.011*(1-a*a)*(1-b*b)]
+      const cut=Math.abs(a*b)===1 ? .003 : 0
+      return [x+(.075-cut)*a,.617+(.083-cut)*b,2.226+.011*(1-a*a)*(1-b*b)]
     })))
-    for(const h of [.627,.559])body.box(ruby,x,h,2.232,.15,.004,.014)
+    for(const h of [.627,.559])body.patch(ruby,[-.002,.002].map(dy=>
+      [-1,0,1].map(a=>[x+.075*a,h+dy,2.23+.011*(1-a*a)*(1-((h-.617)/.083)**2)])))
   }
 }
 
@@ -853,13 +949,14 @@ function fascia(body,shape,detail) {
   const {coupe,shoulder,sideX}=shape
   for(const z of [nose,tail]) {
     const h=shoulder(z),w=sideX(z,h),edge=z===nose ? .255 : .261
-    if(detail && z===tail) {
+    if(detail && coupe && z===tail)trunk(body,shape)
+    else if(detail && z===tail) {
       // Crown the vertical deck below the spoiler. The middle of each
       // section bows out while the ends meet the rear quarter panels.
       const sections=[
         [edge,sideX(z,edge),0],[.36,sideX(z,.36),.009],
         [.617,sideX(z,.617),.002],[.769,sideX(z,.769),.006],
-        [.792,sideX(z,.792),coupe ? .026 : .017],[.815,sideX(z,.815),coupe ? .022 : .016],
+        [.792,sideX(z,.792),.017],[.815,sideX(z,.815),.016],
         [h,w,.011],[h+.033,w-.012,.004],[h+.06,w-.053,.002],[h+.075,.744,0]
       ]
       body.patch(enamel,sections.map(([y,x,bow])=>steps(12,t=>{
@@ -902,17 +999,20 @@ function fascia(body,shape,detail) {
     }
     body.box(amber,s*.733,.327,-2.221,.141,.045,.031,bevel)
   }
-  body.box(trim,0,.619,2.164,1.688,.285,.071,bevel)
-  if(detail)rearTrim(body)
-  else {
+  if(detail){
+    const surround=[-.844,-.834,-.795,-.68,-.5,0,.5,.68,.795,.834,.844]
+    body.patch(trim,surround.map(x=>{
+      const z=2.202-.018*T.MathUtils.smoothstep(Math.abs(x),.824,.844)
+      return [[x,.471,z-.014],[x,.491,z],[x,.75,z],[x,.765,z-.007]]
+    }),true)
+    body.patch(alloy,surround.map(x=>[[x,.759,2.201],[x,.77,2.197]]),true)
+    rearTrim(body)
+  } else {
+    body.box(trim,0,.619,2.164,1.688,.285,.071,bevel)
     body.box(graphite,0,.315,2.152,1.61,.237,.123,detail ? .047 : 0)
     body.box(chrome,0,.432,2.19,1.763,.099,.132,bevel)
     body.box(black,0,.948,2.091,1.705,.056,.179,bevel)
     body.box(trim,0,.981,2.111,1.764,.052,.176,bevel)
-  }
-  if(detail) {
-    body.box(alloy,0,.774,2.19,1.651,.012,.013)
-    body.box(black,0,.386,2.224,1.687,.012,.019)
   }
   for(const s of [-1,1]) {
     if(detail)tailLights(body,s)
@@ -1013,6 +1113,7 @@ export function bodywork(variant,detail) {
   fascia(body,shape,detail)
   if(!detail)return body.geometry()
   interior(body,steering,shape)
+  if(shape.coupe)body.roundEnds(true)
   for(const s of [-1,1]) {
     doors.set(s,doors.get(s).geometry().translate(-s*hinge,0,-doorFront))
     windows.set(s,windows.get(s).geometry().translate(-s*hinge,0,-doorFront))

@@ -1,6 +1,6 @@
 # Local art exchange
 
-The launch image in `src/russian-hill.webp` is an original in-engine frame from the Russian Hill walking shot. It was captured in Chrome at 1600 × 900 using the Max renderer. To match it in `src/tour.js`, sample 7.53 seconds, choose a vertical field of view of 47°, position the camera at `(.28, player.y + 1.25, player.z + 3.8)` and look at `(-2.32, player.y + 1.1, player.z - 1.4)`. Export the canvas to WebP with quality .74 immediately after rendering. The title and loading status are live HTML. Vite embeds the frame in the stylesheet for both releases.
+The launch image in `src/russian-hill.webp` is an original 1600 × 900 frame from the playable Russian Hill opening in Chrome. To reproduce it, open `/?record&quality=max&light=afternoon&weather=clear&step&capture` at that viewport. After tick 1 hold Q. After tick 2 hold W as well. Capture tick 26. For each tick `n` call `document.querySelector('body > canvas').renderFrame((n - .5) / 60)`. Encode the unmodified screenshot with FFmpeg using `-c:v libwebp -compression_level 6 -q:v 74`. The title and loading status are live HTML. Vite embeds the frame in the stylesheet for both releases.
 
 ## Export the vehicles and house
 
