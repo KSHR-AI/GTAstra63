@@ -2,6 +2,9 @@
 // through free roam, a recorded walk, or the on-foot parts of a drive.
 export const pace={walk:1.62,run:4.8,sprint:9}
 
+// The last step out of a car must fit the same footprint as the first walking step.
+export const walkRadius=.4, walkCarGap=1.28
+
 const gravity=17, windup=.10, recovery=.30
 const clamp=(v,low,high)=>Math.max(low,Math.min(high,v))
 const phase=(flight,name,duration,elapsed=0)=>{

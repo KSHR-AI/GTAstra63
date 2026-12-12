@@ -140,7 +140,7 @@ function signalRoom(time,z,direction,speed,signal) {
   return Math.max(0,gap)
 }
 
-export function stepCableLine(tram,dt,time,nearby,person,ride,signal) {
+export function stepCableLine(tram,dt,time,nearby,person,ride,signal,landing) {
   if (tram.stopped) {
     tram.dwell = Math.max(0,tram.dwell-dt)
     tram.stopped = tram.dwell>0
@@ -152,10 +152,13 @@ export function stepCableLine(tram,dt,time,nearby,person,ride,signal) {
   const speed = Math.abs(tram.velocity)
   let room = Math.min(station,signalRoom(time,p.z,direction,speed,signal))
   let parked = false
-  if (person && !tram.riding && Math.abs(person.x-rail)<halfWidth+.33) {
-    const ahead = (person.z-p.z)*direction
+  function yieldTo(point) {
+    if (Math.abs(point.x-rail)>=halfWidth+.33) return
+    const ahead = (point.z-p.z)*direction
     if (ahead>0) room = Math.min(room,ahead-halfLength-.85)
   }
+  if (person && !tram.riding) yieldTo(person)
+  if (landing) yieldTo(landing)
   for (const other of nearby) {
     const ahead = (other.p.z-p.z)*direction
     if (ahead<=0 || ahead>19) continue

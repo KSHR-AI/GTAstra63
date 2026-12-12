@@ -6,7 +6,9 @@ import {solarDirection} from '../src/city-time.js'
 import {southScenery} from '../src/south-scenery.js'
 import {ground,wall} from '../src/world.js'
 import {seedDistrict} from '../src/district.js'
-import {passage,pose} from '../src/driving.js'
+import {car} from '../src/car.js'
+import {person} from '../src/person.js'
+import {beginTransfer,stepTransfer,createDoorCheck,passage,pose} from '../src/driving.js'
 import {clearance,restorePositions} from '../src/traffic.js'
 import {createOnFoot} from '../src/on-foot.js'
 import {obstaclesNear,resetObstacles} from '../src/obstacles.js'
@@ -106,36 +108,41 @@ test('sidewalk routes, corner entry, service bays and curb-side door sweeps stay
   }
 })
 
-test('saves made on the old empty slab still allow a walk away or a clear seated restore',t=>{
+function legacySaves(t){
   const previous=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
-  let slot
+  const saves={cars:[]}
   Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
-    setItem:(_,value)=>{slot=value},getItem:()=>slot
+    setItem:(_,value)=>{saves.slot=value},getItem:()=>saves.slot
   }})
   t.after(()=>{
     if(previous)Object.defineProperty(globalThis,'localStorage',previous)
     else delete globalThis.localStorage
   })
-  const cars=[]
+  const {cars}=saves
   seedDistrict({south:true,pedestrian(){},addCar(x,z,a,variant,color,auto=0){
     cars.push({p:{x,z},a,auto})
   }})
+  return saves
+}
+
+test('saves made on the old empty slab still allow a walk away or a clear seated restore',t=>{
+  const saves=legacySaves(t),{cars}=saves
   const old=[]
   for(const [x,z] of beds){
     assert.ok(!wall(x,z,.4)&&!wall(x,z,2.2))
     const state={cars,player:{position:{x,z}},yaw:Math.PI/2,pitch:0,time:1}
     assert.ok(writeSave(state))
-    old.push(slot)
+    old.push(saves.slot)
     const driver={p:{x,z},a:0,auto:0}
     assert.ok(writeSave({...state,cars:[driver,...cars.slice(1)],ride:driver}))
-    old.push(slot)
+    old.push(saves.slot)
   }
   district(t)
   for(const raw of old){
-    slot=raw
+    saves.slot=raw
     const data=loadSave(cars.length)
     const restored=restorePositions(data)
-    assert.equal(slot,raw)
+    assert.equal(saves.slot,raw)
     assert.ok(Math.hypot(restored.player.x-data.player.x,restored.player.z-data.player.z)<=2.1)
     const vehicles=restored.cars.map((p,i)=>({p,a:data.cars[i].a}))
     if(data.ride>=0){
@@ -150,4 +157,61 @@ test('saves made on the old empty slab still allow a walk away or a clear seated
     for(let i=0;i<24;i++)walk.step(1/60,{f:1,r:0,yaw:data.yaw})
     assert.ok(actor.position.x>restored.player.x+1.4)
   }
+})
+
+function restoreCoupe(t,x,z,a){
+  const saves=legacySaves(t),{cars}=saves
+  const ride=cars[0]={p:{x,z},a,auto:0}
+  assert.equal(cars.length,85)
+  assert.ok(writeSave({cars,ride,player:{},time:6,yaw:a,pitch:.19}))
+  const raw=saves.slot
+  district(t)
+  const data=loadSave(cars.length)
+  const positions=restorePositions(data)
+  assert.equal(saves.slot,raw)
+  const vehicles=positions.cars.map((p,i)=>({p,a:data.cars[i].a}))
+  const coupe=vehicles[data.ride]
+  coupe.obj=car()
+  coupe.p=coupe.obj.position.set(coupe.p.x,0,coupe.p.z)
+  pose(coupe)
+  return {coupe,vehicles}
+}
+
+test('Waterworks exit switches sides and the walker can immediately move away',t=>{
+  const {coupe,vehicles}=restoreCoupe(t,22.54,432.81,0)
+  const route=passage(coupe,coupe.p,vehicles,clearance)
+  assert.ok(createDoorCheck(vehicles,clearance)(coupe))
+  const actor=person()
+  const exit=beginTransfer(coupe,actor,route,false)
+  for(let i=1;i<=120;i++)if(stepTransfer(exit,actor,1/60,i/60))break
+  const p=actor.position
+  assert.ok(p.distanceTo(route.outside)<1e-6)
+  const blocked=p=>wall(p.x,p.z,.4)||vehicles.some(c=>clearance(p,c)<1.28)
+  const walker=createOnFoot(actor,ground,blocked)
+  const start=p.x
+  for(let i=0;i<54;i++)walker.step(1/60,{f:0,r:1,yaw:0})
+  assert.ok(p.x-start>3.9)
+  assert.equal(route.side,1)
+  assert.ok(!blocked(route.outside))
+})
+
+test('a seated Bakery save displaced toward the wall must reposition before exiting',t=>{
+  const {coupe,vehicles}=restoreCoupe(t,10.6,380.6,5*Math.PI/4)
+  assert.ok(Math.hypot(coupe.p.x-10.6,coupe.p.z-380.6)>.9)
+  assert.ok(!wall(coupe.p.x,coupe.p.z,2.2,coupe.a))
+  const preview=createDoorCheck(vehicles,clearance)
+  assert.equal(preview(coupe),false)
+  assert.equal(passage(coupe,coupe.p,vehicles,clearance),null)
+  coupe.p.set(5,0,380.6)
+  pose(coupe)
+  assert.ok(preview(coupe))
+  const route=passage(coupe,coupe.p,vehicles,clearance)
+  assert.ok(!wall(route.outside.x,route.outside.z,.4))
+})
+
+test('a Juniper tree cannot overlap the final walking position',t=>{
+  const {coupe,vehicles}=restoreCoupe(t,-71.85,315.75,Math.PI/4)
+  const route=passage(coupe,coupe.p,vehicles,clearance)
+  assert.equal(route,null)
+  assert.equal(createDoorCheck(vehicles,clearance)(coupe),false)
 })

@@ -50,7 +50,7 @@ import {headlights} from './headlights.js'
 import {setupWeather} from './weather.js'
 import {wetReflections} from './wet-reflection.js'
 import {drizzle} from './drizzle.js'
-import {createOnFoot} from './on-foot.js'
+import {createOnFoot,walkRadius,walkCarGap} from './on-foot.js'
 import {footfalls} from './footfalls.js'
 import {footWater} from './foot-water.js'
 import {footShadows} from './foot-shadows.js'
@@ -227,7 +227,7 @@ if(!touring)scene.add(coach.object)
 const canOpenDoor=createDoorCheck(cars,clearance,tram)
 const traffic=createTraffic({cars,crowd,pose,seed:trafficSeed,tram})
 const walker=createOnFoot(player,ground,p=>
- wall(p.x,p.z,.4)||blocksTram(tram,p)||cars.some(c=>clearance(p,c)<1.28))
+ wall(p.x,p.z,walkRadius)||blocksTram(tram,p,walkRadius)||cars.some(c=>clearance(p,c)<walkCarGap))
 const soles=footfalls(player,ground)
 const waterSteps=footWater(scene,ground,weather)
 function resetWalk(){
