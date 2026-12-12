@@ -28,7 +28,7 @@ function fixture(quality = 'max', ms = 16.7) {
     })
   }
   return {
-    schema: 1, route: 'drive', smoke: false, accelerated: false, steps: 3600, stepHz: 60, seconds: 60,
+    schema: 1, handlingRevision: 2, route: 'drive', smoke: false, accelerated: false, steps: 3600, stepHz: 60, seconds: 60,
     actors: 1, trafficSeed: 630, quality, width, height, settings: [{quality, width, height}],
     build: 'a0b1c2d3e4f56789', warnings: [], collisions: {count: 0}, droppedEvents: 0, poses, inputs,
     device: {userAgent: 'Mozilla/5.0 (Macintosh)', renderer: 'Apple GPU'},
@@ -303,4 +303,17 @@ test('corner diagnostics verify the exact controls, transitions and return uphil
   assert.ok(damaged.failures.includes('missing downhill turn or uphill stop'))
   assert.ok(damaged.failures.includes('skipped or changed drive controls'))
   assert.ok(damaged.missing.includes('missing regular pose samples'))
+})
+
+test('the checker distinguishes handling revisions without relaxing control checks', () => {
+  const report = fixture()
+  assert.equal(checkDrive(report).handlingRevision, 2)
+  delete report.handlingRevision
+  const legacy = checkDrive(report)
+  assert.equal(legacy.handlingRevision, 1)
+  assert.equal(legacy.status, 'DIAGNOSTIC')
+  assert.match(legacy.diagnostic.join(), /handling revision/)
+  report.handlingRevision = 3
+  report.inputs.splice(3, 1)
+  assert.ok(checkDrive(report).failures.includes('skipped or changed drive controls'))
 })

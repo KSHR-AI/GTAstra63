@@ -1,6 +1,7 @@
 import {southCrossings,southEnd,southWidth} from './south-ridge.js'
 import {isChinatown} from './jade-layout.js'
 import {roads,cross,walkLine} from './navigation.js'
+import {stoppedForExit} from './vehicle-motion.js'
 import {vehicleName} from './vehicle-directory.js'
 const $=s=>document.querySelector(s)
 const ctx=$('#map').getContext('2d')
@@ -108,7 +109,7 @@ const put=(selector,value)=>{
   if(target.textContent!==String(value))target.textContent=value
 }
 
-export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCenter,label,pad,route,journey,stand,transfer,blocked,handbrake,walking,watch){
+export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCenter,label,pad,route,journey,stand,transfer,doorHint,handbrake,walking,watch){
   const {tram,waiting,leaving,stop,crossing,warning}=journey
   const aboard=tram.riding
   const service=pad?'RB':label('KeyT')
@@ -144,7 +145,9 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
     prompt=available?action:prompt+(prompt?'<i class="divider"></i>':'')+action
   }
   if(stand)prompt='<kbd>'+action+'</kbd> Use binoculars'
-  if(blocked&&!stand&&!aboard)prompt='No room to open the door'
+  if(doorHint==='blocked'&&!stand&&!aboard)prompt='No room to open the door'
+  if(doorHint==='brake'&&ride)prompt=stoppedForExit(speed)?
+    '<kbd>'+action+'</kbd> Exit':'<kbd>'+jump+'</kbd> Brake to exit'
   if(transfer)prompt=transfer.staging&&transfer.driver.seated?'Waiting for the driver':''
   if(warning)prompt=warning
   if(watch)prompt='<kbd>'+action+'</kbd> Watch Last Ferry'

@@ -2,8 +2,8 @@
 // Sharing these equations keeps the input replays on the same drivetrain.
 const roadster={accel:14,braking:30,limit:42,turn:1.16,response:12.5,coast:.86}
 export const vehicleProfiles=[
-  {accel:12,braking:26,limit:39,turn:1,response:9,coast:1.3},
-  {accel:9.5,braking:22,limit:34,turn:1.05,response:9,coast:1.3},
+  {accel:12,braking:26,limit:39,turn:1,response:9,coast:.76},
+  {accel:9.5,braking:22,limit:34,turn:1.05,response:9,coast:.69},
   {accel:8.2,braking:20,limit:31,turn:.87,response:6.8,coast:.59},
   roadster
 ]
@@ -18,12 +18,15 @@ function turnRate(steering,profile,speed){
   return yaw*(.86+.14*steering*steering)*(1-.32*(speed/profile.limit)**2)
 }
 
-function roadsterMotion(ride,speed,steering,f,r,brake,dt){
-  const {accel,braking,limit,response,coast}=roadster
+// Below walking pace the automatic holds the car. Taper the effect of
+// pitch near rest so releasing a pedal never rolls through zero.
+export function vehicleMotion(ride,speed,steering,f,r,brake,dt){
+  const profile=vehicleProfiles[ride.variant]
+  const {accel,braking,limit,response,coast}=profile
   const v=Math.abs(speed),pedal=unit(Math.abs(f))
-  const grade=9.81*Math.sin(ride.obj.rotation.x)*unit(v/4)
+  const grade=9.81*Math.sin(ride.obj.rotation.x)*unit(v/(ride.variant===2?2:4))
   const pressure=brakePressure(speed,f,brake)
-  const rate=response+(r?0:8*v/limit)
+  const rate=response+(profile===roadster&&!r?8*v/limit:0)
   steering+=(signed(r)-steering)*(1-Math.exp(-dt*rate))
   if(pressure){
     // Brake to a stop before engaging the opposite gear on the next tick.
@@ -32,34 +35,17 @@ function roadsterMotion(ride,speed,steering,f,r,brake,dt){
   }else{
     // Lateral acceleration is speed times yaw rate. Reserve some tire
     // grip for cornering and feed power back in as the wheel unwinds.
-    const load=unit(Math.abs(speed*turnRate(steering,roadster,speed))/35)
+    const load=profile===roadster?unit(Math.abs(speed*turnRate(steering,profile,speed))/35):0
     const drive=signed(f)*accel*(1-.16*load*load)
     speed+=dt*(drive-grade)
   }
   const resistance=coast+(.21-coast)*(pressure||pedal)
   speed=Math.max(-12,Math.min(limit,speed*Math.exp(-dt*resistance)))
-  return {speed,steering,heading:ride.a+dt*turnRate(steering,roadster,speed)}
+  return {speed,steering,heading:ride.a+dt*turnRate(steering,profile,speed)}
 }
 
-export function vehicleMotion(ride,speed,steering,f,r,brake,dt){
-  const profile=vehicleProfiles[ride.variant]
-  if(profile===roadster)return roadsterMotion(ride,speed,steering,f,r,brake,dt)
-  const {accel,braking,limit,response,coast}=profile
-  const wagon=ride.variant===2
-  const opposing=speed*f<0
-  speed+=dt*f*(opposing?braking:accel)
-  if(wagon&&!brake&&!opposing){
-    // Project gravity along the road. Ease it out near rest so the
-    // automatic holds the wagon on a slope when the pedals are released.
-    const rolling=Math.min(1,Math.abs(speed)/2)
-    speed-=dt*9.81*Math.sin(ride.obj.rotation.x)*rolling
-  }
-  const resistance=brake?5:f?.21:coast
-  speed=Math.max(-12,Math.min(limit,speed*Math.exp(-dt*resistance)))
-  steering+=(r-steering)*(1-Math.exp(-dt*response))
-  const yawRate=turnRate(steering,profile,speed)
-  return {speed,steering,heading:ride.a+dt*yawRate}
-}
+// Only discard residual motion below 5 cm/s, in either gear.
+export const stoppedForExit=speed=>Math.abs(speed)<.05
 
 // One state for the player, shared by the chassis, rear wheel patches and
 // audio. A positive slip angle puts the nose to the right of travel.
@@ -85,11 +71,10 @@ export function createTraction(){
     // direction, even with reverse held, until the car comes to rest.
     const release=profile===roadster?7:5
     state.lock=unit(state.lock+dt*(handbrake?9:-release))
-    if(handbrake && !(profile===roadster && brake)){
+    if(handbrake && !brake){
       const grade=9.81*Math.sin(ride.obj.rotation.x)*Math.sign(speed)
       const braking=8.7-2.55*wet-2.35*Math.max(0,Math.sign(speed)*throttle)
-      let rolling=Math.max(0,Math.abs(speed)-dt*Math.max(2.5,braking+grade))
-      if(brake)rolling*=Math.exp(-5*dt)
+      const rolling=Math.max(0,Math.abs(speed)-dt*Math.max(2.5,braking+grade))
       motion.speed=Math.sign(speed)*rolling
     }
     const v=Math.abs(motion.speed)
