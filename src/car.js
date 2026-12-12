@@ -175,7 +175,43 @@ function finish(color,brake,distant=false,plate) {
                 }
               #endif
             }
-            if (vFinish.z < -4.5 && registration[0]!=0) {
+            #ifdef ASTRA_ESTATE
+              // The grain follows each panel in local space, even while the
+              // door is moving. Dark annual rings turn around an oval knot.
+              if (vFinish.z < -5.5 && vFinish.z > -7.5) {
+                vec2 board = vec2(vPanel.z,vPanel.y);
+                if (vPanel.z>2.15) board.x = vPanel.x;
+                if (vPanel.y>1.5) board.y = vPanel.x;
+                if (vFinish.z< -6.5) board = board.yx;
+                vec2 centre = vec2(.54,.593);
+                vec2 delta = (board-centre)*vec2(.39,1.);
+                float knot = exp(-dot(delta,delta)*143.);
+                float bend = .008*sin(8.7*board.x+board.y*12.)
+                  + .016*sin(3.4*board.x-board.y*23.) + knot*.034;
+                float fibre = (board.y+bend)*285.;
+                float rings = sin(fibre+.63*sin(fibre*.57));
+                float pore = pow2(max(0.,rings));
+                float visible = 1.-smoothstep(.005,.028,footprint);
+                float tone = 1. + .105*sin(fibre*.28)*(1.-smoothstep(.029,.067,footprint)) - .24*knot;
+                tone += visible*(.12-.39*pore+.12*cos(fibre*2.93)*fine);
+                diffuseColor.rgb *= tone * (1.+.078*(grain-.5)*fine);
+                dirt += .055*pore*visible;
+              } else if (vFinish.z < -7.5) {
+                float rub = .5+.5*sin(vPanel.x*43.+vPanel.z*26.);
+                diffuseColor.rgb += vec3(.028,.017,.011)*rub*(.21+.79*grain*fine);
+                occlusion *= .66+.34*smoothstep(.265,.431,vPanel.y);
+              }
+              if (vPanel.z>2.23 && vFinish.z>.25 && vPanel.y>.7) {
+                float flute = cos(403.*vPanel.x)*cos(219.*vPanel.y);
+                diffuseColor.rgb *= .65+.18*flute*fine;
+              }
+              if (vPanel.z < -2.25 && vFinish.z > .25) {
+                float lens = cos(vPanel.x*406.)*cos(vPanel.y*173.);
+                diffuseColor.rgb *= 1.+.33*lens*fine;
+                glow *= 1.+.21*cos(vPanel.x*46.)+.26*lens*fine;
+              }
+            #endif
+            if (vFinish.z < -4.5 && vFinish.z > -5.5 && registration[0]!=0) {
               vec2 text = (vPanel.xy - vec2(-.182,.552)) * vec2(6./.364,1./.111);
               if (text.x>=0. && text.x<6. && text.y>=0. && text.y<1.) {
                 int column = int(fract(text.x)*6.);
@@ -185,10 +221,20 @@ function finish(color,brake,distant=false,plate) {
               }
             }
             if (stopLight && vFinish.z < -2.5) {
-              // Segmented LED guides beneath the commuter and wagon optics.
+              #ifdef ASTRA_ESTATE
+              // Two red reflector bowls beneath the amber and reversing lamps.
+              vec2 bulb = vec2(abs(vPanel.x)-.731,vPanel.y-(vPanel.y>.59 ? .649 : .544));
+              float core = 1.-smoothstep(.008,.071,length(bulb*vec2(.83,1.53)));
+              float prism = cos(482.*bulb.x)*cos(371.*bulb.y);
+              glow = (.075+.57*core+brake*(1.6+1.2*core))*(1.+.43*prism*fine);
+              diffuseColor.rgb *= vec3(.67+.33*core,.72+1.4*core,.55);
+              occlusion *= .56+.44*core;
+              #else
+              // Segmented LED guides beneath the commuter optics.
               float segment = cos(425.*vPanel.x+206.*vPanel.z);
               float reflector = sin(51.*vPanel.y + 9.*abs(vPanel.x));
               glow += .24 + fine*(.19*segment + .09*grain) + .17*reflector;
+              #endif
             } else if (stopLight) {
               // A deep reflector behind a moulded lens, with two bright bands
               // and a darker bevel around each cell of the six-light cluster.
@@ -250,14 +296,14 @@ function finish(color,brake,distant=false,plate) {
   return surface
 }
 
-function glazing(coupe) {
+function glazing(heated) {
   const glass=new T.MeshStandardMaterial({
     color:0x17242d,roughness:.072,metalness:.07,transparent:true,opacity:.29,
     depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
   })
-  if(coupe)glass.defines.ASTRA_COUPE=1
+  if(heated)glass.defines.ASTRA_HEATED_GLASS=1
   glass.onBeforeCompile=shader=>{
-    if(coupe) {
+    if(heated) {
       const varying='varying vec2 vBacklight;\n'
       shader.vertexShader=varying+shader.vertexShader.replace('#include <begin_vertex>',`
         #include <begin_vertex>
@@ -273,7 +319,7 @@ function glazing(coupe) {
         vec3 mirror = getIBLRadiance(eye,normal,.052);
         outgoingLight += mirror * (.17 + .61*grazing*grazing);
       #endif
-      #ifdef ASTRA_COUPE
+      #ifdef ASTRA_HEATED_GLASS
         vec2 texel = max(fwidth(vBacklight),vec2(.0001));
         // Other windows share the material and have zero UVs. The dark
         // ceramic border disguises the seal and the two side collectors.
@@ -408,10 +454,11 @@ export function car(color=0xcb3524,variant=0,id=variant) {
   const plate=hero?'BAY63':registration(id)
   const digits=hero ? null : Int32Array.from([...plate],c=>masks[c].reduce((n,row)=>(n<<5)|row))
   const paint=finish(color,brake,false,digits)
-  const windowGlass=glazing(variant===0)
+  const windowGlass=glazing(variant===0||variant===2)
   const wheelFinish=finish(0xffffff,{value:0})
   wheelFinish.defines.ASTRA_WHEEL=1
   if(variant===0)paint.defines.ASTRA_COUPE=wheelFinish.defines.ASTRA_COUPE=1
+  if(variant===2)paint.defines.ASTRA_ESTATE=1
   const reflectionMaterials=[paint,windowGlass,wheelFinish]
   function panel(geometry,material=paint) {
     const mesh=new T.Mesh(geometry,material)
@@ -442,12 +489,13 @@ export function car(color=0xcb3524,variant=0,id=variant) {
   wheels.castShadow=wheels.receiveShadow=true
   wheels.instanceMatrix.setUsage(T.DynamicDrawUsage)
   const springs=suspension(cabin,wheels,steering,brake)
-  const blob=new T.Mesh(hero?contactPlane:plane,hero?shadow.clone():shadow)
-  if(hero){
+  const detailedContact=hero || (variant===2 && id===59)
+  const blob=new T.Mesh(detailedContact?contactPlane:plane,detailedContact?shadow.clone():shadow)
+  if(detailedContact){
     blob.material.defines.CONTACT_GRID=1
     blob.material.uniforms={brake,heights:{value:springs.wheelHeights}}
   }
-  blob.position.y=hero ? .019 : .015
+  blob.position.y=detailedContact ? .019 : .015
   near.add(cabin,wheels,blob)
   group.addLevel(near,0)
   group.addLevel(panel(model.distant,finish(color,brake,true)),32,.12)

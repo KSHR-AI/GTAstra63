@@ -1,5 +1,6 @@
 import { createDrive } from '../src/replay.js'
 import { cornerSpawn, createCornerDrive } from '../src/corner-drive.js'
+import { createWharfDrive } from '../src/wharf-drive.js'
 import { cameraPath, cameraTitles } from '../src/camera-path.js'
 import { readProfile } from './profile-analysis.mjs'
 import { frameStats, sustainedStats } from '../src/performance.js'
@@ -37,19 +38,22 @@ const array = (a, length) => Array.isArray(a) && a.length === length && a.every(
 const filled = value => typeof value === 'string' && value.length <= 1024 && value.trim().length > 0
 const count = value => Number.isSafeInteger(value) && value >= 0
 const routeWarnings = ['Coupe failed to start', 'Wharf stop missed', 'Pier not reached',
-  'Input event limit reached', 'Return uphill missed', 'Parking or exit missed', 'Collision during circuit']
+  'Input event limit reached', 'Return uphill missed', 'Parking or exit missed', 'Collision during circuit',
+  'Wagon transfer missed', 'Collision during round trip']
 
 function checkRoute(report, result) {
   const { failures, missing } = result
   const { inputs, poses, steps, smoke, route } = report
-  const live = route === 'live', corner = route === 'corner'
+  const live = route === 'live', corner = route === 'corner', wharf = route === 'wharf'
+  const script = wharf ? createWharfDrive : corner ? createCornerDrive : createDrive
+  const expected = !live && expectedInputs(steps, script())
   if (!Array.isArray(inputs) || !inputs.length) missing.push('missing controls')
   else if (live) {
     if (inputs[0]?.step !== 0 || inputs.some((p,i) => !count(p?.step) || p.step >= steps ||
         (i && p.step <= inputs[i-1].step) || !Array.isArray(p.keys) || !p.keys.every(filled))) {
       missing.push('malformed live controls')
     }
-  } else if (!matchInputs(inputs, expectedInputs(steps, corner ? createCornerDrive() : createDrive()))) {
+  } else if (!matchInputs(inputs, expected)) {
     failures.push('skipped or changed drive controls')
   }
   if (!count(report.droppedEvents)) missing.push('missing event count')
@@ -73,11 +77,16 @@ function checkRoute(report, result) {
     result.activities = [...new Set(poses.map(p => p.mode))]
     return null
   }
-  const modes = poses.filter((p, i) => p.mode !== poses[i-1]?.mode).map(p => p.mode)
-  const required = smoke ? (corner ? 'walk' : 'walk enter drive') : 'walk enter drive exit walk'
+  const changes = poses.filter((p, i) => p.mode !== poses[i-1]?.mode)
+  const modes = changes.map(p => p.mode)
+  const required = smoke ? (corner ? 'walk' : 'walk enter drive') :
+    wharf ? 'walk enter drive exit walk enter drive exit walk' : 'walk enter drive exit walk'
   if (modes.join(' ') !== required) failures.push('missing movement or door transition')
   const driving = poses.filter(p => p.mode === 'drive')
-  if (corner) {
+  if (wharf && !smoke) {
+    checkHill(driving.filter(p => p.vehicle?.id === 0), poses, failures, true)
+    checkWharf(report, result, expected, changes)
+  } else if (corner) {
     result.activities = modes.slice(0, 8)
     if (!poses.some(p => p.mode === 'walk' && p.speed > 0)) failures.push('missing sidewalk approach')
     if (smoke) return null
@@ -85,7 +94,9 @@ function checkRoute(report, result) {
   } else checkHill(driving, poses, failures, smoke)
 
   const occupied = poses.filter(p => p.mode !== 'walk')
-  if (occupied.some(p => p.vehicle?.id !== 0 || p.visible !== true)) failures.push('wrong car or hidden driver')
+  if (occupied.some(p => ((!wharf || smoke) && p.vehicle?.id !== 0) || p.visible !== true)) {
+    failures.push('wrong car or hidden driver')
+  }
   if (!occupied.length || occupied.some(p => !array(p.vehicle?.gaps, 4))) {
     missing.push('missing tire contact data')
     return null
@@ -94,6 +105,52 @@ function checkRoute(report, result) {
   for (const p of occupied) for (const gap of p.vehicle.gaps) maxGap = Math.max(maxGap, Math.abs(gap))
   if (maxGap > .03) failures.push('absolute tire gap over 3 cm')
   return maxGap
+}
+
+function checkWharf({ poses, vehicles, actors, start }, result, expected, changes) {
+  const { failures, missing } = result
+  const wagon = actors === 2 ? 113 : 59
+  const near = (v,x,z,r) => array(v,3) && Math.hypot(v[0]-x,v[2]-z) <= r
+  const parked = (id,variant,x,z) => {
+    const car = vehicles[id]
+    return car?.id === id && car.variant === variant && car.auto === 0 && near(car.position,x,z,.1)
+  }
+  if (![1,2].includes(actors) || !Array.isArray(vehicles) || vehicles.length !== wagon+1 ||
+      !parked(0,0,1.1,71.7) || !parked(wagon,2,-6.6,-279)) missing.push('incorrect wharf vehicle roster')
+  if (!near(start,-1.6,74,.1) || !near(poses[0].position,-1.6,74,.2)) failures.push('incorrect Russian Hill start')
+
+  // Inputs are zero-based. The first transfer pose follows the interaction tick.
+  const presses = expected.filter(cue => cue.keys.includes('KeyE')).map(cue => cue.step)
+  const transfers = changes.filter(p => p.mode === 'enter' || p.mode === 'exit')
+  if (transfers.length !== 4 || transfers.some((p,i) => p.step !== presses[i]+1 ||
+      p.vehicle?.id !== (i < 2 ? 0 : wagon) || p.mode !== (i%2 ? 'exit' : 'enter'))) {
+    failures.push('missed or mistimed vehicle transfer')
+  } else {
+    result.transfers = transfers.map(p => ({ step:p.step, mode:p.mode, vehicle:p.vehicle.id }))
+  }
+  if (poses.some(p => p.mode === 'walk' ? p.vehicle !== null :
+      p.vehicle?.id !== (p.step <= presses[2] ? 0 : wagon))) failures.push('wrong vehicle during round trip')
+  if (poses.some(p => p.mode === 'drive' && !near(p.vehicle?.position,p.position[0],p.position[2],.01))) {
+    missing.push('inconsistent vehicle positions')
+  }
+  const driving = poses.filter(p => p.mode === 'drive')
+  const stop = (p,id) => p.vehicle?.id === id && Math.abs(p.speed) < 1
+  const coupeStop = driving.filter(p => p.vehicle?.id === 0).at(-1)
+  if (!coupeStop || !stop(coupeStop,0) || !near(coupeStop.position,.19,-278.57,2)) failures.push('missed coupe parking spot')
+  const pier = poses.find(p => p.mode === 'walk' && p.step > presses[1] && p.position[2] < -340)
+  if (!pier || !poses.some(p => p.step > pier.step && p.step <= presses[2] && p.mode === 'walk' &&
+      p.speed > 0 && near(p.position,-6.6,-279,6))) failures.push('missing walk from pier to wagon')
+  const climb = driving.filter(p => p.vehicle?.id === wagon)
+  if (!climb.length || !near(climb[0].position,-6.6,-279,1) ||
+      !climb.some(p => p.speed > 5 && Math.abs(p.position[2]) < 30) ||
+      !stop(climb.at(-1),wagon) || !near(climb.at(-1).position,-6.56,79.36,2)) {
+    failures.push('missing wagon climb or uphill stop')
+  }
+  const end = poses.at(-1)
+  if (!poses.some(p => p.step > presses[3] && p.mode === 'walk' && p.speed > 0) ||
+      end.mode !== 'walk' || Math.abs(end.speed) > .1 || !near(end.position,-1.6,74,.5)) {
+    failures.push('missing final walk back to the start')
+  }
 }
 
 function checkCorner(driving, poses, failures) {
@@ -176,23 +233,25 @@ export function checkDrive(report) {
   const missing = [], diagnostic = [], failures = [], timing = []
   const result = { missing, diagnostic, failures, timing }
   const camera = typeof report?.route === 'string' && Object.hasOwn(cameraTitles, report.route)
-  if (report?.schema !== 1 || (!camera && (!['drive','corner','live'].includes(report.route) ||
+  if (report?.schema !== 1 || (!camera && (!['drive','corner','wharf','live'].includes(report.route) ||
       report.type === 'camera' || Object.hasOwn(report,'cameraSamples'))) ||
       typeof report.quality !== 'string' || !Object.hasOwn(profiles, report.quality)) {
-    missing.push('expected a schema 1 Air or Max drive, corner, camera or live report')
+    missing.push('expected a schema 1 Air or Max drive, corner, wharf, camera or live report')
     return { ...result, status: 'INCOMPLETE' }
   }
   const { quality, device, notes, settings, intervalsMs, frameSteps, frames, steps, build } = report
   const target = profiles[quality]
   const { route } = report
   const long = route === 'live' && report.seconds === 1800
-  const durationSec = report.smoke === true ? 8 : camera ? 180 : long ? 1800 : route === 'corner' ? 90 : 60
+  const durations = { drive:60, corner:90, wharf:120, live:long ? 1800 : 60 }
+  const durationSec = report.smoke === true ? 8 : camera ? 180 : durations[route]
   result.quality = quality
   result.build = filled(build) ? build : null
   result.route = route
   result.kind = long ? 'sustained' : route
   if (camera) diagnostic.push('scripted camera comparison')
   if (route === 'corner') diagnostic.push('corner loop')
+  if (route === 'wharf') diagnostic.push('wharf round trip')
   if (route === 'live') diagnostic.push('live controls')
   const profiled = Object.hasOwn(report, 'renderProfile') ||
     (Array.isArray(report.warnings) && report.warnings.includes('Render profiling enabled'))

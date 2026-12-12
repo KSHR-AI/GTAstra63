@@ -12,6 +12,9 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 #status,footer,#prompt,#pause{background:var(--glass);box-shadow:0 3px 16px #0a121928;border-radius:5px;display:flex;align-items:center;gap:10px;padding:10px 15px;backdrop-filter:blur(9px)}
 #status{right:calc(var(--pad) + 52px);top:var(--pad);font:bold italic 23px Arial;height:42px}
+#vehicle{border-right:1px solid #ffffff42;padding-right:12px;font:bold italic 14px/1.1 Arial}
+#vehicle small{display:block;font:bold 10px/1.2 monospace;color:var(--accent);letter-spacing:.16em;margin-top:1px}
+@media(max-width:650px){#vehicle{display:none}}
 #status svg{width:35px;color:var(--accent);margin-right:4px}
 #pause{position:absolute;right:var(--pad);top:var(--pad);width:42px;height:42px;justify-content:center;padding:0}
 #pause:hover{color:var(--accent)}

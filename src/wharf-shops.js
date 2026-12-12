@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {paintMarket,glass,menu,cloth,wharfDetails} from './wharf-detail.js'
 
 // These low buildings have gable ends on the bay and street. The corner
 // addresses also carry the shop name on the long wall facing the pier road.
@@ -26,7 +27,7 @@ export function wharfShop(x,z) {
 
 const white='#ffffff',cream='#fff2d2',iron='#3a4341',timber='#af8258',shadow='#323132'
 const cladding=[6,1030,499,499],steel=[519,1030,499,499]
-const counter=[5,1542,1014,322],canvasRoll=[7,1880,1008,159],plain=[48,996,928,15]
+const plain=[48,996,928,15]
 const sign=i=>[8,i*164+6,1008,152]
 
 // Signboards, weatherboarding, standing seam steel, shop interior and
@@ -123,30 +124,25 @@ export function wharfMaterial() {
   }
   // A single tiny neutral patch for edges and hardware.
   fill(0,984,1024,40,'#ffffff')
-  wash(0,1536,1024,335,'#0d1c22','#424748')
-  for(let y=1690;y<1850;y+=66) {
-    fill(0,y,1024,5,'#916f51')
-    for(let x=0;x<1024;x+=18) {
-      const h=17+rand()*34,col=['#816242','#644536','#4b5c47','#ae7444'][Math.floor(rand()*4)]
-      fill(x,y-h,13,h,col)
-      fill(x+4,y-h-6,6,8,col)
-      fill(x,y-h*.7,13,10,'#fbda8f77')
+  // Layered salt deposits and timber splits. Keep the baked runoff near
+  // the bottom of each board and the exposed nails under the roof line.
+  for(let j=0;j<360;j++){
+    const x=17*Math.floor(rand()*29)+rand()*9,y=1029+rand()*492
+    fill(x,y,rand()*6,rand()*42,'#59422a26')
+    fill(x+3,y,rand()*2,rand()*53,'#fff8d441')
+  }
+  for(let x=7;x<512;x+=17){
+    wash(x,1044,2+rand()*4,rand()*103,'#793a1e7a','#85402200')
+    wash(x-5,1350+rand()*74,11,136,'#efd79000','#e9dfb878')
+    ellipse(x,1043,1.7,1.5,'#523628')
+  }
+  for(let x=512;x<1024;x+=25){
+    for(const y of [1042,1286,1509]){
+      ellipse(x+6,y+1,1.8,1.7,'#77412c')
+      wash(x+4,y+2,3,rand()*33,'#95381079','#92330f00')
     }
   }
-  for(let x=83;x<1024;x+=214) {
-    const glow=c.createRadialGradient(x,1613,3,x,1613,104)
-    glow.addColorStop(0,'#ffdf9fbb')
-    glow.addColorStop(1,'#feb57500')
-    fill(x-104,1536,208,242,glow)
-    fill(x,1536,3,67,iron)
-    ellipse(x,1605,22,11,'#c37e48')
-    ellipse(x,1613,23,5,'#fff6c7')
-  }
-  for(let x=0;x<1024;x+=83) fill(x,1536,3,335,'#82969c3c')
-  fill(0,1872,1024,176,'#efebdf')
-  for(let x=0;x<1024;x+=16) fill(x,1872,1,176,'#fffbed62')
-  wash(0,1872,1024,44,'#4430278c','#43251d00')
-  wash(0,2000,1024,45,'#4b311c00','#422d2655')
+  paintMarket({c,rand,fill,line,ellipse,wash})
   const pixels=c.getImageData(0,0,1024,2048)
   for(let k=0;k<pixels.data.length;k+=4) {
     const n=(rand()-.5)*25
@@ -156,7 +152,24 @@ export function wharfMaterial() {
   const map=new T.CanvasTexture(canvas)
   map.colorSpace=T.SRGBColorSpace
   map.anisotropy=4
-  return new T.MeshLambertMaterial({map,vertexColors:true})
+  const material=new T.MeshLambertMaterial({map,vertexColors:true})
+  // The market is open even in the shade. Windows use the existing Three
+  // lighting environment, with one radiance lookup only on the glass.
+  material.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+      if(vMapUv.y>.087 && vMapUv.y<.25){
+        vec3 eye=normalize(vViewPosition);
+        float grazing=pow4(1.-saturate(dot(eye,normal)));
+        outgoingLight=mix(outgoingLight,diffuseColor.rgb,.57)*(1.-.71*grazing);
+        #ifdef USE_ENVMAP
+          outgoingLight+=getIBLRadiance(eye,normal,.15)*(.23+1.27*grazing);
+        #endif
+      }else if(vMapUv.y>.503 && vMapUv.y<.518 && vMapUv.x<.033){
+        outgoingLight+=diffuseColor.rgb*1.56;
+      }
+      #include <opaque_fragment>`)
+  }
+  return material
 }
 
 function batch() {
@@ -165,8 +178,11 @@ function batch() {
     const start=positions.length/3
     positions.push(...a,...b,...c)
     if(d) positions.push(...d)
-    color.set(paint).multiplyScalar(shade)
-    for(let i=0;i<(d?4:3);i++) colors.push(color.r,color.g,color.b)
+    color.set(paint)
+    for(let i=0;i<(d?4:3);i++){
+      const ao=Array.isArray(shade)?shade[i]:shade
+      colors.push(color.r*ao,color.g*ao,color.b*ao)
+    }
     const [x,y,w,h]=rect,l=x/1024,r=(x+w)/1024,t=1-y/2048,bot=1-(y+h)/2048
     uv.push(l,bot,r,bot,d?r:(r+l)/2,t)
     indices.push(start,start+1,start+2)
@@ -206,10 +222,10 @@ function batch() {
 // roof ribs use the existing camera detail pass and Max-only trim shadows.
 export function marketShed(index,material) {
   const [, ,paint,siding,roof,eave,pitch]=stalls[index]
-  const fish=index%2===0, ridge=eave+pitch
+  const fish=index%2===0, ridge=eave+pitch,metal=index===0 || index===4
   const bulk=batch(),fine=batch()
   const w=4.69,f=3.15,b=-4.74
-  bulk.panel(-w,-1,w,eave,f,siding,cladding)
+  bulk.panel(-w,-1,w,eave,f,siding,cladding,[.6,.6,.94,.94])
   bulk.panel(w,-1,-w,eave,b,siding,cladding)
   bulk.box(0,-.93,(f+b)/2,2*w+.09,1.28,f-b+.08,iron)
   bulk.face([-w,eave,f],[w,eave,f],[0,ridge,f],null,siding,cladding)
@@ -218,19 +234,29 @@ export function marketShed(index,material) {
   for(const s of [-1,1]) {
     const positive=s>0
     const from=positive?f:b,to=positive?b:f
-    bulk.side(s*w,from,to,-1,eave,siding,cladding)
+    bulk.side(s*w,from,to,-1,eave,siding,cladding,[.66,.66,.89,.89])
     // Upper painted board and glazed shop windows, repeated
     // on both returns. Signage reads left to right even on the opposite wall.
-    bulk.side(s*4.828,from-s*.19,to+s*.19,3.57,4.77,white,sign(index))
+    bulk.box(s*4.748,3.489,-.795,.144,1.305,7.645,timber)
+    bulk.side(s*4.841,from-s*.19,to+s*.19,3.57,4.77,white,sign(index),[1,1,.8,.8])
     for(const z of [-3.31,-.82,1.67]) {
       bulk.side(s*4.719,z+s*1.065,z-s*1.065,.812,3.09,paint)
-      bulk.side(s*4.74,z+s*.949,z-s*.949,.941,2.951,'#b6cad2',counter)
+      // Centre the full display on one bay. Crop to the shelving behind
+      // the service hatch so two identical chalkboards never appear together.
+      const display=z< -2 ? glass(2) : z>0 ? (fish?[148,1544,173,210]:[386,1575,229,237]) : glass(fish?0:1)
+      bulk.side(s*4.74,z+s*.949,z-s*.949,.941,2.951,white,display,[.66,.66,.93,.93])
       fine.box(s*4.79,.81,z,.189,.128,2.268,cream)
       fine.box(s*4.79,2.955,z,.196,.127,2.268,cream)
       fine.box(s*4.783,.93,z,.135,2.04,.063,paint)
       fine.box(s*4.791,2.389,z,.112,.068,2.051,paint)
-      // A small iron canopy projects above the side storefront.
-      bulk.box(s*4.874,3.212,z,.443,.068,2.254,roof)
+      // Short sloping side awnings, deep enough to edge the glass in
+      // shadow while the lip and fascia stay under the eaves.
+      const l=z+s*1.142,r=z-s*1.142,edge=s*5.155
+      const a=[edge,3.119,l],k=[edge,3.119,r],c=[s*4.72,3.391,r],d=[s*4.72,3.391,l]
+      bulk.face(a,k,c,d,metal?roof:paint,cloth)
+      bulk.face(d,c,k,a,iron,cloth,.54)
+      bulk.side(edge,l,r,2.99,3.119,metal?paint:roof,cloth)
+      fine.box(edge,2.98,z,.056,.038,2.299,cream)
     }
     for(const z of [b+.09,f-.09,-2.059,.425]) {
       bulk.box(s*4.732,.315,z,.136,eave-.308,.165,paint)
@@ -254,7 +280,7 @@ export function marketShed(index,material) {
     for(let k=1;k<14;k++) {
       const z=3.64-.625*k
       fine.face([edge,low+.02,z+s*.03],[edge,low+.02,z-s*.03],
-        [0,ridge+.02,z-s*.03],[0,ridge+.02,z+s*.03],siding,plain,.74)
+        [0,ridge+.02,z-s*.03],[0,ridge+.02,z+s*.03],roof,plain,1.21)
     }
   }
   bulk.box(0,ridge-.02,-.708,.219,.123,8.748,iron)
@@ -267,13 +293,15 @@ export function marketShed(index,material) {
   }
   // Small gable window with dark slatted louvers.
   const vent=eave+pitch*.355
-  bulk.panel(-.777,vent-.343,.777,vent+.326,f+.032,paint)
-  for(let i=-2;i<=2;i++) fine.box(0,vent+i*.116,3.234,1.42,.052,.14,cream)
+  if(index!==1) {
+    bulk.panel(-.777,vent-.343,.777,vent+.326,f+.032,paint)
+    for(let i=-2;i<=2;i++) fine.box(0,vent+i*.116,3.234,1.42,.052,.14,cream)
+  }
   bulk.box(0,eave-.13,3.274,9.426,.159,.482,paint)
   bulk.panel(3.958,3.355,-3.958,4.667,b-.018,white,sign(index))
   for(const x of [-3.34,0,3.34]) {
     bulk.panel(x+1.273,.4,x-1.273,3.03,b-.02,iron)
-    bulk.panel(x+1.174,.492,x-1.174,2.942,b-.047,white,counter)
+    bulk.panel(x+1.174,.492,x-1.174,2.942,b-.047,white,glass(x===0?2:fish?0:1))
     fine.box(x,.459,b-.106,.106,2.518,.13,paint)
     fine.box(x,2.29,b-.09,2.416,.103,.143,paint)
   }
@@ -291,30 +319,33 @@ export function marketShed(index,material) {
   bulk.panel(-1.104,.162,1.104,3.267,3.18,paint)
   for(const s of [-1,1]) {
     const l=s*2.789-1.489,r=l+2.978
-    bulk.panel(l,.739,r,3.171,3.183,white,counter)
+    bulk.panel(l,.739,r,3.171,3.183,white,glass(s<0?2:fish?0:1),[.83,.83,.65,.65])
     bulk.box(s*2.789,.763,3.523,2.954,.155,.782,timber)
     fine.box(s*2.789,2.557,3.289,2.961,.084,.194,paint)
     fine.box(s*2.789,.925,3.227,.064,2.27,.137,paint)
     const mid=s*.514
-    bulk.panel(mid-.394,.941,mid+.394,2.658,3.211,white,counter)
+    bulk.panel(mid-.394,.941,mid+.394,2.658,3.211,white,[s<0?688:855,1541,159,323])
     fine.box(mid,.325,3.227,.814,.486,.065,siding)
     fine.box(mid,2.696,3.254,.945,.066,.072,cream)
     fine.box(s*.136,1.043,3.309,.047,.363,.126,'#d1a269')
-    fine.box(s*3.59,2.174,3.323,.606,.332,.079,cream)
-    fine.box(s*3.59,2.214,3.377,.539,.255,.034,paint)
+    if(s<0) {
+      bulk.box(s*3.59,1.537,3.333,.873,.863,.112,timber)
+      bulk.panel(-4.015,1.557,-3.165,2.386,3.4,white,menu(fish))
+      fine.box(s*3.59,2.426,3.316,.036,.316,.044,iron)
+    }
     for(const x of [l+.136,r-.136]) fine.box(x,.187,3.718,.097,.611,.19,iron)
   }
 
   // A striped canvas shade follows a curved roller. Its reverse surface
   // remains visible from the pedestrian's eye height at the counter.
-  for(let i=0;i<18;i++) {
+  if(!metal)for(let i=0;i<18;i++) {
     const l=-4.635+.515*i,r=l+.515
     const tint=i%2===0?cream:roof
     const edge=[[3.247,3.505],[4.693,2.986],[4.864,2.872],[4.937,2.704],[4.94,2.513]]
     for(let k=1;k<edge.length;k++) {
       const [z,y]=edge[k-1],[Z,Y]=edge[k]
-      bulk.face([l,Y,Z],[r,Y,Z],[r,y,z],[l,y,z],tint,canvasRoll)
-      bulk.face([r,Y,Z],[l,Y,Z],[l,y,z],[r,y,z],tint,canvasRoll,.68)
+      bulk.face([l,Y,Z],[r,Y,Z],[r,y,z],[l,y,z],tint,cloth)
+      bulk.face([r,Y,Z],[l,Y,Z],[l,y,z],[r,y,z],tint,cloth,.68)
     }
     fine.face([l+.257,2.416,4.94],[r,2.513,4.94],[l,2.513,4.94],null,tint)
   }
@@ -345,13 +376,16 @@ export function marketShed(index,material) {
       } else {
         const tint=['#d74e32','#f2a328','#91aa43'][i+1]
         for(let k=0;k<12;k++) {
-          const x=cx+(k%3-1)*.213,z=4.312+(Math.floor(k/3)-1.5)*.23
-          const y=1.131+.021*Math.sin(k*17+i),top=[x,y+.095,z]
+          const x=cx+(k%3-1)*.213+.021*Math.cos(k*5+i),z=4.312+(Math.floor(k/3)-1.5)*.23
+          const y=1.158+.042*Math.sin(k*17+i),top=[x,y+.095,z],foot=[x,1.062,z]
           const rim=[[x-.096,y,z],[x,y,z+.102],[x+.096,y,z],[x,y,z-.102]]
           for(let n=0;n<4;n++) fine.face(rim[n],rim[(n+1)%4],top,null,tint)
+          for(let n=0;n<2;n++)fine.face(rim[n+1],rim[n],foot,null,tint,plain,[.89,.83,.33])
+          if((k+i)%3===0)fine.face(top,[x+.105,y+.113,z+.034],[x+.086,y+.164,z-.025],null,'#5c7132')
         }
       }
     }
   }
+  wharfDetails(index,bulk,fine,{paint,siding,roof,eave,ridge,fish,metal})
   return {mesh:bulk.finish(),detail:fine.finish(),material}
 }

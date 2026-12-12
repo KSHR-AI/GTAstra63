@@ -27,6 +27,9 @@ import {cityMap} from './atlas.js'
 import {setupGraphics} from './graphics.js'
 import {createGpuProfile} from './gpu-profile.js'
 import {installCrowdRenderer} from './crowd-renderer.js'
+import {vehicleMotion} from './vehicle-motion.js'
+import {park} from './vehicle-directory.js'
+import {installRoadDrivers,roadDriverId} from './road-drivers.js'
 
 const $=s=>document.querySelector(s),V=T.Vector3
 const pack=$('#pack')
@@ -66,27 +69,29 @@ const spawn=drive?null:params.get('view')
 const views={
  pier:[0,-350,1.06],cutter:[-5.65,-355.5,-1.72,.14],colony:[5.9,-356.2,1.29,.3],
  cinema:[11.85,54.6,2.84,-.035],bakery:[-2.3,-131.3,-1.34,-.01],books:[11.8,-241.9,2.78,-.03],
- market:[0,-293,Math.PI],turns:[-30,3],garden:[30,-11],curb:[-4.69,36.9,Math.PI],cable:[-1.28,74.8],
- wharf:[0,-282],bay:[30,-240],hyde:[0,60],downtown:[120,80]}
+ market:[0,-300.8,Math.PI,.034],turns:[-30,3],garden:[30,-11],curb:[-4.69,36.9,Math.PI],cable:[-1.28,74.8],
+ traffic:[-.9,134,1.4,.07],
+ wagon:[-4.32,-281.7,-2.68,.132],wharf:[0,-282],bay:[30,-240],hyde:[0,60],downtown:[120,80]}
 const [startX,startZ,startYaw=0,startPitch=.155]=corner
  ? [cornerSpawn.x,cornerSpawn.z,cornerSpawn.yaw,cornerSpawn.pitch]
  : Object.hasOwn(views,spawn)?views[spawn]:[-1.6,74]
 player.position.set(startX,ground(startX,startZ)+.02,startZ)
 player.visible=!replay
-let transfer=null, steering=0, lookDelay=0, parked=null
+let transfer=null, steering=0, lookDelay=0, recent=[]
 
 let ride=null,yaw=startYaw,pitch=startPitch,speed=0,time=0,jump=0,vertical=0,ammo=12,reload=0,aim=0,fire=0,step=0
 player.rotation.y=-yaw
 function addCar(x,z,a,variant,color,auto=0){
  const obj=car(color,variant,cars.length)
  obj.position.set(x,0,z);scene.add(obj)
- const c={obj,p:obj.position,a,auto,variant}
+ const c={obj,p:obj.position,a,auto,variant,color}
  cars.push(c);pose(c)
 }
 seedDistrict({stress,touring,addCar,pedestrian,trafficSeed})
 const updateCrowd=installCrowdRenderer(crowd)
-function pedestrian(x,z,dir,alongX=false,route=null){
- const obj=person(crowd.length%6+1)
+const updateDrivers=installRoadDrivers(scene,cars)
+function pedestrian(x,z,dir,alongX=false,route=null,id=crowd.length%6+1){
+ const obj=person(id)
  scene.add(obj);obj.position.set(x,0,z)
  crowd.push({obj,p:obj.position,dir,alongX,route,panic:0})
 }
@@ -121,13 +126,13 @@ function leaveStand(){
 }
 const journey=cableRide(tram,coach,player,cars,crowd,camera,tracking)
 journey.reset()
-const state=()=>({cars,player,ride,yaw,pitch,time,
+let inside=params.get('camera')==='driver'
+const state=()=>({cars,player,ride,yaw,pitch,time,recent,inside,
  cable:tram.riding?{...saveTram(tram),side:journey.side,exterior:!journey.inside,destination:journey.destination}:undefined
 })
 const initial=snapshot(state())
 initial.player={x:-1.6,z:74}
 initial.yaw=0
-let inside=params.get('camera')==='driver'
 tracking.reset(!corner&&!Object.hasOwn(views,spawn))
 
 function restore(data){
@@ -135,7 +140,9 @@ function restore(data){
  awaitingPassenger=false
  leaveStand()
  drivingView.detach()
- parked=null
+ recent=data.recent?.slice()??[]
+ inside=data.inside??(params.get('camera')==='driver')
+ atlas.reset()
  if(transfer)transfer.car.obj.userData.door(transfer.side,0)
  transfer=null
  scene.add(player)
@@ -180,13 +187,13 @@ const menu=setupSettings({
 })
 const {settings}=menu
 const atlas=cityMap({parks,pause,enabled:!scripted&&!recording,
- state:()=>({position:ride?.p??player.position,tram,inCar:!!ride,parked:parked?.p,yaw,
+ state:()=>({position:ride?.p??player.position,tram,inCar:!!ride,cars,ride,recent,yaw,
   aboard:tram.riding&&(!journey.crossing||journey.crossing.enter),destination:journey.destination}),
  request:journey.request,
  shortcut:()=>menu.label('KeyM'),service:()=>pad?'RB':menu.label('KeyT')
 })
 if(!scripted&&!recording){
- const resume=resumeRestart(cars.length,BUILD_ID)
+ const resume=resumeRestart(cars.length,BUILD_ID,initial)
  if(resume)restore(resume)
  const notice=$('#notice')
  function confirm(yes){
@@ -227,7 +234,7 @@ const session=createRecorder({renderer,camera,scene,cars,player,build:BUILD_ID,s
  }:undefined
 })
 function updateAudio(focus=document.hasFocus()&&!paused&&!lost&&!document.hidden){
- mix({p:ride?.p??player.position,yaw:scope.active?scope.yaw:yaw,ride,cars,tram,boats:scene.userData.boats,speed,time,focus,volume:settings.volume})
+ mix({p:ride?.p??player.position,yaw:scope.active?scope.yaw:yaw,ride,inside,cars,tram,boats:scene.userData.boats,speed,time,focus,volume:settings.volume})
 }
 
 function nearest(best=5.2){
@@ -253,14 +260,15 @@ function interact(){
  if(ride){
   scene.attach(player)
   transfer=beginTransfer(ride,player,route,false)
-  parked=ride
+  recent=park(recent,cars.indexOf(ride))
   ride=null
   sound('exit')
  }else{
   ride=vehicle
-  if(ride===parked)parked=null
+  const id=cars.indexOf(ride)
+  recent=recent.filter(v=>v!==id)
   if(ride.auto){
-   pedestrian(route.outside.x,route.outside.z,ride.p.z<0?1:-1,Math.abs(Math.sin(ride.a))>.7)
+   pedestrian(route.outside.x,route.outside.z,ride.p.z<0?1:-1,Math.abs(Math.sin(ride.a))>.7,null,roadDriverId(id))
    crowd.at(-1).panic=5
   }
   ride.auto=ride.velocity=0
@@ -404,12 +412,6 @@ canvas.addEventListener('webglcontextrestored',()=>{
  lost=false;last=performance.now()
  $('#loading')?.remove()
 })
-// Coupe, commuter and wagon share the same controls with different weight and grip.
-const profiles=[
- {accel:12,braking:26,limit:39,turn:1},
- {accel:9.5,braking:22,limit:34,turn:1.05},
- {accel:8.2,braking:20,limit:31,turn:.87}
-]
 const held=(...list)=>list.some(k=>keys.has(k))
 function update(dt){
  session?.beforeStep(keys,interact,pad)
@@ -460,12 +462,11 @@ function update(dt){
  }
  }else if(ride){
  const before=speed
- const handling=profiles[ride.variant]
- speed+=dt*f*(speed*f<0?handling.braking:handling.accel)
- speed=clamp(speed*Math.exp(-dt*(held('Space')||pad?.brake?5:f?.21:1.3)),-12,handling.limit)
- steering+=(r-steering)*(1-Math.exp(-dt*9))
+ const motion=vehicleMotion(ride,speed,steering,f,r,held('Space')||pad?.brake,dt)
+ speed=motion.speed
+ steering=motion.steering
  const previousAngle=ride.a
- ride.a+=dt*steering*handling.turn*clamp(speed/5,-1,1)*(2.1-Math.abs(speed)*.024)
+ ride.a=motion.heading
  if(!lookDelay&&!held('Aim','Fire','KeyX','KeyZ'))yaw+=Math.atan2(Math.sin(ride.a-yaw),Math.cos(ride.a-yaw))*(1-Math.exp(-dt*6))
  if(inside){
   const offset=Math.atan2(Math.sin(yaw-ride.a),Math.cos(yaw-ride.a))
@@ -556,6 +557,7 @@ function footShadows(){
 }
 function drawFrame(){
  updateCrowd()
+ updateDrivers(camera,time)
  footShadows()
  renderer.info.reset()
  const car=ride||transfer?.car
@@ -620,7 +622,7 @@ function frame(now){
 if(touring){
  document.body.classList.add('clean')
  beam.visible=flash.visible=false
- const render=createTour({camera,scene,player,cars,crowd,ground,pose,light,renderer,reflect})
+ const render=createTour({camera,scene,player,cars,crowd,ground,pose,light,renderer,reflect,updateDrivers})
  const start=performance.now()
  function tourFrame(now){
   render(Math.max(0,now-start)/1000%24)

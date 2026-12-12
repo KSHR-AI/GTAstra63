@@ -25,11 +25,23 @@ export function signalPhase(time,x,z) {
 
 // Capsule centreline distance. The vehicle extends another .98 m in all
 // directions, allowing adjacent lanes to pass a stationary car.
-function gap(x,z,c) {
-  x -= c.p.x
-  z -= c.p.z
-  const s = Math.sin(c.a), k = Math.cos(c.a)
+function spineGap(x,z,s,k) {
   return Math.hypot(x*k+z*s,Math.max(0,Math.abs(x*s-z*k)-1.25))
+}
+
+function gap(x,z,c) {
+  return spineGap(x-c.p.x,z-c.p.z,Math.sin(c.a),Math.cos(c.a))
+}
+
+// The nearest point may be a parked bumper beside the moving car's
+// door. Test both pairs of ends, including the turn made this tick.
+function vehicleGap(p,a,other) {
+  const x = p.x-other.p.x, z = p.z-other.p.z
+  const s = Math.sin(a), k = Math.cos(a)
+  const u = Math.sin(other.a), v = Math.cos(other.a)
+  return Math.min(
+    spineGap(x+1.25*s,z-1.25*k,u,v),spineGap(x-1.25*s,z+1.25*k,u,v),
+    spineGap(x+1.25*u,z-1.25*v,s,k),spineGap(x-1.25*u,z+1.25*v,s,k))
 }
 
 export function clearance(point,c) {
@@ -179,7 +191,10 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
 
   function index() {
     grid.clear()
-    for (const c of cars) grid.add(c)
+    for (const c of cars) {
+      c.trafficAngle = c.a
+      grid.add(c)
+    }
     for (const n of crowd) grid.add(n)
     carCount = cars.length
     walkerCount = crowd.length
@@ -226,21 +241,19 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
 
   function blocked(point,vehicle) {
     if (carCount !== cars.length) index()
+    const previousAngle = vehicle.trafficAngle ?? vehicle.a
     if (tram && blocksTramCar(tram,point,vehicle.a) &&
-        (!blocksTramCar(tram,vehicle.p,vehicle.a) || distance2(point,tram.p)<distance2(vehicle.p,tram.p))) return true
-    const dx = Math.sin(vehicle.a)*1.25, dz = -Math.cos(vehicle.a)*1.25
+        (!blocksTramCar(tram,vehicle.p,previousAngle) || distance2(point,tram.p)<distance2(vehicle.p,tram.p))) return true
     for (const other of grid.near(point.x,point.z,6)) {
       if (other===vehicle || Math.abs(point.x-other.p.x)>5 || Math.abs(point.z-other.p.z)>5) continue
       if (other.dir!==undefined) {
         if (vehicle.auto && approachingPerson(point,vehicle,other.p)) return true
         continue
       }
-      // Permit backing out of a tight spot after steering at low speed.
-      for (let side=-1; side<=1; side++) {
-        const x = side*dx, z = side*dz
-        const d = gap(point.x+x,point.z+z,other)
-        if (d<1.96 && d<gap(vehicle.p.x+x,vehicle.p.z+z,other)) return true
-      }
+      if (distance2(point,other.p)>4.46**2) continue
+      // A car already touching another must still be able to back out.
+      const d = vehicleGap(point,vehicle.a,other)
+      if (d<1.96 && d<vehicleGap(vehicle.p,previousAngle,other)) return true
     }
     return false
   }
@@ -335,8 +348,9 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
     c.obj.userData.drive(dt,velocity,velocity ? turn/maxTurn : 0,(velocity-speed)/dt)
   }
 
-  function walk(n,i,dt,time,ride,person,eye) {
+  function walk(n,i,dt,time,ride,person,eye,transfer) {
     const {p,route} = n
+    const rideSpeed2 = vx*vx+vz*vz
     n.panic = Math.max(0,(n.panic || 0)-dt)
     n.stun = Math.max(0,(n.stun || 0)-dt)
     // A driver leaving a cross street heads for its nearest sidewalk.
@@ -386,8 +400,8 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
             approach<4+Math.abs(tram.velocity)*(1.5+along/pace)) wait = true
       }
     }
-    if (ride && vx*vx+vz*vz>16) {
-      const t = ((p.x-ride.p.x)*vx+(p.z-ride.p.z)*vz)/(vx*vx+vz*vz)
+    if (ride && rideSpeed2>16) {
+      const t = ((p.x-ride.p.x)*vx+(p.z-ride.p.z)*vz)/rideSpeed2
       if (t>0 && t<1.2 && (ride.p.x+vx*t-p.x)**2+(ride.p.z+vz*t-p.z)**2<5) {
         n.panic = Math.max(n.panic,1.5)
         const path = ride.p[side]+(n.alongX ? vz : vx)*t
@@ -405,10 +419,25 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
       n.pauseAt = time+(clear ? 24+variation*19 : 6)
     }
     if (n.panic || person && distance2(p,person)<7) n.resumeAt = undefined
-    const rest = time<n.resumeAt || time<n.turnUntil
+    let rest = time<n.resumeAt || time<n.turnUntil
     if (time<n.resumeAt) {
       const look = route?.kind==='promenade' ? -1 : toward
       glance = look*(n.alongX ? -n.dir : n.dir)*Math.sin(Math.PI*(n.resumeAt-time)/(1.6+1.4*variation))
+    }
+    // The person is at the door during a transfer. Watch the opening on
+    // this side of the car, and leave room for the door to swing out.
+    if (transfer?.car && person && !n.panic && distance2(p,person)<30) {
+      const {p:centre,a} = transfer.car
+      const right = (p.x-centre.x)*Math.cos(a)+(p.z-centre.z)*Math.sin(a)
+      const ahead = (person[axis]-p[axis])*n.dir
+      if (ahead>0 && right*transfer.side>0) {
+        glance = lookToward(n,ahead,person[side]-p[side])
+        focus = distance2(p,person)
+        if (Math.abs(person[side]-home)<1.7) {
+          n.stepAside = person[side]-home+(person[side]>home ? -1.7 : 1.7)
+          n.stepUntil = time+.6
+        }
+      }
     }
     // Commit to one passing side until shoulders clear, even if the
     // player moves a few centimetres either way across the walker's path.
@@ -431,6 +460,7 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
         n.stepUntil = time+.4
       }
     }
+    let steppingClear = false
     const nearby = grid.near(p.x,p.z,atCurb ? 23 : 12)
     for (const other of nearby) {
       if (other===n) continue
@@ -448,6 +478,36 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
             ahead*along+offset*lateral<0 && (n.curbAt===undefined || time-n.curbAt>1.5)) {
           glance = lookToward(n,ahead,offset)
           focus = range
+        }
+        // At parking speed the car can occupy a crossing for several
+        // seconds. Predict when its rear bumper clears the walking line,
+        // using measured motion so backing out works the same way.
+        if (other===ride && !n.panic && range<100 && rideSpeed2>.25 && rideSpeed2<=16) {
+          const nose = 1.25*Math.abs(n.alongX ? Math.sin(other.a) : Math.cos(other.a))
+          const flank = 1.25*Math.abs(n.alongX ? Math.cos(other.a) : Math.sin(other.a))
+          if (Math.abs(lateral)>Math.abs(along)) {
+            const towardPath = -Math.sign(lateral)*offset
+            const enter = (towardPath-flank-1.6)/Math.abs(lateral)
+            const leave = (towardPath+flank+1.6)/Math.abs(lateral)
+            const room = ahead-nose-1.82
+            if (ahead>0 && pace>along && enter*(pace-along)<ahead+nose+1.6 &&
+                leave>0 && leave*(pace-along)>room) {
+              limit = Math.min(limit,Math.sqrt(4*Math.max(0,room)))
+              if (room<.5) glance = lookToward(n,ahead,offset)
+            }
+          } else if (!route && (ahead*along<0 || Math.abs(ahead)<3.4) &&
+                     Math.abs(other.p[side]-home)<flank+1.9) {
+            // Step across the sidewalk before a slow parallel pass. Do
+            // this even when turning around or pausing to look at the bay.
+            const away = Math.sign(-offset) || toward
+            target = other.p[side]+away*(flank+1.84)
+            if (Math.abs(target-road-toward*10.85)>2.5) target -= 2*away*(flank+1.84)
+            rest = false
+            n.resumeAt = undefined
+            steppingClear = Math.abs(offset)<flank+1.6
+            if (steppingClear && ahead>0 && along<0) wait = true
+            if (ahead<0 && along>0) glance = lookToward(n,.4,offset)
+          }
         }
         // Give a close, parallel pass a little extra clearance. Keep
         // walking and ease back onto the usual line behind the car.
@@ -477,7 +537,7 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
           if (ahead>Math.abs(offset) || ahead===Math.abs(offset) && n.alongX) wait = true
         }
       } else if (ahead> -3 && ahead<6 && Math.abs(offset)<4) {
-        if (other.auto || other===ride && vx*vx+vz*vz>.25) {
+        if (other.auto || other===ride && rideSpeed2>.25) {
           if (ahead>0 && clearance(p,other)<1.7) wait = true
           continue
         }
@@ -501,7 +561,7 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
     const mid = route ? home : road+toward*10.85
     const span = route ? 1.45 : 2.5
     target = detour(n,axis,side,target,mid-span,mid+span)
-    const speed = n.stun || rest ? 0 : Math.min(n.panic ? 4.9 : pace,Math.sqrt(4*remaining))
+    const speed = n.stun || rest ? 0 : Math.min(n.panic ? 4.9 : steppingClear ? 2 : pace,Math.sqrt(4*remaining))
     // Resolve path speed along the local tangent. The steepest winding
     // stretches cover almost three lateral metres per metre north.
     const tangent = route ? (routeCenter(route,p[axis]+.1)-routeCenter(route,p[axis]-.1))/.2 : 0
@@ -554,7 +614,7 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
         if (distance2(c.p,eye)<900) c.obj.userData.drive(dt,0,0,0)
       }
     }
-    for (let i=0; i<crowd.length; i++) walk(crowd[i],i,dt,time,ride,person,eye)
+    for (let i=0; i<crowd.length; i++) walk(crowd[i],i,dt,time,ride,person,eye,transfer)
     index()
   }
   return {update,blocked,rebuild}

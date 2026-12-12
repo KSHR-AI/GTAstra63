@@ -6,7 +6,8 @@ const box = $('reports')
 const version = document.querySelector('meta[name=astra-build]').content
 const format = (n, digits = 1) => Number.isFinite(n) ? n.toFixed(digits) : '—'
 const labels = { PASS:'Within targets', FAIL:'Missed targets', INCOMPLETE:'Incomplete', DIAGNOSTIC:'Diagnostic only' }
-const titles = { ...cameraTitles, drive:'Hill drive', corner:'Corner loop', live:'Live recording', sustained:'Sustained play', profile:'Render passes' }
+const titles = { ...cameraTitles, drive:'Hill drive', corner:'Corner loop', wharf:'Wharf round trip',
+  live:'Live recording', sustained:'Sustained play', profile:'Render passes' }
 
 for (const [name,p] of Object.entries(profiles)) {
   $(name).querySelector('span').textContent = p.width+' × '+p.height
@@ -64,6 +65,11 @@ function summarize(file, data) {
     'Drive completed within the profile’s callback and tire contact targets.'
   if (activities) card.querySelector('p').after(text('small', 'Observed movement · '+
     activities.join(result.route === 'live' ? ', ' : ' → ')))
+  if (result.transfers) {
+    const times = result.transfers.map(t => format((t.step-1)/60)+' s')
+    card.querySelector('p').after(text('small', 'Door actions · Coupe in '+times[0]+', out '+times[1]+
+      ' · Wagon #'+result.transfers[2].vehicle+' in '+times[2]+', out '+times[3]))
+  }
 
   function stat(label, value) {
     const entry = text('div', label)

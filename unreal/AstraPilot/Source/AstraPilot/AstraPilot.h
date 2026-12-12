@@ -8,6 +8,7 @@
 
 class UAudioComponent;
 class UMaterialInterface;
+class UMaterialInstanceDynamic;
 class USceneComponent;
 class USoundWaveProcedural;
 class UStaticMesh;
@@ -42,6 +43,7 @@ public:
 
 private:
     void MakeScene();
+    void MakeArt();
     void ResetRoute();
     void Interact();
     void TrialStep();
@@ -52,7 +54,7 @@ private:
     bool ClearOfCar(FVector2D P) const;
 
     UPROPERTY() TObjectPtr<UStaticMesh> Cube;
-    UPROPERTY() TObjectPtr<UStaticMesh> Cylinder;
+    UPROPERTY() TObjectPtr<UMaterialInterface> VertexPaint;
     UPROPERTY() TObjectPtr<UStaticMesh> Sphere;
     UPROPERTY() TObjectPtr<UMaterialInterface> Paint;
     UPROPERTY() TObjectPtr<UTextureCube> Daylight;
@@ -60,8 +62,14 @@ private:
     UPROPERTY() TObjectPtr<USceneComponent> Walker;
     UPROPERTY() TObjectPtr<USceneComponent> Coupe;
     UPROPERTY() TArray<TObjectPtr<USceneComponent>> Limbs;
-    UPROPERTY() TArray<TObjectPtr<USceneComponent>> FrontWheels;
-    UPROPERTY() TArray<TObjectPtr<USceneComponent>> BrakeLights;
+    UPROPERTY() TArray<TObjectPtr<USceneComponent>> Wheels;
+    UPROPERTY() TArray<TObjectPtr<USceneComponent>> Doors;
+    UPROPERTY() TObjectPtr<USceneComponent> SteeringWheel;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BrakeFinish;
+    TArray<FQuat> WheelBases;
+    FQuat SteeringBase;
+    double RollAngle = 0, DoorTime = 0;
+    int32 DoorSide = 0;
     UPROPERTY() TObjectPtr<USoundWaveProcedural> MotorWave;
     UPROPERTY() TObjectPtr<UAudioComponent> Motor;
     TArray<int16> MotorLoop;

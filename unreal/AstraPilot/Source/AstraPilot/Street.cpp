@@ -14,7 +14,7 @@ namespace
 {
     constexpr uint32 Asphalt = 0x494850, Sidewalk = 0xbfb3a2, Stripe = 0xf8eee0, Yellow = 0xf3b138;
     constexpr uint32 Glass = 0x324958, Trim = 0xeee0c8, Stone = 0x826f62, Iron = 0x253039;
-    constexpr uint32 Gold = 0xf0a222, Rubber = 0x191c23, Alloy = 0xb8c9d1;
+    constexpr uint32 Rubber = 0x191c23;
 
     // Only the car and pedestrian need separate moving pieces. Batch the street by paint.
     struct FStreet
@@ -36,7 +36,7 @@ namespace
                 Material = UMaterialInstanceDynamic::Create(Base, Owner);
                 const FColor Tint(Color >> 16, (Color >> 8) & 255, Color & 255);
                 Material->SetVectorParameterValue(TEXT("Color"), FLinearColor::FromSRGBColor(Tint));
-                Material->SetScalarParameterValue(TEXT("Roughness"), Color == Glass || Color == Gold ? .27f : .78f);
+                Material->SetScalarParameterValue(TEXT("Roughness"), Color == Glass ? .27f : .78f);
             }
             return Material;
         }
@@ -108,6 +108,18 @@ namespace
             {
                 if (Row == -270 && I < 0) continue;
                 const double Z = Row + I * 10.6;
+                // Leave the same southwest plot open as house 825 in src/buildings.js.
+                if (Side < 0 && Row == 30 && I == 1)
+                {
+                    const double FloorH = Hill::Height(-35.5, Z);
+                    Block(Stone, -35.5, Z, FloorH - 1.4, 21, 10.6, 5);
+                    Block(Paints[3], -35.5, Z, FloorH + 5, 21, 10.55, 9);
+                    Block(Trim, -35.5, Z, FloorH + 9.5, 21.3, 10.7, .35);
+                    for (int32 J = 0; J < 6; ++J)
+                        for (int32 K = 0; K < 3; ++K)
+                            Block(Glass, -44 + J * 3.4, Z + 5.32, FloorH + 2 + 2.9 * K, 1.65, .1, 1.9);
+                    continue;
+                }
                 const double BaseH = Hill::Height(Side * 14, Z) + .15;
                 const int32 Variant = (Index + I + 1 + (Side > 0 ? 2 : 0)) % 5;
                 const int32 Floors = 2 + Variant % 2;
@@ -287,31 +299,5 @@ void AAstraPilotPawn::MakeScene()
     }
 
     Coupe = Joint(GetRootComponent(), FVector::ZeroVector);
-    Part(Coupe, Rubber, {0, 0, .375}, {4.32, 1.75, .21});
-    Part(Coupe, Gold, {0, 0, .61}, {4.42, 1.86, .42});
-    Part(Coupe, Gold, {1.47, 0, .83}, {1.43, 1.82, .13}, nullptr, FRotator(-4, 0, 0));
-    Part(Coupe, Gold, {-1.84, 0, .83}, {.74, 1.85, .15});
-    Part(Coupe, Glass, {-.26, 0, 1.035}, {1.85, 1.63, .51});
-    Part(Coupe, Glass, {.72, 0, 1.01}, {.63, 1.61, .22}, nullptr, FRotator(-40, 0, 0));
-    Part(Coupe, Glass, {-1.32, 0, 1.055}, {.69, 1.61, .19}, nullptr, FRotator(33, 0, 0));
-    Part(Coupe, Gold, {-.285, 0, 1.315}, {1.79, 1.66, .085});
-    Part(Coupe, Gold, {-2.13, 0, .98}, {.21, 1.87, .065});
-    Part(Coupe, Rubber, {2.218, 0, .55}, {.03, 1.1, .18});
-    Part(Coupe, Trim, {-2.225, 0, .58}, {.05, .52, .17});
-    for (double S : {-1., 1.})
-    {
-        Part(Coupe, Gold, {-.32, S * .818, 1.04}, {.075, .052, .5});
-        Part(Coupe, Gold, {.56, S * .97, .986}, {.21, .21, .13}, Sphere);
-        Part(Coupe, Stripe, {2.21, S * .69, .7}, {.038, .39, .14});
-        Part(Coupe, 0x972526, {-2.21, S * .63, .71}, {.04, .53, .145});
-        BrakeLights.Add(Part(Coupe, 0xff5b42, {-2.24, S * .63, .71}, {.03, .5, .115}));
-        for (double End : {-1., 1.})
-        {
-            auto* Wheel = Joint(Coupe, {End * 1.34, S * .815, .34});
-            if (End > 0) FrontWheels.Add(Wheel);
-            Part(Wheel, Rubber, {0, 0, 0}, {.68, .68, .31}, Cylinder, FRotator(0, 0, 90));
-            Part(Wheel, Alloy, {0, S * .158, 0}, {.43, .43, .03}, Cylinder, FRotator(0, 0, 90));
-            Part(Wheel, Iron, {0, S * .18, 0}, {.19, .19, .03}, Cylinder, FRotator(0, 0, 90));
-        }
-    }
+    MakeArt();
 }

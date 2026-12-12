@@ -1,10 +1,21 @@
 # Astra Pilot
 
-A standalone Unreal Engine 5.9 C++ graybox for the Russian Hill drive. The project contains source and configuration only. It starts on the engine's Entry map and constructs the playable scene when the pawn begins play. Press **Play** in the editor to see the street.
+A standalone Unreal Engine 5.9 C++ pilot for the Russian Hill drive. The gold coupe and Victorian house 825 come from the browser game's original geometry. The rest of the street is a graybox. The scene is assembled on the engine's Entry map when play starts.
 
 ## Build inputs
 
-Use a UE 5.9 installation with the Wasm platform and the matching Emscripten SDK. The game target is `AstraPilot`, the editor target is `AstraPilotEditor`, and the cook map is `/Engine/Maps/Entry`. The Wasm configuration requests mobile forward rendering. The meshes, material and daylight cubemap are stock engine resources referenced by path. No starter content or imported assets are required.
+Use Node 22.12 or newer and run `npm ci` at the repository root. Use UE 5.9 with the Wasm platform, matching Emscripten SDK and bundled Procedural Mesh Component plugin. The game target is `AstraPilot`, the editor target is `AstraPilotEditor`, and the cook map is `/Engine/Maps/Entry`. Wasm uses mobile forward rendering. The engine supplies primitive shapes, materials and the daylight cubemap.
+
+The Linux script below generates both models automatically. To compile the project directly in the editor instead, run these commands from the repository root before building, and again after editing either model.
+
+```sh
+art=$(mktemp -d)
+node tools/export-art.mjs "$art"
+node tools/ue-art.mjs "$art" unreal/AstraPilot/Source/AstraPilot/ArtData.inl
+node --test test/art.test.js test/ue-art.test.js
+```
+
+The generated include is ignored by Git. Press **Play** in the editor to see the street.
 
 ## Package on Linux
 
@@ -17,7 +28,7 @@ bash unreal/build-web.sh "$out"
 python3 "$out/stage/serve.py" --root "$out/stage/Wasm" --port 8986
 ```
 
-The script checks the SDK with Turnkey, copies just the sources and configuration, cooks using file-backed storage and checks the public stage. `ASTRA_BUILD_JOBS` sets parallel build actions. `ASTRA_ITERATE=1` uses a faster link and skips precompression for diagnostic builds. Only publish the contents of `stage/Wasm` on an isolated origin. Keep symbols and logs private. Engine binaries and project intermediates stay out of Git.
+The script copies sources and configuration to the empty output directory. It exports both GLBs into `$out/art`, verifies source fingerprints, bounds, pivots and budgets, and packs the meshes into the scratch project's `ArtData.inl`. It then checks the SDK with Turnkey, cooks using file-backed storage and checks the public stage. `ASTRA_BUILD_JOBS` sets parallel build actions. `ASTRA_ITERATE=1` uses a faster link and skips precompression for diagnostic builds. Only publish the contents of `stage/Wasm` on an isolated origin. Keep symbols, generated files and logs private.
 
 Start at [the compatibility check](http://localhost:8986/?compat=1), then open [the pilot](http://localhost:8986/) in a top-level tab. Use HTTPS when off localhost. The host needs WebAssembly MIME handling, range requests and cross-origin isolation. The included server handles these locally. Verify a visible street, visible controls, input, steering and sound. The engine can emit `UE_RUN READY` even if the canvas stays black. `ASTRA SPAWN` records the required mesh and material availability. A completed B trial emits `ASTRA TRIAL 3600 steps` and the endpoint in the local browser console.
 
@@ -26,6 +37,14 @@ Start at [the compatibility check](http://localhost:8986/?compat=1), then open [
 1. Focus the game. Walk with WASD or the arrows. Hold Shift to sprint. Press Space to jump. Turn the view with Z and X or drag with the right mouse button.
 2. Press R to restore the starting pose. Press E near the gold coupe to enter. Accelerate with W, steer with A and D, and use S to slow down and reverse. Press Space to brake.
 3. Drive straight over the first crossing and down past the gardens. Brake before the seawall. Press E to exit and continue on foot through the pier gate. H hides or restores the controls and speed display.
+
+## Check the shared models
+
+The console marker `ASTRA ART coupe=24544 house825=6544 wheels=4 vertexpaint=1` gives assembled triangle counts, wheel count and house material availability for the current [art export](../../docs/art.md). The marker confirms construction. Check rendering in the actual viewport.
+
+- Circle the coupe. The long axis points downhill. Its wheelbase is 276 cm, wheel centres sit 34.2 cm above level pavement, and the left and right rims face out. Check both door hinges with E. Hold A or D while driving to see front steering, reverse to check wheel rotation, then brake to check the red lamps.
+- Walk downhill to the first crossing. The house on the left at browser `(-19.6, 40.4)` faces uphill. Check the bay, gable, trim and bottom step against the sidewalk. Its foundation extends 5 m below the stoop datum.
+- The converter preserves vertex normals, linear tints, house UVs, wheel and door transforms. It stores millimetre positions and indexed triangles in the game module, sharing one wheel mesh across the four pivots. Unreal reconstructs the geometry through procedural mesh sections. The coupe uses lit color and roughness groups with opaque glazing. The house uses the stock lit vertex-color material. The browser's metallic response, transparent glass, painted canvas atlas and reflections are outside this comparison.
 
 ## Repeat the 60-second input trial
 
@@ -44,6 +63,6 @@ Free roam resumes at the end. For five seconds the HUD shows the final positions
 
 The player starts at browser coordinates `(-1.6, 74)` and the coupe at `(1.1, 71.7)`. The mapping from browser metres to Unreal centimetres is `(x, height, z) → 100 × (-z, x, height)`. The camera uses a horizontal field of view of 91.49° to match a 60° vertical field at 16:9.
 
-`Hill.h` holds the rounded centreline and ridge profiles from `src/street-surface.js`. `Street.cpp` constructs the roads from short sloped boxes, batches repeated static shapes by material and assembles the two movable models. `AstraPilot.cpp` handles input, motion, the chase camera, HUD and four-point vehicle pose. Collision uses the analytic building footprints, road surface, pier bounds and a vehicle capsule. The street ends at the outer lanes of the adjoining blocks.
+`Hill.h` holds the rounded centreline and ridge profiles from `src/street-surface.js`. `Street.cpp` constructs the roads from short sloped boxes, batches repeated shapes by material and assembles the pedestrian. `Exchange.cpp` places the two shared models. `AstraPilot.cpp` handles input, motion, the chase camera, HUD and four-point vehicle pose. Collision uses the analytic building footprints, road surface, pier bounds and a vehicle capsule. The street ends at the outer lanes of the adjoining blocks.
 
 This pilot uses simplified curbs, opaque windows, instantaneous entry and exit, and one car. It omits ambient traffic, environmental audio and the rest of the city. The intended checks are local input, scale, camera, vehicle handling, collision, engine sound and rendering through the browser target. Source inspection alone cannot verify packaging, WebGPU startup or frame times.

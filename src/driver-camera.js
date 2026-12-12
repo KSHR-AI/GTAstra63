@@ -31,7 +31,8 @@ export function driverCamera(camera,player,chase) {
       parts.windowGlass.visible=false
       head.visible=false
     }
-    cockpit.update(speed,steering,ride.variant,time)
+    // The grade gauge reads the axle plane, without the cabin's spring motion.
+    cockpit.update(speed,steering,ride.variant,time,ride.obj.rotation.x)
     parts.cabin.localToWorld(camera.position.set(-.4,1.16,.15))
     const relative=Math.atan2(Math.sin(yaw-ride.a),Math.cos(yaw-ride.a))
     turn.set(-MathUtils.clamp(pitch-.03,-.36,.56),-MathUtils.clamp(relative,-1.24,1.24),0)

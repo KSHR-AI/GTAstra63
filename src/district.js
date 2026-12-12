@@ -20,6 +20,8 @@ export function seedDistrict({stress=false,touring=false,addCar,pedestrian,traff
   addCar(-6.57,37,Math.PI,1,0xc5c1b3)
   addCar(6.55,23,0,0,0x304858)
   addCar(6.59,-30,0,1,0x681a26)
+  // Keep the estate at the end of the roster, including denser test runs.
+  addCar(-6.6,-279,Math.PI,2,0x245552)
   pedestrian(-13.8,49.2,1,true)
   pedestrian(17.6,49.7,-1,true)
   pedestrian(23.5,48.9,-1,true)

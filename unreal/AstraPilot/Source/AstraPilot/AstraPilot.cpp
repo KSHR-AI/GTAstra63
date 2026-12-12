@@ -10,6 +10,7 @@
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Modules/ModuleManager.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "UObject/ConstructorHelpers.h"
@@ -27,12 +28,12 @@ AAstraPilotPawn::AAstraPilotPawn()
     PrimaryActorTick.bCanEverTick = true;
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Origin")));
     static ConstructorHelpers::FObjectFinder<UStaticMesh> BoxAsset(TEXT("/Engine/BasicShapes/Cube.Cube"));
-    static ConstructorHelpers::FObjectFinder<UStaticMesh> RoundAsset(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> VertexAsset(TEXT("/Engine/EngineDebugMaterials/VertexColorMaterial.VertexColorMaterial"));
     static ConstructorHelpers::FObjectFinder<UStaticMesh> BallAsset(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> MaterialAsset(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
     static ConstructorHelpers::FObjectFinder<UTextureCube> SkyAsset(TEXT("/Engine/MapTemplates/Sky/DaylightAmbientCubemap.DaylightAmbientCubemap"));
     Cube = BoxAsset.Object;
-    Cylinder = RoundAsset.Object;
+    VertexPaint = VertexAsset.Object;
     Sphere = BallAsset.Object;
     Paint = MaterialAsset.Object;
     Daylight = SkyAsset.Object;
@@ -48,7 +49,7 @@ void AAstraPilotPawn::BeginPlay()
     // Engine readiness can precede the first playable frame in browser builds.
     // Leave one local marker for the actual pawn and its required resources.
     std::printf("ASTRA SPAWN mesh=%d material=%d daylight=%d limbs=%d\n",
-        int(Cube && Cylinder && Sphere), int(Paint != nullptr), int(Daylight != nullptr), Limbs.Num());
+        int(Cube && Sphere), int(Paint != nullptr), int(Daylight != nullptr), Limbs.Num());
 }
 
 void AAstraPilotPawn::ResetRoute()
@@ -59,6 +60,7 @@ void AAstraPilotPawn::ResetRoute()
     Range = 4.7;
     CarYaw = BodyYaw = ViewYaw = Speed = Steering = Stride = Swing = LookDelay = Jump = Vertical = 0;
     bDriving = bBraking = false;
+    RollAngle = DoorTime = 0;
     TrialFrame = INDEX_NONE;
     TrialTime = ResultTime = 0;
 }
@@ -83,6 +85,8 @@ void AAstraPilotPawn::Interact()
         {
             const FVector2D Exit = Car + Hill::Right(CarYaw) * Side;
             if (Hill::Wall(Exit, .4)) continue;
+            DoorSide = Side < 0 ? 0 : 1;
+            DoorTime = .75;
             Feet = Exit;
             BodyYaw = CarYaw;
             bDriving = false;
@@ -92,6 +96,8 @@ void AAstraPilotPawn::Interact()
     }
     else if (NearCar())
     {
+        DoorSide = ((Feet - Car) | Hill::Right(CarYaw)) < 0 ? 0 : 1;
+        DoorTime = .75;
         bDriving = true;
         ViewYaw = CarYaw;
         ViewPitch = .19;
@@ -220,6 +226,7 @@ void AAstraPilotPawn::UpdateMotor()
 
 void AAstraPilotPawn::Step(double Dt, double Throttle, double Turn, double Look, bool bShift, bool bBrake)
 {
+    DoorTime = FMath::Max(0., DoorTime - Dt);
     ViewYaw += 2.2 * Look * Dt;
     LookDelay = FMath::Max(0., LookDelay - Dt);
     bBraking = bDriving && (bBrake || Speed * Throttle < 0);
@@ -234,7 +241,11 @@ void AAstraPilotPawn::Step(double Dt, double Throttle, double Turn, double Look,
 
         const FVector2D Next = Car + Hill::Forward(CarYaw) * (Speed * Dt);
         if (Hill::Wall(Next, 2.2)) Speed *= -.32;
-        else Car = Next;
+        else
+        {
+            Car = Next;
+            RollAngle = FMath::UnwindRadians(RollAngle - Speed * Dt / .342);
+        }
     }
     else
     {
@@ -268,16 +279,28 @@ void AAstraPilotPawn::Pose()
     for (int32 I = 0; I < Limbs.Num(); ++I)
         Limbs[I]->SetRelativeRotation(FRotator((I == 0 || I == 3) ? Swing : -Swing, 0, 0));
 
-    const FVector2D Front = Hill::Forward(CarYaw) * 1.34;
-    const FVector2D Side = Hill::Right(CarYaw) * .8;
+    const FVector2D Front = Hill::Forward(CarYaw) * 1.38;
+    const FVector2D Side = Hill::Right(CarYaw) * .829;
     const double FL = Hill::Ground(Car + Front - Side), FR = Hill::Ground(Car + Front + Side);
     const double RL = Hill::Ground(Car - Front - Side), RR = Hill::Ground(Car - Front + Side);
-    const double Pitch = FMath::Atan2(FL + FR - RL - RR, 5.36);
-    const double Roll = FMath::Atan2(FL + RL - FR - RR, 3.2);
-    Coupe->SetRelativeLocationAndRotation(Hill::At(Car, (FL + FR + RL + RR) * .25 + .015),
+    const double Pitch = FMath::Atan2(FL + FR - RL - RR, 5.52);
+    const double Roll = FMath::Atan2(FL + RL - FR - RR, 3.316);
+    Coupe->SetRelativeLocationAndRotation(Hill::At(Car, (FL + FR + RL + RR) * .25),
         FRotator(FMath::RadiansToDegrees(Pitch), FMath::RadiansToDegrees(CarYaw), FMath::RadiansToDegrees(Roll)));
-    for (USceneComponent* Wheel : FrontWheels) Wheel->SetRelativeRotation(FRotator(0, 27 * Steering, 0));
-    for (USceneComponent* Lamp : BrakeLights) Lamp->SetVisibility(bBraking);
+    for (int32 I = 0; I < Wheels.Num(); ++I)
+    {
+        const FRotator Motion(FMath::RadiansToDegrees(RollAngle), I < 2 ? 27 * Steering : 0, 0);
+        Wheels[I]->SetRelativeRotation(Motion.Quaternion() * WheelBases[I]);
+    }
+    SteeringWheel->SetRelativeRotation(SteeringBase * FQuat(FVector::ForwardVector, Steering * 1.8));
+    for (int32 I = 0; I < Doors.Num(); ++I)
+    {
+        const double SwingDegrees = (I == 0 ? 55 : -55) * FMath::Sin(UE_DOUBLE_PI * DoorTime / .75);
+        Doors[I]->SetRelativeRotation(FRotator(0, I == DoorSide ? SwingDegrees : 0, 0));
+    }
+    if (BrakeFinish)
+        BrakeFinish->SetVectorParameterValue(TEXT("Color"), bBraking ? FLinearColor(3, .08f, .02f) :
+            FLinearColor::FromSRGBColor(FColor(176, 15, 11)));
 }
 
 void AAstraPilotPawn::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)

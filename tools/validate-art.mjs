@@ -6,15 +6,22 @@ import { pathToFileURL } from 'node:url'
 import { Box3, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
-export const specifications = {
-  coupe: {
-    sources: ['src/car.js', 'src/car-model.js'],
-    recipe: 'car(0xf0a222, 0) near level',
+function vehicleSpec(recipe, extra=[]) {
+  return {
+    sources: ['src/car.js', 'src/car-model.js', 'src/driving.js', 'src/vehicle-motion.js',
+      'tools/export-art.mjs', ...extra],
+    recipe,
     pivot: 'Road level between axles, nose -Z',
     pivots: ['Cabin', 'Left_door', 'Right_door', 'Steering_wheel',
       'Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'],
+    clips: {Left_door:1.35, Right_door:1.35, Pull_away:4},
     budget: {bytes: 1500000, triangles: 25000, materials: 24}
-  },
+  }
+}
+
+export const specifications = {
+  coupe: vehicleSpec('car(0xf0a222, 0, 0) near level'),
+  estate: vehicleSpec('car(0x245552, 2, 59) near level', ['src/wagon-detail.js']),
   victorian825: {
     sources: ['src/victorians.js', 'src/victorianPaint.js'],
     recipe: 'victorian(0) shell and close detail',
@@ -48,7 +55,7 @@ export async function inspect(name, data) {
   const json = JSON.parse(data.toString('utf8', 20, 20 + data.readUInt32LE(12)))
   assert.ok(json.buffers.length === 1 && !json.buffers[0].uri && !json.images, 'Expected embedded geometry only')
   assert.ok(json.materials.length <= spec.budget.materials, name + ' exceeds material budget')
-  const {scene} = await new GLTFLoader().parseAsync(
+  const {scene,animations} = await new GLTFLoader().parseAsync(
     data.buffer.slice(data.byteOffset, data.byteOffset + data.length), '')
   const root = scene.getObjectByName(name)
   const source = await provenance(spec)
@@ -60,6 +67,25 @@ export async function inspect(name, data) {
     assert.ok(node, 'Missing pivot ' + id)
     pivots[id] = node.getWorldPosition(new Vector3()).toArray()
   }
+  const clips = {}
+  for (const clip of animations) {
+    assert.ok(Object.hasOwn(spec.clips ?? {},clip.name) && !Object.hasOwn(clips,clip.name))
+    const seconds = spec.clips[clip.name]
+    assert.ok(clip.validate() && Math.abs(clip.duration-seconds)<1e-5)
+    const expected = new Set(clip.name==='Pull_away' ?
+      [name+'.position',name+'.quaternion','Cabin.position','Cabin.quaternion','Steering_wheel.quaternion',
+        ...['FL','FR','RL','RR'].map(id=>'Wheel_'+id+'.quaternion')] :
+      [clip.name+'.quaternion'])
+    for (const track of clip.tracks) {
+      assert.ok(expected.delete(track.name),'Unexpected animation track '+track.name)
+      assert.ok(track.values.every(Number.isFinite))
+      assert.equal(track.times.length,seconds*60+1)
+      assert.ok(track.times.every((v,i)=>Math.abs(v-i/60)<1e-5))
+    }
+    assert.equal(expected.size,0,'Missing animation tracks')
+    clips[clip.name] = seconds
+  }
+  assert.deepEqual(clips,spec.clips ?? {})
   let triangles = 0
   root.traverse(object => {
     if (!object.isMesh) return
@@ -78,7 +104,7 @@ export async function inspect(name, data) {
   assert.ok(triangles > 0 && triangles <= spec.budget.triangles, name + ' exceeds triangle budget')
   const box = new Box3().setFromObject(root, true)
   assert.ok(!box.isEmpty())
-  return {...source, pivots, bounds: {min: box.min.toArray(), max: box.max.toArray()},
+  return {...source, pivots, clips, bounds: {min: box.min.toArray(), max: box.max.toArray()},
     triangles, materials: json.materials.length, bytes: data.length, sha256: sha256(data)}
 }
 

@@ -137,7 +137,7 @@ for (const stress of [false,true]) test(`the seeded ${stress ? 'double' : 'norma
     addCar(x,z,a,variant,color,auto) { cars.push(vehicle(x,z,a,auto)) },
     pedestrian(...args) { crowd.push(walker(...args)) }
   })
-  assert.equal(cars.length,stress ? 113 : 59)
+  assert.equal(cars.length,stress ? 114 : 60)
   const {tram,step} = service(cars,crowd)
   for (let i=0; i<3600; i++) {
     step()

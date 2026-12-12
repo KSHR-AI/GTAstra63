@@ -1,5 +1,7 @@
 import { cameraTitles } from './camera-path.js'
 
+const titles = { ...cameraTitles, live:'Live recording', corner:'Corner loop', wharf:'Wharf round trip', drive:'Hill drive' }
+
 // All data stays in this tab until the player explicitly downloads a local file.
 function download(report) {
   const link = document.createElement('a')
@@ -16,7 +18,7 @@ export function createPanel(route, seconds) {
   timer.id = 'astra-progress'
   timer.style.cssText = 'position:fixed;top:var(--pad);left:50%;transform:translateX(-50%);background:#111823dc;border-radius:7px;padding:8px 12px;pointer-events:none;font-variant-numeric:tabular-nums'
   if (!cameraTitles[route]) document.body.append(timer)
-  const title = cameraTitles[route] ?? (route === 'live' ? 'Live recording' : route === 'corner' ? 'Corner loop' : 'Hill drive')
+  const title = titles[route]
   return {
     progress(elapsed) { timer.textContent = `${title} · ${elapsed} / ${seconds} s` },
     finish(report) {
@@ -59,6 +61,7 @@ export function createPanel(route, seconds) {
       if (report.type === 'camera') {
         summary.append(document.createElement('br'), 'Camera comparison · Diagnostic only')
       }
+      if (route === 'wharf') summary.append(document.createElement('br'), 'Vehicle change · Diagnostic only')
       if (report.renderProfile) {
         const {gpu,memory} = report.renderProfile
         const storage = (memory.peak.totalBytes/1048576).toFixed(1)

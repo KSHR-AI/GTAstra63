@@ -16,6 +16,9 @@
 #destinations button:hover,#destinations button:focus-visible{background:#ffffff0c}
 #destinations button[aria-pressed=true]{background:#ffffff12;color:var(--accent)}
 #destinations button[aria-pressed=true] b,#setRoute{background:var(--accent);color:var(--ink);border-color:transparent}
+#destinations.cars button{text-align:left;gap:9px}
+#destinations.cars svg{margin-left:auto;min-width:36px;width:26%;max-width:74px}
+#destinations.cars small{display:block;margin-top:5px;font:11px monospace;letter-spacing:.015em;color:#becfdc;white-space:pre}
 #routeInfo{margin-top:auto;padding-top:22px;font-weight:400}
 #routeInfo b{display:block;font-size:18px;letter-spacing:-.035em;padding-top:18px;border-top:1px solid #ffffff26}
 #routeInfo span{display:block;margin-top:6px;line-height:1.45;font-size:13px;color:#bfceda}
@@ -82,7 +85,7 @@
 }
 
 #atlasLayers{display:flex;background:#0b1925a8;border-radius:6px;padding:3px;margin-bottom:10px}
-#atlasLayers button{flex:1;text-align:center;border-radius:4px;font-size:13px;padding:7px 3px;color:#bfceda}
+#atlasLayers button{flex:1;text-align:center;border-radius:4px;font-size:13px;padding:7px 3px;color:#bfceda;white-space:nowrap}
 #atlasLayers button[aria-pressed=true]{background:#3c5261;color:white}
 #atlasLayers button:hover{color:var(--accent)}
 #cityChart .vehicle text{fill:#fff2d1;font:900 19px Georgia,serif;letter-spacing:0;stroke:none}
@@ -90,3 +93,9 @@
  #atlasLayers{margin-bottom:4px}
  #atlasLayers button{padding:4px 2px}
 }
+@media(max-width:1050px){
+ #atlasLayers button{font-size:12px}
+ #destinations.cars button{padding-left:3px;padding-right:3px}
+ #destinations.cars small{font-size:10px}
+}
+@media(max-width:520px){#destinations.cars svg{display:none}}

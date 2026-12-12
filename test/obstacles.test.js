@@ -116,6 +116,7 @@ test('generated streets and wharf stay solid in both presets with the drive rout
     scene.onBeforeRender(null,scene,camera)
     for(const [x,z] of [[8.83,39],[8.81,47.6],[8.69,21],[9.2,9.2],[-11.7,46.2],
         [-9.28,28],[10,-298.6],[6.6,-300],[6.6,-309.9],[6.6,-327.1],
+        [-10.4,-286.72],[10.4,-286.72],[-12.75,-265],[12.75,-265],
         [6.5,-307.21],[6,-317.34],[-6.6,-322.12]]){
       assert.ok(wall(x,z,.4),name+' fixture at '+x+', '+z)
     }

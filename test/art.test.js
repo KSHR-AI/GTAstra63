@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { AnimationMixer, LoopOnce, Quaternion } from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { inspect, specifications } from '../tools/validate-art.mjs'
 import { axle, track, radius, hinge, doorFront } from '../src/car-model.js'
 
@@ -18,7 +20,7 @@ test('art exchange preserves the coupe rig, house datum and source fingerprints'
   t.after(() => rm(dir, {recursive: true, force: true}))
   await tool('export', dir)
   await tool('validate', dir)
-  const {coupe, victorian825} = JSON.parse(await readFile(join(dir, 'art.json'), 'utf8'))
+  const {coupe, estate, victorian825} = JSON.parse(await readFile(join(dir, 'art.json'), 'utf8'))
   assert.equal(coupe.units, 'metres')
   assert.ok(Math.abs(coupe.bounds.min[1]) < 1e-5)
   assert.deepEqual(coupe.pivots.Left_door, [-hinge, 0, doorFront])
@@ -32,12 +34,58 @@ test('art exchange preserves the coupe rig, house datum and source fingerprints'
   assert.equal(victorian825.bounds.min[1], -5)
   assert.ok(victorian825.bounds.max[1] > 14)
   assert.deepEqual(victorian825.pivots, {Shell: [0,0,0], Trim: [0,0,0]})
+  assert.deepEqual(estate.pivots,coupe.pivots)
+  assert.ok(estate.sourceSHA256['src/wagon-detail.js'])
+  assert.notEqual(estate.sha256,coupe.sha256)
 
   const path = join(dir, 'coupe.glb')
   const data = await readFile(path)
   await assert.rejects(inspect('coupe', data.subarray(0,-4)), /Invalid GLB length/)
   await writeFile(join(dir, 'art.json'), JSON.stringify({coupe: {...coupe, sha256: ''}, victorian825}))
   await assert.rejects(tool('validate', dir), /Manifest mismatch/)
+})
+
+test('each GLB vehicle plays independent hinged doors and a continuous pull-away', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'astra-motion-'))
+  t.after(() => rm(dir, {recursive:true, force:true}))
+  await tool('export',dir)
+  const distance=[]
+  for(const name of ['coupe','estate']){
+    const data=await readFile(join(dir,name+'.glb'))
+    const {scene,animations}=await new GLTFLoader().parseAsync(
+      data.buffer.slice(data.byteOffset,data.byteOffset+data.length),'')
+    const mixer=new AnimationMixer(scene)
+    const node=id=>scene.getObjectByName(id)
+    const play=label=>{
+      const action=mixer.clipAction(animations.find(c=>c.name===label))
+      action.clampWhenFinished=true
+      action.setLoop(LoopOnce,1).play()
+    }
+    for(const [panel,sign,other] of [['Left_door',-1,'Right_door'],['Right_door',1,'Left_door']]){
+      play(panel)
+      mixer.update(.62)
+      assert.ok(Math.abs(node(panel).rotation.y-1.12*sign)<1e-5)
+      assert.equal(node(other).rotation.y,0)
+      mixer.update(.75)
+      assert.ok(Math.abs(node(panel).rotation.y)<1e-5)
+      mixer.stopAllAction()
+    }
+    play('Pull_away')
+    const wheel=node('Wheel_RR'),previous=new Quaternion()
+    let metres=0,travel=0,maxSteer=0
+    for(let i=0;i<240;i++){
+      previous.copy(wheel.quaternion)
+      const start=node(name).position.clone()
+      mixer.update(1/60)
+      metres+=start.distanceTo(node(name).position)
+      travel+=radius*previous.angleTo(wheel.quaternion)
+      maxSteer=Math.max(maxSteer,Math.abs(node('Steering_wheel').rotation.z))
+    }
+    assert.ok(maxSteer>.32)
+    assert.ok(metres>10 && Math.abs(metres-travel)<.003)
+    distance.push(metres)
+  }
+  assert.ok(distance[0]>distance[1])
 })
 
 test('art exchange rejects oversize geometry before loading it', async () => {

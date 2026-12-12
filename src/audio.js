@@ -2,19 +2,19 @@
 import { block, parks } from './world.js'
 import { exposure, bayExposure, streetExposure, seeded } from './acoustics.js'
 import { createCableAudio } from './cable-audio.js'
+import { createVehicleAudio } from './vehicle-audio.js'
 import { createWaterfrontAudio } from './waterfront-audio.js'
 import { driveHalfWidth, isDrive, pathCenter, windingCenter } from './street-surface.js'
 
-let context, output, master, exterior, cabin, motor, throttle, filter, tires, intake
-let city, wind, surf, level=1, load=0, foot=.1, surface='step', pace=0
-let nextTraffic=0, gear=0, bay, bayGain, street=1
+let context, output, master, exterior, cabin, vehicle
+let city, wind, surf, level=1, foot=.1, surface='step', pace=0
+let nextTraffic=0, trafficWave, bay, bayGain, street=1
 let fieldTime=-1, launch, cableAudio, waterfront
 const variation=seeded(631)
 const samples = new Map()
 const lastPlayed = new Map()
 const targets = new WeakMap()
 const voices = []
-const last = {x:0,y:0,z:0,speed:0,time:0,ride:null}
 const unit = x=>Math.max(0,Math.min(1,x))
 
 // Duration, gain, initial/final frequency, noise fraction and delay.
@@ -105,10 +105,10 @@ function start(Context) {
   bayGain=gain(cabin,1)
   bay=lowpass(bayGain,16000)
 
-  const wave=context.createPeriodicWave(
+  trafficWave=context.createPeriodicWave(
     new Float32Array(9), new Float32Array([0,.91,.26,.17,.34,.1,.14,.04,.09])
   )
-  function engineTone(bus,timbre=wave) {
+  function engineTone(bus,timbre=trafficWave) {
     const source=context.createOscillator()
     source.setPeriodicWave(timbre)
     source.frequency.value=41
@@ -121,9 +121,10 @@ function start(Context) {
   const data=texture.getChannelData(0)
   const random=seeded(630)
   for(let i=0;i<data.length;i++)data[i]=2*random()-1
-  function noise(bus,hz,type='lowpass') {
+  function noise(bus,hz,type='lowpass',q) {
     const volume=gain(bus), tone=lowpass(volume,hz)
     tone.type=type
+    if(q&&tone.Q)tone.Q.value=q
     const source=context.createBufferSource()
     source.buffer=texture
     source.loop=true
@@ -132,26 +133,14 @@ function start(Context) {
     source.start(0,random()*texture.duration)
     return {gain:volume.gain,hz:tone.frequency}
   }
-  const body=context.createBiquadFilter()
-  body.type='peaking'
-  body.frequency.value=137
-  body.gain.value=3.5
-  body.connect(output)
-  throttle=gain(body)
-  filter=lowpass(throttle,230)
-  // Alternate firing pulses differ slightly in strength. Preserve the
-  // main firing frequency on the second harmonic of this longer cycle.
-  motor=engineTone(filter,context.createPeriodicWave(new Float32Array(17),
-    new Float32Array([0,.16,.91,.13,.36,.061,.17,.08,.28,.05,.11,.03,.14,.03,.04,.04,.09])))
-  intake=noise(body,370,'bandpass')
-  tires=noise(body,570)
+  vehicle=createVehicleAudio(context,output,{gain,lowpass,noise,engineTone,target})
   city=noise(cabin,190)
   wind=[noise(pan(cabin,-.77),460),noise(pan(cabin,.77),460)]
   surf=[noise(pan(bay,-.6),1360),noise(pan(bay,.6),1360)]
   for(let i=0;i<4;i++){
     const position=pan(cabin), volume=gain(position), tone=lowpass(volume,900)
     voices.push({id:-1,pan:position.pan,gain:volume.gain,hz:tone.frequency,
-      rpm:engineTone(gain(tone,.066)).frequency,tires:noise(tone,1400)})
+      source:engineTone(gain(tone,.066)),variant:0,tires:noise(tone,1400)})
   }
   cableAudio=createCableAudio(context,cabin,{pan,gain,lowpass,noise,target,play,ring})
   waterfront=createWaterfrontAudio(context,bay,{pan,gain,lowpass,target})
@@ -160,7 +149,7 @@ function start(Context) {
     if(document.hidden){
       master.gain.setValueAtTime(0,context.currentTime)
       targets.set(master.gain,0)
-      last.ride=null
+      vehicle.silence()
       cableAudio()
       waterfront()
       context.suspend().catch(()=>{})
@@ -206,27 +195,8 @@ export function sound(event) {
   }else play(event,output,rate)
 }
 
-const cuts=[0,10,19,31]
 export function engine(speed,time=context?.currentTime) {
-  if(!context)return
-  if(speed<0){
-    gear=0
-    target(throttle.gain,0)
-    target(intake.gain,0)
-    target(tires.gain,0)
-    return
-  }
-  const v=Math.max(0,Math.min(speed,54))
-  // Hysteresis prevents gear hunting on the hills.
-  while(gear<3&&v>=cuts[gear+1])gear++
-  while(gear>0&&v<cuts[gear]-1.5)gear--
-  const hz=[41,79,87,93][gear]+(v-cuts[gear])*[10,7,5,3][gear]
-  const rumble=Math.sin(time*8.4)+.31*Math.sin(time*18.9)
-  target(motor.frequency,(hz+load*5+rumble*.65)/2,.095)
-  target(filter.frequency,230+v*15+load*650,.14)
-  target(throttle.gain,.05+Math.min(.042,v*.002)+load*.039)
-  target(intake.hz,260+v*9+load*470,.09)
-  target(intake.gain,.018+load*.134)
+  if(context)vehicle.engine(speed,time)
 }
 
 function material(x,z) {
@@ -269,19 +239,6 @@ function joints(p,heading,moving) {
   }
 }
 
-function road(p,ride,time) {
-  const dx=p.x-last.x, dz=p.z-last.z, dt=time-last.time
-  const moving=ride===last.ride&&dt>0&&dt<.3
-  const acceleration=moving?(pace-last.speed)/dt:0
-  const grade=moving?(p.y-last.y)/Math.max(.08,Math.hypot(dx,dz)):0
-  load=unit(pace*.012+acceleration*.1+grade*2)
-  const rough=surface==='brick'||surface==='grass'
-  const braking=unit((-acceleration-7)/13)
-  target(tires.gain,unit(pace/17)*(.14+(rough ? .075 : 0)+braking*.19))
-  target(tires.hz,(rough?375:610)+pace*23+braking*1260)
-  joints(p,ride.a,moving)
-}
-
 function traffic(p,yaw,ride,cars,now) {
   if(now<nextTraffic)return
   const dt=now-nextTraffic+.05
@@ -320,7 +277,14 @@ function traffic(p,yaw,ride,cars,now) {
     target(v.gain,attenuation*(.19+.81*clear))
     target(v.pan,.88*(x*rightX+z*rightZ)/d,.04)
     target(v.hz,280+clear*(1670-d*20))
-    target(v.rpm,(40+v.id%7*2+speed*5)*(1+Math.max(-.13,Math.min(.13,closing/343))))
+    const variant=car.variant===1||car.variant===2?car.variant:0
+    if(variant!==v.variant){
+      v.source.setPeriodicWave(variant?vehicle.waves[variant]:trafficWave)
+      v.variant=variant
+    }
+    const pitch=variant===2?17+speed*2.4:variant===1?16+speed*5:40+speed*5
+    const detune=(v.id%7)*(variant ? .55:2)
+    target(v.source.frequency,(pitch+detune)*(1+Math.max(-.13,Math.min(.13,closing/343))))
     target(v.tires.gain,.23*unit(speed/10))
   }
 }
@@ -431,34 +395,34 @@ function ambience(p,yaw,time,boats) {
   }
 }
 
-export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram}) {
+export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,inside=false}) {
   level=focus&&!globalThis.document?.hidden?unit(volume):0
   if(!context)return
   if(!level||context.state!=='running'){
     target(master.gain,0,.012)
     cableAudio()
     waterfront()
-    last.ride=null
+    vehicle.silence()
     fieldTime=time
     return
   }
   const now=context.currentTime
   target(master.gain,level,.025)
-  target(exterior.gain,ride ? .42 : tram?.riding ? .78 : 1,.17)
-  target(cabin.frequency,ride?920:tram?.riding?7800:17000,.11)
   pace=Math.abs(speed)
   surface=material(p.x,p.z)
-  if(ride)road(p,ride,time)
-  else load=0
-  engine(ride?pace:-1,time)
+  if(ride){
+    const rough=surface==='brick'||surface==='grass'
+    const car=vehicle.drive(ride,p,speed,time,rough,inside)
+    joints(p,ride.a,car.continuous)
+    target(exterior.gain,car.exterior,.17)
+    target(cabin.frequency,car.cabin,.11)
+  }else{
+    vehicle.silence()
+    target(exterior.gain,tram?.riding ? .78 : 1,.17)
+    target(cabin.frequency,tram?.riding?7800:17000,.11)
+  }
   traffic(p,yaw,ride,cars,now)
   cableAudio(tram,p,yaw,time)
   ambience(p,yaw,time,boats)
   waterfront(p,yaw,time)
-  last.x=p.x
-  last.y=p.y
-  last.z=p.z
-  last.speed=pace
-  last.time=time
-  last.ride=ride
 }

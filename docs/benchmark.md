@@ -10,6 +10,8 @@ Open the same production build in a foreground tab on both machines. Add one of 
 | `?replay=drive&quality=air` | The same controls with the lighter renderer |
 | `?replay=corner&quality=max&reference` | 90 seconds around the starting block, with a return to Russian Hill |
 | `?replay=corner&quality=air&reference` | The same walk, entry, turn, parking and exit on Air |
+| `?replay=wharf&reference&quality=max` | 2 minutes to the wharf in the coupe and back uphill in the wagon |
+| `?replay=wharf&reference&quality=air` | The same round trip at 1280 × 720 |
 | `?replay=downtown&reference&quality=max` | 3 minutes following a downtown sidewalk |
 | `?replay=hill&reference&quality=max` | 3 minutes descending Russian Hill toward the wharf |
 | `?replay=waterfront&reference&quality=max` | 3 minutes panning across the bay from the boardwalk |
@@ -29,6 +31,14 @@ Append `&stress=2` for a separate run with twice the ambient actors. The `&smoke
 4. At the end fill in the optional device fields and choose **Download JSON**. The recorder keeps its data in the tab and never uploads it. Opening another page discards the in-memory result. If the preview blocks downloads, run in a top-level tab. The same data is available as `window.astraReport`.
 5. Save cold and warm runs separately and note the cache state. For a cold run use a fresh browser profile. For a warm run repeat in the same profile after the [offline pack](offline.md) is ready. Reproduce one defect, change one thing and rerun with matching conditions.
 6. For the long test, drive and walk around the map, change cars and return to the same area for the final five minutes. Capture an uninterrupted screen recording and a platform frame trace alongside the JSON. Disconnect after the pack is ready to check local control, movement, audio and recovery.
+
+## Check the wharf round trip
+
+Choose **Wharf round trip** in the offline companion or use one of the two `replay=wharf` links above. The trip starts beside the coupe on Russian Hill. Watch the driver park at the wharf, walk to the pier and back, take the wagon uphill, park and walk back to the starting point. For a manual visit starting at the waterfront, use `?view=wharf`.
+
+After 7,200 simulation steps, download the JSON and open it in the companion. The four door actions start at 0.5, 40.5, 71.3 and 96.6 seconds of simulation time. The coupe is vehicle 0. The wagon is the last parked vehicle, ID 59 at normal density or 113 with `&stress=2`. The checker verifies the controls, vehicle changes, stops, pier walk, uphill return, visible driver and sampled tire contact. The round trip is diagnostic at both densities. Only the 60-second reference drive can earn a pass.
+
+Use `&smoke` for the first eight seconds through coupe entry and steering. Use `&step` for a faster route check, or `&step&capture` for [frame review](#frame-review) at times from 0 up to but excluding 120 seconds. Keep these modes out of hardware timing comparisons.
 
 ## Compare camera paths
 
@@ -60,9 +70,9 @@ These are proposed targets for displayed frames on physical hardware. The browse
 
 ## Trace conventions
 
-The simulation advances at 60 Hz with traffic seed 630. `inputs` lists held control changes before each zero-based step. Carry the previous state until the next change. `events` captures live edges, look deltas and controller changes. Up to 240,000 events are retained, with overflow counted by `droppedEvents`. Only the built-in drive is playable as an input replay. Live exports are diagnostic data.
+The simulation advances at 60 Hz with traffic seed 630. `inputs` lists held control changes before each zero-based step. Carry the previous state until the next change. `events` captures live edges, look deltas and controller changes. Up to 240,000 events are retained, with overflow counted by `droppedEvents`. The built-in hill, corner and wharf drives replay inputs. Live exports are diagnostic data.
 
-`poses` records the first update, movement mode changes, sampled collisions and regular snapshots at 10 Hz during short runs or 2 Hz during long runs. Pose step numbers count completed updates. For a collision at zero-based step 120, inspect the pose at step 121. `collisions` counts blocked motion reports and retains the first 512 samples.
+`poses` records the first update, movement mode changes, sampled collisions and regular snapshots at 10 Hz during all three drives and short live runs or 2 Hz during 30-minute live runs. Pose step numbers count completed updates. For a collision at zero-based step 120, inspect the pose at step 121. `collisions` counts blocked motion reports and retains the first 512 samples.
 
 Positions are metres in world XYZ, Y up and negative Z toward the bay. Quaternions use XYZW. Angles are radians except the vertical camera field of view in degrees. Vehicle IDs index the initial `vehicles` list. Wheel arrays use front left, front right, rear left, rear right. `wheelHeights` are local offsets. `gaps` and `soles[].gap` compare rig points against the ground. Review footage to check visible mesh contact, foot sliding and airborne poses.
 

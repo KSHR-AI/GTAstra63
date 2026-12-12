@@ -2,7 +2,7 @@ import {sitInCar} from './driving.js'
 import {lens} from "./lens.js"
 // Six continuous camera moves, each four seconds long. No external footage.
 // Sampling at a supplied time lets offline recording use the same scene as playback.
-export function createTour({camera,scene,player,cars,crowd,ground,pose,light,renderer,reflect}){
+export function createTour({camera,scene,player,cars,crowd,ground,pose,light,renderer,reflect,updateDrivers}){
  const finish=lens(renderer)
  const coupe=cars[0]
  const start=cars.map(c=>c.p.clone())
@@ -73,6 +73,7 @@ export function createTour({camera,scene,player,cars,crowd,ground,pose,light,ren
    n.obj.rotation.y=n.alongX?-n.dir*Math.PI/2:n.dir>0?Math.PI:0
    n.obj.userData.animate(t+i,1.4,false,false)
   }
+  updateDrivers(camera,t)
   light(camera,camera.position,t)
   reflect(cut>=1&&cut<=3?coupe:null)
   scene.userData.reflectBay(renderer,camera)

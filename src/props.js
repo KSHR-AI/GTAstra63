@@ -2,6 +2,7 @@ import * as T from 'three'
 import {staticView} from './visibility.js'
 import {planting} from './planting.js'
 import {garden} from './garden.js'
+import {marketGate} from './market-gate.js'
 import {record} from './obstacles.js'
 import {streetSigns} from './streetSigns.js'
 import {signalPhase} from './traffic.js'
@@ -153,6 +154,7 @@ export function props(scene,height) {
   const contact=(x,z,size,rise=0)=>onSlope(shade,x,z,size,.009+rise)
   const {tree,border}=planting({batch,paint,random,height,contact,onSlope})
   garden({batch,paint,height,contact,onSlope})
+  marketGate({batch,paint,post,cone,wire,fine,box,contact,height})
 
   const steel=0x303739, trim=0x626865
   function lamp(x,z,side) {

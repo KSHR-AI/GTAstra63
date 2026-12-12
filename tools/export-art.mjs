@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import * as T from 'three'
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js'
 import { car } from '../src/car.js'
+import { beginTransfer, stepTransfer } from '../src/driving.js'
+import { vehicleMotion } from '../src/vehicle-motion.js'
 import { victorian } from '../src/victorians.js'
 import { specifications, inspect, provenance } from './validate-art.mjs'
 
@@ -18,12 +20,12 @@ globalThis.FileReader ??= class {
   }
 }
 
-function coupe() {
-  const gold = 0xf0a222
-  const source = car(gold, 0).levels[0].object
+function vehicle(name, color, variant, id) {
+  const model = car(color, variant, id)
+  const source = model.levels[0].object
   const root = new T.Group()
   const materials = new Map()
-  const paint = new T.Color(gold)
+  const paint = new T.Color(color)
 
   // Convert the game's custom finish attribute to standard metallic/roughness
   // material slots. The dynamic paint uniform becomes a linear vertex tint.
@@ -41,7 +43,11 @@ function coupe() {
     for (let i = 0; i < geometry.index.count; i += 3) {
       const v = geometry.index.getX(i)
       const roughness = finish.getX(v), metalness = finish.getY(v)
-      const key = 'Finish_' + Math.round(roughness*100) + '_' + Math.round(metalness*100)
+      // Keep near-identical matte finishes together. Rubber edging and
+      // upholstery differ by 0.01 in roughness and use separate vertex tints.
+      const fraction = Math.round(roughness*100)
+      const slot = roughness>.7 && !metalness ? Math.round(fraction/2)*2 : fraction
+      const key = 'Finish_' + slot + '_' + Math.round(metalness*100)
       if (!materials.has(key)) {
         materials.set(key, new T.MeshStandardMaterial({
           name: key, vertexColors: true, side: T.DoubleSide, roughness, metalness
@@ -93,7 +99,80 @@ function coupe() {
     node.matrix.decompose(node.position, node.quaternion, node.scale)
     root.add(node)
   }
+  root.animations = vehicleClips(name, model, variant, batch)
   return root
+}
+
+// Sample the same hinges, steering, wheel instances and suspension as live
+// play. Only the named vehicle nodes travel with the interchange file.
+function vehicleClips(name, obj, variant, wheels) {
+  const ride = {obj, variant, a:0}
+  const dt = 1/60
+  const clips = [-1, 1].map(side => {
+    const actor = new T.Group()
+    actor.userData.animate = () => {}
+    const atDoor = actor.position.set(side*1.4, .02, .8).clone()
+    const action = beginTransfer(ride, actor, {side, atDoor}, true)
+    const hinge = action.contact.panel
+    const times = [], values = []
+    for (let i=0; i<=81; i++) {
+      stepTransfer(action, actor, i ? dt : 0, i*dt)
+      times.push(i*dt)
+      values.push(...hinge.quaternion.toArray())
+    }
+    actor.removeFromParent()
+    const label = hinge.name.replaceAll(' ', '_')
+    return new T.AnimationClip(label, -1, [new T.QuaternionKeyframeTrack(label+'.quaternion', times, values)])
+  })
+
+  const times = [], samples = new Map()
+  const wheel = new T.Object3D()
+  function record(node, part, translation = false) {
+    for (const property of translation ? ['position', 'quaternion'] : ['quaternion']) {
+      const key = part+'.'+property
+      if (!samples.has(key)) samples.set(key, [])
+      const track = samples.get(key)
+      const values = node[property].toArray()
+      // Choose a continuous quaternion hemisphere across wheel revolutions.
+      if (property === 'quaternion' && track.length &&
+        values.reduce((sum,v,j)=>sum+v*track[track.length-4+j],0) < 0) {
+        for(let j=0; j<4; j++) values[j] *= -1
+      }
+      track.push(...values)
+    }
+  }
+  let speed=0, steering=0
+  const {cabin,drive} = obj.userData
+  const steeringWheel = cabin.getObjectByName('Steering wheel')
+  for (let i=0; i<=240; i++) {
+    if (i) {
+      const before = speed
+      const turn = i<40 ? 0 : i<64 ? -.34 : i<88 ? .34 : 0
+      const motion = vehicleMotion(ride,speed,steering,i<=90?1:0,turn,i>125,dt)
+      speed = motion.speed
+      steering = motion.steering
+      ride.a = motion.heading
+      obj.rotation.y = -ride.a
+      obj.position.x += Math.sin(ride.a)*speed*dt
+      obj.position.z -= Math.cos(ride.a)*speed*dt
+      drive(dt,speed,steering,T.MathUtils.clamp((speed-before)/dt,-24,14))
+    }
+    times.push(i*dt)
+    record(obj,name,true)
+    record(cabin,'Cabin',true)
+    record(steeringWheel,'Steering_wheel')
+    for (const [j, corner] of ['FL','FR','RL','RR'].entries()) {
+      wheels.getMatrixAt(j,wheel.matrix)
+      wheel.matrix.decompose(wheel.position,wheel.quaternion,wheel.scale)
+      record(wheel,'Wheel_'+corner)
+    }
+  }
+  const tracks = Array.from(samples, ([key,values]) => {
+    const Track = key.endsWith('.position') ? T.VectorKeyframeTrack : T.QuaternionKeyframeTrack
+    return new Track(key,times,values)
+  })
+  clips.push(new T.AnimationClip('Pull_away', -1, tracks))
+  return clips
 }
 
 function house() {
@@ -113,11 +192,16 @@ function house() {
 
 await mkdir(destination, {recursive: true})
 const manifest = {}
-for (const [name, make] of Object.entries({coupe, victorian825: house})) {
+const assets = {
+  coupe: () => vehicle('coupe', 0xf0a222, 0, 0),
+  estate: () => vehicle('estate', 0x245552, 2, 59),
+  victorian825: house
+}
+for (const [name, make] of Object.entries(assets)) {
   const object = make()
   object.name = name
   object.userData = await provenance(specifications[name])
-  const binary = await new GLTFExporter().parseAsync(object, {binary: true, trs: true})
+  const binary = await new GLTFExporter().parseAsync(object, {binary: true, trs: true, animations:object.animations})
   const data = Buffer.from(binary)
   manifest[name] = await inspect(name, data)
   await writeFile(join(destination, name + '.glb'), data)

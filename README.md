@@ -12,7 +12,11 @@ For a copy you can open from disk, run `npm run portable`. Copy `dist/Grand Thef
 
 Move or drive with WASD or the arrows. Shift sprints. Space jumps on foot and brakes while driving. E takes the nearest car or gets out. Once seated, press C to switch between the chase camera and the driver’s seat. Drag the right mouse button to look around, or use Z and X to turn. Left click or F fires, R reloads. H hides or restores the HUD.
 
-Press **M** or click the minimap to pause and plan a route. Choose a destination under **Places**, **Hyde line** or **Sights**, select **Last car** after leaving a vehicle or click a street for a custom stop. Select **Set waypoint**. The minimap updates the line and distance as you move. A dashed line marks sections on foot. At the seawall, park and walk to the pier. **Clear** removes the waypoint. A waypoint lasts until arrival, restart or a new selection.
+Press **M** or click the minimap to pause and plan a route. Choose a destination under **Places**, **Hyde line**, **Sights** or **Cars**, select **Last car** after leaving a vehicle or click a street for a custom stop. Select **Set waypoint**. The minimap updates the line and distance as you move. A dashed line marks sections on foot. At the seawall, park and walk to the pier. **Clear** removes the waypoint. A waypoint lasts until arrival, restart or a new selection.
+
+On **Cars**, choose a model by paint, plate and route distance. The list includes the original coupe, a sedan and the wharf wagon when parked. Vehicles you leave behind appear first, most recent first. The marker follows the parking spot, even when you change cars. Taking that vehicle clears its waypoint. A save keeps the car list and your camera choice. Older 55- and 59-car saves keep the existing vehicles and add the new ones in free bays.
+
+For a return trip, start [beside the wood-paneled Marina Estate](http://127.0.0.1:4173/?view=wagon) or walk back through the market from the pier. Drive uphill and switch to the cockpit to see the signed road grade. The estate has slower steering, longer coasting and a different engine sound from the Alta Coupe and Pacific Sedan. Add `&camera=driver` to the wagon link to start in the driver's view after entry. Use `?view=traffic` to see a passing driver near Hyde.
 
 On **Sights**, follow the walking directions to Paloma Cinema, Rye & Laurel bakery or Tern Books along Hyde. These are street exteriors. Start nearby with `?view=cinema`, `?view=bakery` or `?view=books`. For a view of the sea lion dock or the fishing boat Gull 63, walk to the east or west rail of Hyde Street Pier. The shortcuts `?view=colony` and `?view=cutter` start beside the two outer viewers.
 
@@ -51,6 +55,8 @@ Open `/?replay=drive&quality=max&reference` or `/?replay=drive&quality=air&refer
 
 Use `/?replay=drive&quality=max` or `/?replay=drive&quality=air` to run the same 60 seconds of walking, driving and stopping. **Download JSON** at the end and run `npm run check-drive -- path/to/report.json`. See [device measurements and acceptance targets](docs/benchmark.md) for the double-density, sustained, live-input and diagnostic runs. Desktop Chrome is the initial comparison target. Physical Mac performance and Safari compatibility need separate checks.
 
+Choose [Wharf round trip](http://127.0.0.1:4173/?replay=wharf&quality=max&reference) for a two-minute automatic drive down to the pier, a walk to the wagon, the climb back up Hyde and a return to the starting point on foot. Both presets use the same controls. The script checks the route and transfers, and can cross red lights on the descent. Stepped runs are diagnostics only.
+
 The checker also launches a [90-second loop](http://127.0.0.1:4173/?replay=corner&quality=max&reference) around the starting block, a 30-minute session with live controls and [rendering diagnostics](docs/render-cost.md). Use the loop to inspect the walk around the coupe, door transfer, hill turn, parking and return to the sidewalk. Compare matching routes and builds separately.
 
 ## Graphics comparisons
@@ -73,4 +79,4 @@ For offline capture use `/?tour&step`. Call `document.querySelector('body > canv
 
 ## Production tools
 
-The [art exchange](docs/art.md) exports a coupe and Victorian house for inspection with named pivots, source fingerprints and geometry budgets. The [experimental Unreal pilot](unreal/AstraPilot/README.md) is a separate C++ and WebGPU comparison. Its simplified street and models run independently of this WebGL game. No engine or SDK is bundled in the repository.
+The [art exchange](docs/art.md) exports a coupe, wagon and Victorian house for inspection with named pivots, source fingerprints and geometry budgets. Both cars include door and driving animation clips. The [experimental Unreal pilot](unreal/AstraPilot/README.md) is a separate C++ and WebGPU comparison. The pilot compiles the coupe and house into the Wasm build, with vertex colors, articulated doors and four rotating wheels. Its street, driver, lighting and materials remain simplified. No engine or SDK is bundled in the repository.

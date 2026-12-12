@@ -1,0 +1,179 @@
+import {vehicleProfiles} from './vehicle-motion.js'
+
+// Speeds are m/s. Each gear describes a shift point, firing frequency
+// after the shift and its rise in Hz per m/s. Gear indices start at zero.
+const coupe={
+  cuts:[0,10,19,31], base:[41,79,87,93], slope:[10,7,5,3], hysteresis:1.5,
+  body:137, boost:3.5, cabin:920, outside:.42,
+  // Alternate pulses differ slightly in strength. The main firing
+  // frequency is the second harmonic of the longer cycle.
+  partials:[0,.16,.91,.13,.36,.061,.17,.08,.28,.05,.11,.03,.14,.03,.04,.04,.09]
+}
+const commuter={
+  cuts:[0,8.5,16,24,30], base:[31,87,94,100,108], slope:[15.8,10.1,7,5.5,4.5], hysteresis:1.35,
+  body:178, boost:2.4, cabin:1280, outside:.49,
+  grip:6.5, release:.21, shift:.1, response:.07,
+  idle:.038, cutoff:350, brightness:730, intake:415, flutter:43,
+  tireLevel:.122, tireHz:740, scrubHz:1340,
+  partials:[0,.035,.62,.02,.87,.08,.27,.01,.16,.023,.12,.017,.035]
+}
+const estate={
+  cuts:[0,7,14.5,22.5], base:[34,56,61,65], slope:[8.6,6,4.1,3.3], hysteresis:1.85,
+  body:88, boost:4.6, cabin:760, outside:.36,
+  grip:5, release:.38, shift:.19, response:.146,
+  idle:.065, cutoff:174, brightness:460, intake:218, flutter:31,
+  tireLevel:.17, tireHz:465, scrubHz:940,
+  partials:[0,.48,.89,.31,.16,.12,.26,.09,.06,.02,.052,.012,.024]
+}
+const profiles=[coupe,commuter,estate]
+const unit=x=>Math.max(0,Math.min(1,x))
+
+export function nextGear(variant,speed,gear=0){
+  const {cuts,hysteresis}=profiles[variant]??coupe
+  if(variant&&speed<0)return 0
+  const v=Math.abs(speed)
+  gear=Math.min(gear,cuts.length-1)
+  while(gear+1<cuts.length&&v>=cuts[gear+1])gear++
+  while(gear>0&&v<cuts[gear]-hysteresis)gear--
+  return gear
+}
+
+function firingHz(profile,speed,gear,time,load){
+  const {base,cuts,slope}=profile
+  const v=Math.min(Math.abs(speed),54)
+  const pitch=base[gear]+(v-cuts[gear])*slope[gear]
+  const rumble=Math.sin(time*8.4)+.31*Math.sin(time*18.9)
+  return pitch+load*5+rumble*.65
+}
+
+// Convert combustion pulses to crank RPM for the cockpit tachometer.
+export function engineRPM(variant,speed,gear=nextGear(variant,speed),time=0,load=0){
+  const profile=profiles[variant]??coupe
+  return firingHz(profile,speed,gear,time,load)*(profile===commuter?30:20)
+}
+
+// Revoice the one driver oscillator when a car changes. No oscillators or
+// sampled loops per parked car. All three cars use the same output chain.
+export function createVehicleAudio(context,output,{gain,lowpass,noise,engineTone,target}){
+  const waves=profiles.map(({partials})=>context.createPeriodicWave(
+    new Float32Array(partials.length),new Float32Array(partials)))
+  const body=context.createBiquadFilter()
+  body.type='peaking'
+  body.frequency.value=coupe.body
+  body.gain.value=coupe.boost
+  body.connect(output)
+  const throttle=gain(body), filter=lowpass(throttle,230)
+  const motor=engineTone(filter,waves[0])
+  const intake=noise(body,370,'bandpass'), tires=noise(body,570)
+  let variant=0, gear=0, load=0, scrub
+  let shiftAt=-Infinity, liftAt=-Infinity, upshift=false
+  const mix={}
+  const previous={ride:null,x:0,y:0,z:0,time:0,speed:0,heading:0}
+
+  function select(id){
+    if(variant===id)return
+    variant=id
+    motor.setPeriodicWave(waves[id])
+    target(body.frequency,profiles[id].body)
+    target(body.gain,profiles[id].boost)
+    if(scrub)target(scrub.gain,0)
+    gear=load=0
+  }
+
+  function silence(){
+    previous.ride=null
+    gear=load=0
+    target(throttle.gain,0)
+    target(intake.gain,0)
+    target(tires.gain,0)
+    if(scrub)target(scrub.gain,0)
+  }
+
+  // Preserve the original coupe response for direct engine() calls too.
+  function engine(speed,time){
+    if(speed<0)return silence()
+    select(0)
+    gear=nextGear(0,speed,gear)
+    const v=Math.min(speed,54)
+    target(motor.frequency,firingHz(coupe,v,gear,time,load)/2,.095)
+    target(filter.frequency,230+v*15+load*650,.14)
+    target(throttle.gain,.05+Math.min(.042,v*.002)+load*.039)
+    target(intake.hz,260+v*9+load*470,.09)
+    target(intake.gain,.018+load*.134)
+  }
+
+  function drive(ride,p,speed,time,rough,inside){
+    const id=ride.variant===1||ride.variant===2?ride.variant:0
+    const dt=time-previous.time, v=Math.abs(speed)
+    // On high refresh displays several renders may share one physics tick.
+    // Keep the latest throttle, shift and scrub envelopes until time advances.
+    if(id&&dt===0&&previous.ride===ride&&variant===id&&previous.inside===inside){
+      mix.continuous=false
+      return mix
+    }
+    const continuous=previous.ride===ride&&variant===id&&dt>0&&dt<.3
+    const acceleration=continuous?(v-previous.speed)/dt:0
+    const grade=continuous?(p.y-previous.y)/Math.max(.08,Math.hypot(p.x-previous.x,p.z-previous.z)):0
+    select(id)
+    const profile=profiles[id]
+    if(profile===coupe){
+      const braking=unit((-acceleration-7)/13)
+      load=unit(v*.012+acceleration*.1+grade*2)
+      target(tires.gain,unit(v/17)*(.14+(rough ? .075 : 0)+braking*.19))
+      target(tires.hz,(rough?375:610)+v*23+braking*1260)
+      engine(v,time)
+    }else{
+      const {accel,coast}=vehicleProfiles[id]
+      // Remove the wagon's gravity term before estimating pedal demand.
+      // A freely coasting car on a steep grade should not scrub its tires.
+      const force=acceleration+(profile===estate?9.81*grade/Math.hypot(1,grade)*unit(v/2):0)
+      const next=nextGear(id,speed,continuous?gear:0)
+      if(!continuous){
+        liftAt=shiftAt=-Infinity
+      }else{
+        if(next!==gear){
+          shiftAt=time
+          upshift=next>gear
+        }
+        if(force< -2&&load>.42&&v>4)liftAt=time
+      }
+      gear=next
+      const braking=unit((-force-coast*v-2)/14)
+      const delta=(ride.a??0)-previous.heading
+      const lateral=continuous?v*Math.abs(Math.atan2(Math.sin(delta),Math.cos(delta)))/dt:0
+      const slip=unit((lateral-profile.grip)/12)
+      const overrun=Math.exp((liftAt-time)/profile.release)*unit(v/8)
+      const shift=Math.exp((shiftAt-time)/profile.shift)
+      const dip=upshift?shift:0, blip=upshift?0:shift
+      load=unit((force+.21*v)/accel+grade*(profile===estate ? .25 : 1.8))
+      const pitch=firingHz(profile,speed,gear,time,load)+blip*8
+      target(motor.frequency,pitch/2,profile.response)
+      target(filter.frequency,(profile.cutoff+v*12+load*profile.brightness)*(inside ? .78:1),.1)
+      const pulse=overrun*(.55+.45*Math.sin(time*profile.flutter))
+      target(throttle.gain,(profile.idle+load*.051+v*.001+blip*.017+pulse*.02)*(1-.52*dip),.045)
+      target(intake.hz,profile.intake+v*10+load*455+overrun*198,.08)
+      target(intake.gain,(.012+.112*load+.09*pulse)*(1-.62*dip),.06)
+      target(tires.gain,unit(v/15)*(profile.tireLevel+(rough ? .082:0)+braking*.11))
+      target(tires.hz,(rough?341:profile.tireHz)+v*22)
+      scrub??=noise(body,1300,'bandpass',4)
+      target(scrub.hz,profile.scrubHz+slip*380+v*11)
+      target(scrub.gain,unit(v/9)*unit(slip+.76*braking)*(rough ? .11:.29),.055)
+    }
+    previous.ride=ride
+    previous.inside=inside
+    previous.x=p.x
+    previous.y=p.y
+    previous.z=p.z
+    previous.heading=ride.a??0
+    previous.speed=v
+    previous.time=time
+    const sealed=profile!==coupe&&inside
+    target(body.gain,profile.boost+(sealed?1.8:0))
+    mix.exterior=profile.outside*(sealed ? .76:1)
+    mix.cabin=profile.cabin*(sealed ? .77:1)
+    mix.continuous=continuous
+    return mix
+  }
+
+  return {drive,engine,silence,waves}
+}

@@ -1,4 +1,5 @@
 import {roads,cross,walkLine} from './navigation.js'
+import {vehicleName} from './vehicle-directory.js'
 const $=s=>document.querySelector(s)
 const ctx=$('#map').getContext('2d')
 let hintKey,previous,streetMap
@@ -112,16 +113,21 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
     [[pad?'R':'RMB','Look'],[pad?'X':label('KeyC'),'Camera'],[service,cue]]:ride?[[pad?'RT / LT':move,'Drive'],[jump,'Brake'],[action,'Exit']]:
     [[move,'Move'],[pad?'B':label('ShiftLeft'),'Sprint'],[jump,'Jump'],[pad?'R':'RMB','Look']]
   if(ride)hints.push([pad?'X':label('KeyC'),'Camera'])
-  const token=hints.flat().join()
+  const token=hints.flat().join()+(ride?.obj.userData.plate??'')
   if(token!==hintKey){
     hintKey=token
     $('#hints').innerHTML=hints.map(([key,name])=>'<span><kbd>'+key+'</kbd>'+name+'</span>').join('')
     $('#status svg').style.display=ride||aboard?'none':'block'
+    $('#vehicle').hidden=!ride
+    if(ride){
+      put('#vehicle span',vehicleName(ride))
+      put('#vehicle small',ride.obj.userData.plate)
+    }
     put('#unit',ride||aboard?'MPH':'/ ∞')
   }
   put('#ammo',ride||aboard?Math.round(Math.abs(speed)*2.237):reload?'···':ammo)
   $('#cross').style.display=aim?'block':'none'
-  let prompt=ride||aboard||waiting?'':reload?'Reloading':near?'<kbd>'+action+'</kbd> Take car':''
+  let prompt=ride||aboard||waiting?'':reload?'Reloading':near?'<kbd>'+action+'</kbd> Take '+vehicleName(near):''
   if(stop&&!aboard&&!waiting){
     const action='<kbd>'+service+'</kbd> '+(available?'Board cable car':'Wait for cable car')
     prompt=available?action:prompt+(prompt?'<i class="divider"></i>':'')+action

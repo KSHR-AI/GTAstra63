@@ -8,3 +8,4 @@
 *.sln
 *.slnx
 *.code-workspace
+/Source/AstraPilot/ArtData.inl

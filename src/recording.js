@@ -2,7 +2,8 @@ import { Vector3, Quaternion } from 'three'
 import { track, axle } from './car-model.js'
 import { ground } from './world.js'
 import { createCornerDrive } from './corner-drive.js'
-import { createDrive, drive, recording, stress, corner } from './replay.js'
+import { createWharfDrive } from './wharf-drive.js'
+import { createDrive, drive, recording, stress, corner, wharf } from './replay.js'
 import { frameStats, sustainedStats, resourceStats } from './performance.js'
 import { createPanel } from './recording-ui.js'
 import { environment } from './recording-device.js'
@@ -32,15 +33,17 @@ function wheelGaps(vehicle, wheels) {
 
 // Track only controls understood by the game. Held state is run-length encoded
 // separately from short taps and pointer motion between simulation updates.
-export function createTrace({ player, camera, cars, seconds, scripted, circuit=false }) {
+export function createTrace({ player, camera, cars, seconds, scripted, circuit=false, route=circuit?'corner':'drive' }) {
   const inputs = [], poses = [], events = []
   const collisions = { count: 0, samples: [] }
-  const play = scripted && (circuit ? createCornerDrive() : createDrive())
+  const play = scripted && (route === 'wharf' ? createWharfDrive() : route === 'corner' ? createCornerDrive() : createDrive())
+  const cadence = !scripted && seconds > 90 ? 30 : 6
   const feet = ['foot-1', 'foot1'].map(name => player.getObjectByName(name)).filter(Boolean)
   const trace = {
     steps: 0, stepHz: 60, inputs, events, poses, collisions, droppedEvents: 0,
     start: vector(player.position),
-    vehicles: cars.map(({p, a, auto}, id) => ({ id, position: vector(p), heading: a, auto: auto ?? 0 }))
+    vehicles: cars.map(({p, a, auto, variant}, id) => ({ id, position: vector(p), heading: a,
+      auto: auto ?? 0, ...(route === 'wharf' ? {variant} : {}) }))
   }
   let lastKeys, lastMode, lastPad
   function event(data) {
@@ -78,7 +81,7 @@ export function createTrace({ player, camera, cars, seconds, scripted, circuit=f
       const step = ++trace.steps
       const mode = tram?.riding ? 'cable' : transfer ? (transfer.enter ? 'enter' : 'exit') : ride ? 'drive' : 'walk'
       const sampledCollision = collisions.samples.at(-1)?.step === step - 1
-      if (step % (seconds > 90 ? 30 : 6) && mode === lastMode && !sampledCollision) return
+      if (step % cadence && mode === lastMode && !sampledCollision) return
       lastMode = mode
       const vehicle = ride || transfer?.car
       const wheels = vehicle?.obj.userData.wheelHeights
@@ -111,10 +114,11 @@ export function createRecorder({ renderer, camera, scene, cars, player, build, c
   if (!recording) return null
   const params = new URLSearchParams(location.search)
   const smoke = params.has('smoke'), accelerated = drive && params.has('step')
-  const seconds = smoke ? 8 : corner ? 90 : !drive && params.has('long') ? 1800 : 60
-  const session = createTrace({ player, camera, cars, seconds, scripted: drive, circuit: corner })
+  const route = wharf ? 'wharf' : corner ? 'corner' : drive ? 'drive' : 'live'
+  const durations = { wharf:120, corner:90, drive:60, live:params.has('long') ? 1800 : 60 }
+  const seconds = smoke ? 8 : durations[route]
+  const session = createTrace({ player, camera, cars, seconds, scripted:drive, route })
   session.seconds = seconds
-  const route = corner ? 'corner' : drive ? 'drive' : 'live'
   const panel = createPanel(route, seconds)
   const gl = renderer.getContext()
   const settings = [], intervals = [], frameSteps = []
@@ -182,7 +186,22 @@ export function createRecorder({ renderer, camera, scene, cars, player, build, c
     if (drive && !(corner && smoke) && !poses.some(p => p.mode === 'drive' && p.vehicle.id === 0 && p.speed > 5)) {
       warnings.push('Coupe failed to start')
     }
-    if (corner && !smoke) {
+    if (wharf && !smoke) {
+      const wagon = stress ? 113 : 59
+      const stopped = (pose,id) => pose.mode === 'drive' && pose.vehicle.id === id && Math.abs(pose.speed) < 1
+      if (!poses.some(p => stopped(p,0) && p.position[2] < -270)) warnings.push('Wharf stop missed')
+      if (!poses.some(p => p.mode === 'walk' && p.position[2] < -340)) warnings.push('Pier not reached')
+      if (!poses.some(p => p.mode === 'drive' && p.vehicle.id === wagon && p.speed > 5)) {
+        warnings.push('Wagon transfer missed')
+      }
+      if (!poses.some(p => stopped(p,wagon) && Math.hypot(p.position[0]+6.56,p.position[2]-79.36) < 2)) warnings.push('Return uphill missed')
+      const end = poses.at(-1)
+      if (!poses.some(p => p.mode === 'exit' && p.vehicle.id === wagon) ||
+          end.mode !== 'walk' || Math.hypot(end.position[0]+1.6,end.position[2]-74) > .5) {
+        warnings.push('Parking or exit missed')
+      }
+      if (session.trace.collisions.count) warnings.push('Collision during round trip')
+    } else if (corner && !smoke) {
       const turn = poses.find(p => p.mode === 'drive' && p.position[2] < -54)
       const returned = turn && poses.some(p => p.step > turn.step && p.mode === 'drive' && p.position[2] > 65)
       const exit = poses.find(p => p.mode === 'exit' && p.vehicle.id === 0)

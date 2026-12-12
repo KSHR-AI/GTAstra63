@@ -9,13 +9,17 @@ here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$1"
 work=$(cd "$1" && pwd)
 if [[ -n $(ls -A "$work") ]]; then echo "Build directory must be empty: $work" >&2; exit 1; fi
+# Prepare the same validated models that the browser art review exports.
+# Run before emsdk_env so that the application's Node version stays in charge.
+mkdir "$work/AstraPilot"
+cp -R "$here"/AstraPilot/{AstraPilot.uproject,Config,Source} "$work/AstraPilot/"
+node "$here/../tools/export-art.mjs" "$work/art"
+node "$here/../tools/ue-art.mjs" "$work/art" "$work/AstraPilot/Source/AstraPilot/ArtData.inl"
 export WASM_EMSDK_ROOT
 source "$WASM_EMSDK_ROOT/emsdk_env.sh"
 uat="$UE_ROOT/Engine/Build/BatchFiles/RunUAT.sh"
 "$uat" -WaitForUATMutex Turnkey -command=VerifySdk -platform=Wasm -utf8output | tee "$work/sdk.log"
 grep -q 'Wasm: (Status=Valid' "$work/sdk.log"
-mkdir "$work/AstraPilot"
-cp -R "$here"/AstraPilot/{AstraPilot.uproject,Config,Source} "$work/AstraPilot/"
 linkFlags=''
 packFlags=()
 if [[ ${ASTRA_ITERATE:-0} == 1 ]]; then

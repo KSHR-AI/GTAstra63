@@ -2,9 +2,10 @@ import './atlas.css'
 import {cableStops} from './cable-line.js'
 import {directions,driveLine,instruction,landmarks,sights,walkLine,waypoint} from './navigation.js'
 import {standAt} from './lookout.js'
+import {parkingSpots} from './vehicle-directory.js'
 
 const platforms=cableStops.map(s=>({...s,x:-1.28}))
-const layers=['places','cable','sights']
+const layers=['places','cable','sights','cars']
 const $=id=>document.getElementById(id)
 const distance=m=>Math.round(m)+' m'
 const number=i=>String(i+1).padStart(2,'0')
@@ -76,6 +77,38 @@ function drawRoute(segments){
     }
   }
   return result
+}
+
+// Side profiles make the three silhouettes identifiable even when several
+// cars share paint. The plate is the same registration as the rear bumper.
+function vehicleButton(item,place,p,inCar){
+  const label=document.createElement('span')
+  label.textContent=place.name
+  const details=document.createElement('small')
+  details.textContent=place.plate+'  ·  '+distance(directions(place,inCar)(p).distance)
+  label.append(details)
+  const shape=document.createElementNS('http://www.w3.org/2000/svg','svg')
+  shape.setAttribute('viewBox','0 0 100 38')
+  shape.setAttribute('aria-hidden','true')
+  shape.style.color='#'+place.color.toString(16).padStart(6,'0')
+  const window=[
+    'M33 16L44 7H62L77 16Z',
+    'M29 16L41 6H66L78 16Z',
+    'M27 16L38 4H88L92 16Z'
+  ][place.variant]
+  const roof=[
+    'M29 16L43 5H63L82 16',
+    'M25 16L40 4H67L82 16',
+    'M23 16L37 2H90L95 16'
+  ][place.variant]
+  shape.innerHTML=`<path d="${roof}H95L96 28H4L5 19Z" fill="currentColor" stroke="#f4f9fd" stroke-opacity=".6"/>
+    <path d="${window} M54 4V16" fill="#152836" stroke="#a4b8c5" stroke-width="1.6"/>
+    <path d="M8 23H93" stroke="${place.variant===2?'#bd8959':'#fff8'}" stroke-width="${place.variant===2?5:1}"/>
+    <path d="M6 21h6" stroke="#fff3b0" stroke-width="3"/>
+    <path d="M90 20h5" stroke="#fa6c46" stroke-width="3"/>
+    ${[22,76].map(x=>`<circle cx="${x}" cy="28" r="8" fill="#0c1219" stroke="#8598a9"/>
+      <circle cx="${x}" cy="28" r="4" fill="#b0bec8"/>`).join('')}`
+  item.append(label,shape)
 }
 
 export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
@@ -154,7 +187,8 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
       base=background(parks)
       svg.innerHTML=base+'<g id="mapFeatures"></g>'
     }
-    layer(state().aboard||platforms.includes(active)?'cable':sights.includes(active)?'sights':'places')
+    layer(state().aboard||platforms.includes(active)?'cable':sights.includes(active)?'sights':
+      active?.plate?'cars':'places')
     dialog.showModal()
   }
   function layer(name){
@@ -162,20 +196,26 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
     transit=tab==='cable'
     for(const id of layers)$(id+'Layer').setAttribute('aria-pressed',String(tab===id))
     list.setAttribute('aria-label',transit?'Hyde line stops':$(tab+'Layer').textContent)
-    places=transit?platforms:tab==='sights'?sights:landmarks.slice()
-    const {parked,destination}=state()
-    if(parked&&tab==='places')places.push({name:'Last car',x:parked.x,z:parked.z})
+    const {cars,recent,ride,destination,position,inCar}=state()
+    const vehicles=tab==='cars'
+    list.classList.toggle('cars',vehicles)
+    places=transit?platforms:tab==='sights'?sights:vehicles?parkingSpots(cars,recent,ride):landmarks.slice()
+    const parked=cars[recent[0]]?.p
+    if(parked&&tab==='places')places.push({name:'Last car',x:parked.x,z:parked.z,id:recent[0],walk:true})
     list.replaceChildren()
     for(const [i,place] of places.entries()){
       const item=document.createElement('button')
       const badge=document.createElement('b')
       badge.textContent=number(i)
-      item.append(badge,place.name)
+      item.append(badge)
+      if(vehicles)vehicleButton(item,place,position,inCar)
+      else item.append(place.name)
       item.onclick=()=>select(place,i)
       list.append(item)
     }
     const choice=transit?platforms.find(p=>p.name===destination||!destination&&p===active):
-      places.includes(active)||tab==='places'&&!platforms.includes(active)&&!sights.includes(active)?active:null
+      vehicles?places.find(p=>p.id===active?.id):
+      places.includes(active)||tab==='places'&&!active?.plate&&!platforms.includes(active)&&!sights.includes(active)?active:null
     select(choice,places.findIndex(place=>place.x===choice?.x&&place.z===choice?.z))
   }
   function hide(){
@@ -183,17 +223,19 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
     button.blur()
     pause(false)
   }
+  function reset(){
+    active=route=last=null
+    arrivedUntil=0
+    guidance.hidden=true
+  }
   function follow(place){
     if(state().aboard&&platforms.includes(place)){
       request(place.name)
       hide()
       return
     }
+    reset()
     active=place
-    last=null
-    route=undefined
-    arrivedUntil=0
-    guidance.hidden=true
     hide()
   }
   function pad(p){
@@ -207,6 +249,7 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
     }
   }
   function tick(p,yaw,ride,time){
+    if(ride && active?.id!==undefined && state().cars[active.id]===ride)reset()
     if(!active){
       if(!guidance.hidden&&time>=arrivedUntil)guidance.hidden=true
       return
@@ -260,5 +303,5 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
   }
   $('mapKey').hidden=!enabled
   const toggle=()=>current()?hide():show()
-  return {toggle,current,pad,tick,keyLabel}
+  return {toggle,current,pad,tick,keyLabel,reset}
 }
