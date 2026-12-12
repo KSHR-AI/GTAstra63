@@ -29,7 +29,7 @@ export function southScenery(scene,materials){
         float stain = sin(p.x*1.13+p.z*.67)*sin(p.y*.79+p.z*.23);
         float course = abs(fract(p.y/.31)-.5);
         float joint = (1.-smoothstep(.013,.052+fwidth(p.y/.31),course));
-        float masonry = 1.-abs(normalize(vNormal).y);
+        float masonry = 1.-abs(transformNormalByInverseViewMatrix(vNormal,viewMatrix).y);
         diffuseColor.rgb *= 1. + (grain-.5)*.18 + .073*stain - .13*joint*masonry;
       `)
   }
