@@ -16,5 +16,7 @@ export function photoShots(player,ride,door){
   if(door)return [
     {name:'Door',yaw:door*1.88,pitch:.056,scale:.86,up:.12},wheel,rear
   ]
-  return [wheel,{name:'Driver',yaw:-1.22,pitch:.04,scale:.323,point:face,sharp:.28},rear]
+  const back=ride.obj.localToWorld(new Vector3(-track,radius+ride.obj.userData.wheelHeights[2],axle))
+  return [wheel,{name:'Driver',yaw:-1.22,pitch:.04,scale:.323,point:face,sharp:.28},rear,
+    {name:'Rear wheel',yaw:-1.17,pitch:.018,scale:.62,point:back,sharp:.46}]
 }

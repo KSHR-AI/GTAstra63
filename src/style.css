@@ -25,6 +25,8 @@ h2{margin:0;font-size:20px;letter-spacing:-.7px;text-shadow:0 2px 5px #000}
 #street{letter-spacing:.18em;margin-top:3px;font-size:9px;color:#ffdf9e}
 footer{bottom:var(--pad);right:var(--pad);font-size:12px;gap:16px}
 #hints{display:contents}
+#hints span{white-space:nowrap}
+#hints.braking span:nth-child(3) kbd{background:var(--accent);border-color:var(--accent);color:var(--ink);text-shadow:none}
 #graphics{pointer-events:auto;border-left:1px solid #ffffff47;padding:3px 0 3px 14px;margin:-3px 0;white-space:nowrap}
 #graphics b{color:var(--accent);text-transform:uppercase;font:bold italic 12px Arial;letter-spacing:.04em;display:inline-block;min-width:31px}
 #graphics:hover kbd,#graphics:focus-visible kbd{background:var(--accent);border-color:var(--accent);color:var(--ink)}

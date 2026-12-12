@@ -3,7 +3,8 @@ import { track, axle } from './car-model.js'
 import { ground } from './world.js'
 import { createCornerDrive } from './corner-drive.js'
 import { createWharfDrive } from './wharf-drive.js'
-import { createDrive, drive, recording, recordingConditions, stress, corner, wharf } from './replay.js'
+import { createDrive, drive, recording, recordingConditions, stress, corner, wharf, slideRoute } from './replay.js'
+import { createSlideDrive, startTurn, stopTurn, measureSlide } from './slide-drive.js'
 import { frameStats, sustainedStats, resourceStats } from './performance.js'
 import { createPanel } from './recording-ui.js'
 import { environment } from './recording-device.js'
@@ -39,7 +40,8 @@ function wheelGaps(vehicle, wheels) {
 export function createTrace({ player, camera, cars, seconds, scripted, circuit=false, route=circuit?'corner':'drive', resetLoop }) {
   const inputs = [], poses = [], events = []
   const collisions = { count: 0, samples: [] }
-  let play = scripted && (route === 'wharf' ? createWharfDrive() : route === 'corner' ? createCornerDrive() : createDrive())
+  const createScript = {wharf:createWharfDrive,corner:createCornerDrive,slide:createSlideDrive,drive:createDrive}
+  let play = scripted && createScript[route]()
   const cadence = !scripted && seconds > 90 ? 30 : 6
   const feet = ['foot-1', 'foot1'].map(name => player.getObjectByName(name)).filter(Boolean)
   const trace = {
@@ -86,11 +88,12 @@ export function createTrace({ player, camera, cars, seconds, scripted, circuit=f
       collisions.count++
       if (collisions.samples.length < 512) collisions.samples.push({ step: trace.steps, type })
     },
-    afterStep({ride, transfer, speed, yaw, pitch, steering, tram, scope}) {
+    afterStep({ride, transfer, speed, yaw, pitch, steering, tram, scope, slide}) {
       const step = ++trace.steps
       const mode = tram?.riding ? 'cable' : transfer ? (transfer.enter ? 'enter' : 'exit') : ride ? 'drive' : 'walk'
       const sampledCollision = collisions.samples.at(-1)?.step === step - 1
-      if (step % cadence && mode === lastMode && !sampledCollision) return
+      const inTurn=route==='slide' && step>=startTurn && step<=stopTurn
+      if (step % cadence && mode === lastMode && !sampledCollision && !inTurn) return
       lastMode = mode
       const vehicle = ride || transfer?.car
       const wheels = vehicle?.obj.userData.wheelHeights
@@ -106,6 +109,9 @@ export function createTrace({ player, camera, cars, seconds, scripted, circuit=f
         }) : null,
         vehicle: vehicle ? {
           id: cars.indexOf(vehicle), position: vector(vehicle.p), rotation: vector(vehicle.obj.quaternion),
+          ...(slide && (inTurn || slide.lock || slide.slip) ? {slide:{
+            lock:round(slide.lock), slip:round(slide.slip), yawRate:round(slide.yawRate), gripLoss:round(slide.gripLoss)
+          }} : {}),
           steering: round(steering), wheelHeights: wheels && Array.from(wheels, round),
           gaps: wheels && wheelGaps(vehicle, wheels)
         } : null,
@@ -124,8 +130,8 @@ export function createRecorder({ renderer, camera, scene, cars, player, build, c
   const params = new URLSearchParams(location.search)
   const { weather, light, warnings } = recordingConditions(params)
   const smoke = params.has('smoke'), accelerated = drive && params.has('step')
-  const route = wharf ? 'wharf' : corner ? 'corner' : drive ? 'drive' : 'live'
-  const durations = { wharf:wharfSeconds, corner:90, drive:60, live:params.has('long') ? 1800 : 60 }
+  const route = wharf ? 'wharf' : corner ? 'corner' : slideRoute ? 'slide' : drive ? 'drive' : 'live'
+  const durations = { wharf:wharfSeconds, corner:90, slide:10, drive:60, live:params.has('long') ? 1800 : 60 }
   const loopCount = tenTrips(params) ? 10 : undefined
   const seconds = smoke ? 8 : durations[route] * (loopCount ?? 1)
   const session = createTrace({ player, camera, cars, seconds, scripted:drive, route,
@@ -224,6 +230,10 @@ export function createRecorder({ renderer, camera, scene, cars, player, build, c
         warnings.push('Parking or exit missed')
       }
       if (session.trace.collisions.count) warnings.push('Collision during circuit')
+    } else if (slideRoute) {
+      const turn=measureSlide(poses)
+      if (!turn || turn.peakSlipDeg<25 || turn.recoveryMs==null) warnings.push('Turn or recovery missed')
+      if (session.trace.collisions.count) warnings.push('Collision during turn')
     } else if (drive && !smoke) {
       if (!poses.some(p => p.mode === 'drive' && p.position[2] < -270 && Math.abs(p.speed) < 1)) {
         warnings.push('Wharf stop missed')

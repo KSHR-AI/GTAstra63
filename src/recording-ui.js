@@ -1,6 +1,7 @@
 import { cameraTitles } from './camera-path.js'
+import {measureSlide} from './slide-drive.js'
 
-const titles = { ...cameraTitles, live:'Live recording', corner:'Corner loop', wharf:'Wharf round trip', drive:'Hill drive' }
+const titles = { ...cameraTitles, live:'Live recording', corner:'Corner loop', wharf:'Wharf round trip', drive:'Hill drive', slide:'Handbrake turn' }
 
 // All data stays in this tab until the player explicitly downloads a local file.
 function download(report) {
@@ -64,6 +65,13 @@ export function createPanel(route, seconds, loopCount) {
       summary.append(`${quality.toUpperCase()} · ${width} × ${height} · ${weather} · ${light}`, document.createElement('br'), timing)
       if (report.type === 'camera') {
         summary.append(document.createElement('br'), 'Camera comparison · Diagnostic only')
+      } else if (route === 'slide') {
+        const slide=measureSlide(report.poses)
+        summary.append(document.createElement('br'),'Chestnut Street · Diagnostic only')
+        if(slide){
+          const recovery=slide.recoveryMs===null?'Grip did not return':slide.recoveryMs+' ms to regain grip'
+          summary.append(document.createElement('br'),slide.peakSlipDeg.toFixed(1)+'° peak slip · '+recovery)
+        }
       } else if (route === 'wharf') {
         summary.append(document.createElement('br'), 'Vehicle change · Diagnostic only')
       } else if (weather !== 'clear' || light !== 'afternoon') {

@@ -43,6 +43,7 @@ nav a{padding:8px 12px;text-decoration:none;border:1px solid var(--line);border-
 nav a:hover{border-color:currentColor;background:#ffffff08}
 .cameras{display:block}
 .views{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:10px}
+.turns{grid-template-columns:repeat(2,1fr);margin-top:0}
 .views nav{display:grid;grid-template-columns:1fr 1fr;text-align:center}
 .views span{grid-column:1/-1;font-size:14px;color:var(--dim)}
 .review{margin:24px 0 8px}
@@ -99,6 +100,18 @@ footer{margin-top:24px;border-top:1px solid var(--line);padding-top:14px}
 </section>
 <section aria-label="Diagnostic runs">
 <h2>Diagnostics</h2>
+<div class="test"><div><h3>Handbrake turn <span>10 sec</span></h3>
+<p>Compare how the Alta coupe regains grip as it turns from Russian Hill onto Chestnut.</p></div>
+<div class="views turns">
+<nav aria-label="Handbrake turn on a clear afternoon"><span>Clear afternoon</span>
+<a class="max" href="./Grand Theft Astra 6.3.html?replay=slide&amp;reference&amp;quality=max" target="_blank" rel="noopener" aria-label="Run clear afternoon handbrake turn on Max">Max ↗</a>
+<a class="air" href="./Grand Theft Astra 6.3.html?replay=slide&amp;reference&amp;quality=air" target="_blank" rel="noopener" aria-label="Run clear afternoon handbrake turn on Air">Air ↗</a>
+</nav>
+<nav aria-label="Handbrake turn in rain at night"><span>Rain at night</span>
+<a class="max" href="./Grand Theft Astra 6.3.html?replay=slide&amp;reference&amp;quality=max&amp;weather=rain&amp;light=night" target="_blank" rel="noopener" aria-label="Run rainy night handbrake turn on Max">Max ↗</a>
+<a class="air" href="./Grand Theft Astra 6.3.html?replay=slide&amp;reference&amp;quality=air&amp;weather=rain&amp;light=night" target="_blank" rel="noopener" aria-label="Run rainy night handbrake turn on Air">Air ↗</a>
+</nav>
+</div></div>
 <div class="test"><div><h3>Corner loop <span>90 sec</span></h3><p>Watch the approach, door movement, downhill turn and uphill return.</p></div>
 <nav aria-label="Corner loop">
 <a class="max" href="./Grand Theft Astra 6.3.html?replay=corner&amp;reference&amp;quality=max" target="_blank" rel="noopener" aria-label="Run corner loop on Max">Max ↗</a>

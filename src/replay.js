@@ -12,7 +12,8 @@ const route=params.get('replay')
 export const replay=Object.hasOwn(cameraTitles,route)?route:null
 export const corner=route==='corner' && !params.has('tour')
 export const wharf=route==='wharf' && !params.has('tour')
-export const drive=corner || wharf || (route==='drive' && !params.has('tour'))
+export const slideRoute=route==='slide' && !params.has('tour')
+export const drive=corner || wharf || slideRoute || (route==='drive' && !params.has('tour'))
 export const recording=drive || (!replay && !params.has('tour') && params.has('record'))
 export const stress=(replay || recording) && params.get('stress')==='2'
 

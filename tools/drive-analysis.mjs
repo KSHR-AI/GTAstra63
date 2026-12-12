@@ -1,6 +1,7 @@
 import { createDrive } from '../src/replay.js'
 import { cornerSpawn, createCornerDrive } from '../src/corner-drive.js'
 import { createWharfDrive } from '../src/wharf-drive.js'
+import { createSlideDrive, measureSlide, releaseTurn, stopTurn } from '../src/slide-drive.js'
 import { cameraPath, cameraTitles } from '../src/camera-path.js'
 import { readProfile } from './profile-analysis.mjs'
 import { frameStats, sustainedStats } from '../src/performance.js'
@@ -134,7 +135,8 @@ function checkRoute(report, result) {
   const { failures, missing } = result
   const { inputs, poses, steps, smoke, route } = report
   const live = route === 'live', corner = route === 'corner', wharf = route === 'wharf'
-  const script = wharf ? createWharfDrive : corner ? createCornerDrive : createDrive
+  const slide = route==='slide'
+  const script = wharf ? createWharfDrive : corner ? createCornerDrive : slide ? createSlideDrive : createDrive
   const expected = !live && expectedInputs(steps, script())
   if (!Array.isArray(inputs) || !inputs.length) missing.push('missing controls')
   else if (live) {
@@ -164,11 +166,25 @@ function checkRoute(report, result) {
   if (walksBackwards(poses)) failures.push('player faces away from travel on foot')
   const changes = poses.filter((p, i) => p.mode !== poses[i-1]?.mode)
   const modes = changes.map(p => p.mode)
-  const required = smoke ? (corner ? 'walk' : 'walk enter drive') :
+  const required = smoke || slide ? (corner ? 'walk' : 'walk enter drive') :
     wharf ? 'walk enter drive exit walk enter drive exit walk' : 'walk enter drive exit walk'
   if (modes.join(' ') !== required) failures.push('missing movement or door transition')
   const driving = poses.filter(p => p.mode === 'drive')
-  if (wharf && !smoke) {
+  if (slide) {
+    const metrics=measureSlide(poses)
+    const entry=driving.find(p=>p.step===releaseTurn)
+    const exit=driving.find(p=>p.step===stopTurn)
+    if (!metrics) missing.push('missing or invalid tire slip samples')
+    else {
+      Object.assign(result,metrics)
+      if (metrics.peakSlipDeg<25 || entry.vehicle.slide.slip<.4 || entry.vehicle.slide.lock!==1)
+        failures.push('missing right handbrake turn')
+      if (metrics.recoveryMs===null) failures.push('grip did not return')
+    }
+    if (!exit || exit.position[0]<20 || Math.abs(exit.position[2])>6 || exit.speed<15)
+      failures.push('missed Chestnut Street')
+    if (!smoke && Math.abs(poses.at(-1).speed)>1) failures.push('coupe failed to stop')
+  } else if (wharf && !smoke) {
     checkHill(driving.filter(p => p.vehicle?.id === 0), poses, failures, true)
     checkWharf(report, result, expected, changes)
   } else if (corner) {
@@ -364,10 +380,10 @@ export function checkDrive(report) {
   const missing = [], diagnostic = [], failures = [], timing = []
   const result = { missing, diagnostic, failures, timing }
   const camera = typeof report?.route === 'string' && Object.hasOwn(cameraTitles, report.route)
-  if (report?.schema !== 1 || (!camera && (!['drive','corner','wharf','live'].includes(report.route) ||
+  if (report?.schema !== 1 || (!camera && (!['drive','corner','wharf','slide','live'].includes(report.route) ||
       report.type === 'camera' || Object.hasOwn(report,'cameraSamples'))) ||
       typeof report.quality !== 'string' || !Object.hasOwn(profiles, report.quality)) {
-    missing.push('expected a schema 1 Air or Max drive, corner, wharf, camera or live report')
+    missing.push('expected a schema 1 Air or Max drive, corner, wharf, slide, camera or live report')
     return { ...result, status: 'INCOMPLETE' }
   }
   const { quality, device, notes, settings, intervalsMs, frameSteps, frames, steps, build } = report
@@ -379,7 +395,7 @@ export function checkDrive(report) {
     report.smoke === false && typeof report.accelerated === 'boolean'
   const startup = requestedLoops || Object.hasOwn(report,'startup') ||
     (Array.isArray(report.warnings) && report.warnings.includes('Startup diagnostics enabled'))
-  const durations = { drive:60, corner:90, wharf:repeating ? 1200 : 120, live:long ? 1800 : 60 }
+  const durations = { drive:60, corner:90, slide:10, wharf:repeating ? 1200 : 120, live:long ? 1800 : 60 }
   const durationSec = report.smoke === true ? 8 : camera ? 180 : durations[route]
   result.quality = quality
   result.build = filled(build) ? build : null
@@ -394,6 +410,7 @@ export function checkDrive(report) {
   if (camera) diagnostic.push('scripted camera comparison')
   if (route === 'corner') diagnostic.push('corner loop')
   if (route === 'wharf') diagnostic.push('wharf round trip')
+  if (route === 'slide') diagnostic.push('handbrake turn')
   if (route === 'live') diagnostic.push('live controls')
   if (startup) {
     diagnostic.push('Startup diagnostics enabled')

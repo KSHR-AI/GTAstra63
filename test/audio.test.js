@@ -453,6 +453,49 @@ async function rainScene(t,id){
   return {weather,p,state,tick,loops,audio,visibility:mock.visibility}
 }
 
+test('sliding tires soften in the cabin, hiss on wet roads and release on exit or mute',async t=>{
+  const {weather,state,tick,loops,p,visibility}=await rainScene(t,'slide')
+  state.ride={p,a:0,variant:0}
+  state.speed=18
+  tick(0)
+  assert.equal(loops().length,0)
+  state.slide={gripLoss:.85,lock:.8,slip:.53,yawRate:1}
+  tick(.1)
+  const [ring,hiss]=loops().map(source=>source.output)
+  assert.equal(loops().length,2)
+  const tone=ring.output.gain, edge=hiss.output.gain
+  const dry=tone.value, bright=edge.value, pitch=ring.frequency.value
+  weather.wet.value=1
+  tick(.2)
+  assert.ok(tone.value<dry*.4&&ring.frequency.value<pitch)
+  assert.ok(edge.value>bright)
+  weather.wet.value=0
+  state.inside=true
+  tick(.3)
+  assert.ok(tone.value>0&&tone.value<dry*.6)
+  assert.ok(edge.value>0&&edge.value<bright*.4)
+  const quiet=()=>{
+    assert.equal(tone.value,0)
+    assert.equal(edge.value,0)
+  }
+  state.ride=null
+  tick(.4)
+  quiet()
+  state.ride={p,a:0,variant:0}
+  tick(.5)
+  assert.ok(tone.value>0)
+  state.focus=false
+  tick(.6)
+  quiet()
+  state.focus=true
+  tick(.7)
+  assert.equal(loops().length,2)
+  assert.ok(tone.value>0)
+  document.hidden=true
+  visibility()
+  quiet()
+})
+
 test('dry weather creates no sources, then sparse splashes build over fine stereo rain',async t=>{
   const {weather,p,tick,loops,audio,state}=await rainScene(t,'street')
   const before=audio.sources.length

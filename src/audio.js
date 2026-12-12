@@ -138,7 +138,7 @@ function start(Context) {
     source.start(0,random()*texture.duration)
     return {gain:volume.gain,hz:tone.frequency}
   }
-  vehicle=createVehicleAudio(context,output,{gain,lowpass,noise,engineTone,target})
+  vehicle=createVehicleAudio(context,output,{gain,lowpass,noise,engineTone,pan,target})
   rainAudio=createRainAudio(context,output,{texture,gain,lowpass,pan,target})
   cafeAudio=createCafeAudio(context,output,{gain,lowpass,pan,target})
   city=noise(cabin,190)
@@ -417,7 +417,7 @@ function ambience(p,yaw,time,boats,weather) {
   }
 }
 
-export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,inside=false,weather,baristaTime}) {
+export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,inside=false,weather,slide,baristaTime}) {
   level=focus&&!globalThis.document?.hidden?unit(volume):0
   if(!context)return
   if(!level||context.state!=='running'){
@@ -436,9 +436,10 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,ins
   pace=Math.abs(speed)
   const room=cafeAudio(ride||tram?.riding?null:p,yaw,time,baristaTime)
   surface=room>.5?'tile':material(p.x,p.z)
+  const wet=weather?.wet.value??0
   if(ride){
     const rough=surface==='brick'||surface==='grass'
-    const car=vehicle.drive(ride,p,speed,time,rough,inside)
+    const car=vehicle.drive(ride,p,speed,time,rough,inside,slide,wet)
     joints(p,ride.a,car.continuous)
     target(exterior.gain,car.exterior,.17)
     target(cabin.frequency,car.cabin,.11)
@@ -447,7 +448,7 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,ins
     target(exterior.gain,tram?.riding ? .78 : 1-.74*room,.17)
     target(cabin.frequency,tram?.riding?7800:17000/(1+17*room*room),.11)
   }
-  traffic(p,yaw,ride,cars,now,weather?.wet.value??0)
+  traffic(p,yaw,ride,cars,now,wet)
   cableAudio(tram,p,yaw,time)
   ambience(p,yaw,time,boats,weather)
   rainAudio(weather,ride,inside,tram?.riding,pace,surface,street,room)

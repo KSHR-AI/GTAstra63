@@ -12,6 +12,10 @@ For a copy you can open from disk, run `npm run portable`. Copy `dist/Grand Thef
 
 Move or drive with WASD or the arrows. Shift sprints. Space jumps on foot and brakes while driving. E takes the nearest car or gets out. Once seated, press C to switch between the chase camera and the driver’s seat. Drag the right mouse button to look around, or use Z and X to turn. Left click or F fires, R reloads. H hides or restores the HUD.
 
+While driving, hold **Shift** as you steer to pull the handbrake. Release it and steer back toward the road to regain grip. Space remains the foot brake. The rear tires leave tracks on the street. Reduced camera motion also turns off tire smoke.
+
+Watch the same handbrake turn onto Chestnut Street in [afternoon sun](http://127.0.0.1:4173/?replay=slide&quality=max) or [rain at night](http://127.0.0.1:4173/?replay=slide&quality=air&weather=rain&light=night). Both views use ordinary driving inputs. After ten seconds, choose **Free roam** to play or **Download JSON** to inspect the [handling measurements](docs/benchmark.md#handbrake-turn).
+
 Press **M** or click the minimap to pause and plan a route. Choose a destination under **Places**, **Hyde line**, **Sights** or **Cars**, select **Last car** after leaving a vehicle or click a street for a custom stop. Select **Set waypoint**. The minimap updates the line and distance as you move. A dashed line marks sections on foot. At the seawall, park and walk to the pier. **Clear** removes the waypoint. A waypoint lasts until arrival, restart or a new selection.
 
 Some drivers signal and turn right, slowing for people in the crosswalk and traffic in the next street. You can watch one turn from Hyde onto Lombard near the starting point. When you take a car in traffic, its driver gets out and heads for the sidewalk. If only one door can open, your character waits by the fender for the driver to step clear. If both sides are blocked, try again when there's space.
@@ -36,13 +40,13 @@ Start at Russian Hill, take the gold coupe and drive over the crest. Turn left a
 
 Press **Esc** or the pause button to save, load, restart, switch graphics, reduce camera motion, adjust sound and look sensitivity or remap movement, interaction, map and car camera keys. Saving uses one slot per browser origin. Loading restores your location, view, selected car and the district’s vehicle positions. Your vehicle resumes stopped and pedestrians restart their routines. Restarting on foot preserves the last manual save. Clearing site data deletes it.
 
-On a standard gamepad use the left stick to move and steer, the right stick to look, right and left triggers to accelerate and reverse, A to jump or brake, B to sprint, Y to enter or exit, X to switch cameras, RB for the cable car and Menu to pause. Select opens the map. Left and right on the directional pad switch map layers. Move up or down on the directional pad to select a destination and press A to navigate or B to go back. Some browsers need a keyboard or mouse gesture to enable sound.
+On a standard gamepad use the left stick to move and steer, the right stick to look, right and left triggers to accelerate and reverse, A to jump or brake, B to sprint or pull the handbrake, Y to enter or exit, X to switch cameras, RB for the cable car and Menu to pause. Select opens the map. Left and right on the directional pad switch map layers. Move up or down on the directional pad to select a destination and press A to navigate or B to go back. Some browsers need a keyboard or mouse gesture to enable sound.
 
 ## Photo mode
 
 Press **P** or choose **Photo mode** from the pause menu when on foot, in a car or partway through opening a car door. The city freezes while you compose the picture. The driver stays visible in exterior photos from the cockpit. **Esc** or the photo shortcut returns to the original camera and resumes the action. You can also [start in Photo Mode](http://127.0.0.1:4173/?photo).
 
-Press **C** or click **Angle** to cycle through portrait, full-length and street views on foot. In a car, try the front wheel, driver and rear views. During entry or exit the first angle frames the open side of the car. The portrait and driver views focus on the face. The wheel view follows the front left hub, including changes in suspension height. In tight parking spaces or on steep slopes the camera moves closer or changes angle to avoid obstacles.
+Press **C** or click **Angle** to cycle through portrait, full-length and street views on foot. In a car, try the front wheel, driver, rear and rear wheel views. During entry or exit the first angle frames the open side of the car. The portrait and driver views focus on the face. The wheel views follow the left hubs, including changes in suspension height. In tight parking spaces or on steep slopes the camera moves closer or changes angle to avoid obstacles.
 
 Drag or use the arrow keys to orbit. Shift-drag or use WASD to pan, scroll or press + and − to zoom, and press R to reset. On a touchscreen, use two fingers to pan and pinch. Toggle **Grid** for thirds and **Depth** to soften the background. The depth effect uses an additional rendering pass on stills in Air. It has no effect on the simulation.
 
@@ -56,7 +60,7 @@ Try the [nighttime descent from Russian Hill](http://127.0.0.1:4173/?light=night
 
 Press **V** in free roam or open **Esc → Weather** to switch between Clear, Fog and Rain. The shortcut can be remapped. Clouds, visibility, pavement, pedestrians and sound change together over several seconds of play. The road stays wet briefly after a shower. Pausing freezes the transition. The browser remembers changes when storage is available. A direct link with `?weather=clear`, `?weather=fog` or `?weather=rain` overrides that choice for the visit.
 
-Start on [Lombard in rain](http://127.0.0.1:4173/?view=arcade&weather=rain), look across [the downtown park at noon](http://127.0.0.1:4173/?view=plaza&light=noon) or try the [estate in rain](http://127.0.0.1:4173/?view=wagon&weather=rain&camera=driver). Press **E** at the estate to look through the wet windshield. Wipers run automatically in the driver’s view. Reduced motion softens the falling rain and hides splashes and tire spray. Weather affects visibility and sound. Driving physics stay consistent across conditions.
+Start on [Lombard in rain](http://127.0.0.1:4173/?view=arcade&weather=rain), look across [the downtown park at noon](http://127.0.0.1:4173/?view=plaza&light=noon) or try the [estate in rain](http://127.0.0.1:4173/?view=wagon&weather=rain&camera=driver). Press **E** at the estate to look through the wet windshield. Wipers run automatically in the driver’s view. Reduced motion softens the falling rain and hides splashes and tire spray. Wet pavement extends a handbrake slide, dampens the tire squeal and washes away the tracks sooner.
 
 ## Graphics modes
 

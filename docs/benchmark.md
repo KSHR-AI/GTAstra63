@@ -111,13 +111,19 @@ From the project directory run `node tools/check-drive.mjs max.json air.json` wi
 
 Each JSON line reports one file. `PASS` means the recorded controls, route, sampled tire gaps (≤3 cm), rounded median callback rate, percentiles and stall count met the checks. `FAIL` identifies missed targets. `INCOMPLETE` flags missing or inconsistent data. `DIAGNOSTIC` covers smoke, accelerated, synthetic, software-rendered and other non-reference runs. Read `failures` separately from `timing` for these runs. The command exits 0 for all passes, 1 for failures and 2 if any file lacks reference evidence. Browser and device details are self-reported. Verify physical hardware and displayed frames separately.
 
+## Handbrake turn
+
+Open **Handbrake turn** in the offline companion, or use `?replay=slide&reference&quality=air` and repeat with `quality=max`. Repeat each setting with `&weather=rain&light=night`. The ten-second run takes the coupe at Russian Hill, accelerates down Hyde, pulls the handbrake into the right turn at Chestnut and brakes to a stop. The driver applies the same controls on both surfaces. The result is diagnostic only.
+
+The recording stores every 60 Hz simulation step from 344 through 450. Peak slip is the largest absolute angle between the car and its travel direction, reported in degrees. Grip recovery counts from handbrake release after step 388 to the first step when the wheels are unlocked and the slip angle stays within 0.05 radians (about 2.9 degrees) for the rest of the measured turn. It measures simulation time. Compare that with the shape of the tire tracks and the point when the chase camera comes back behind the car. The saved JSON includes `vehicle.slide` values for rear lock, slip in radians, yaw rate in radians per second and grip loss.
+
 ## Frame review
 
 For a reproducible visual inspection open `/?replay=drive&quality=max&step&capture`. This starts the driving trial paused with no report panel. Call `document.querySelector('body > canvas').renderFrame(seconds)` in ascending order with values from 0 up to but excluding 60. It advances the actual gameplay simulation at 60 Hz and draws the requested frame with the ordinary camera. Reload to rewind. This mode has no wall-clock measurement and cannot establish gameplay speed or device performance.
 
 To inspect the view over the steering wheel, add `&camera=driver` to the capture URL. Keep the default chase view for comparisons with older reference runs. To supply your own inputs frame by frame use `?record&step&capture`. Press the normal keys while the game has focus, then call `renderFrame` on the canvas to advance. The canvas method `review()` returns the last sampled pose, which may precede the current simulation tick. Both methods exist only in capture mode.
 
-Use the optional second argument of `renderFrame` to inspect a Photo Mode angle with depth blur disabled. This draws one view and restores the gameplay camera before the next simulation step. During the hill drive try `renderFrame(.9, 'Door')`, `renderFrame(2.45, 'Driver')` and `renderFrame(11.4, 'Front wheel')`. Call `renderFrame(11.4)` again for the chase view on the same tick. The other driving angle is `Rear`. On foot choose `Portrait`, `Full length` or `Street`. During a transfer use `Door`, `Front wheel` or `Rear`. Keep these close views separate from standard comparison frames.
+Use the optional second argument of `renderFrame` to inspect a Photo Mode angle with depth blur disabled. This draws one view and restores the gameplay camera before the next simulation step. During the hill drive try `renderFrame(.9, 'Door')`, `renderFrame(2.45, 'Driver')` and `renderFrame(11.4, 'Front wheel')`. Call `renderFrame(11.4)` again for the chase view on the same tick. For the handbrake turn open `?replay=slide&step&capture` and compare `renderFrame(6.39, 'Rear wheel')` with `renderFrame(6.39, 'Rear')`. On foot choose `Portrait`, `Full length` or `Street`. During a transfer use `Door`, `Front wheel` or `Rear`. Keep these close views separate from standard comparison frames.
 
 ## Blind visual review
 

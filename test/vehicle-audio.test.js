@@ -16,9 +16,10 @@ function device(){
   const mixer=createVehicleAudio(context,{},{
     gain:()=>throttle,
     lowpass:()=>filter,
+    pan:()=>({pan:{}}),
     engineTone(bus,wave){motor.setPeriodicWave(wave);return motor},
-    noise(){
-      const loop={hz:{},gain:{}}
+    noise(bus,hz,type,q){
+      const loop={bus,hz:{},gain:{},type,q}
       loops.push(loop)
       return loop
     },
@@ -154,5 +155,63 @@ test('hard corners and braking scrub tires, with less high-frequency sound on gr
     assert.ok(scrub.value>0)
     tick(0,.5)
     assert.equal(scrub.value,0)
+  }
+})
+
+test('rear tire squeal follows loss of grip, tread motion and lock across all cars',()=>{
+  for(const variant of [0,1,2]){
+    const {mixer,loops}=device()
+    const ride={variant,a:0}, p={x:0,y:0,z:0}
+    const slide={slip:0,lock:0,gripLoss:0,yawRate:1}
+    let time=0
+    function drive(speed,rough=false){
+      time+=1/60
+      mixer.drive(ride,p,speed,time,rough,false,slide)
+    }
+    drive(17)
+    slide.gripLoss=.04
+    drive(17)
+    slide.lock=1
+    drive(1)
+    const count=loops.length
+    assert.equal(count,variant ? 3:2)
+    slide.yawRate=0
+    drive(9)
+    const [ring,hiss]=loops.slice(count)
+    assert.equal(ring.type,'bandpass')
+    assert.ok(ring.q>hiss.q)
+    const slow=ring.gain.value
+    assert.ok(slow>0)
+    drive(17)
+    assert.ok(ring.gain.value>slow)
+    Object.assign(slide,{lock:0,gripLoss:.7})
+    drive(17)
+    const straight=ring.gain.value
+    slide.slip=.31
+    drive(17)
+    const lateral=ring.gain.value
+    assert.ok(lateral>straight)
+    slide.yawRate=1.1
+    drive(17)
+    assert.ok(ring.gain.value>lateral)
+    assert.ok(ring.bus.pan.value<0)
+    const outside=ring.gain.value
+    Object.assign(slide,{slip:-.31,yawRate:-1.1})
+    drive(-17,true)
+    assert.ok(ring.gain.value>0&&ring.gain.value<outside)
+    assert.ok(ring.bus.pan.value>0)
+    const pitches=new Set()
+    Object.assign(slide,{slip:1,lock:1,yawRate:3,gripLoss:1})
+    for(let i=0;i<180;i++){
+      drive(35)
+      assert.ok(ring.gain.value<=1&&hiss.gain.value<=.3)
+      assert.ok(ring.hz.value>600&&ring.hz.value<1200)
+      pitches.add(ring.hz.value)
+    }
+    assert.ok(pitches.size>100)
+    assert.equal(loops.length,count+2)
+    mixer.drive(ride,p,35,time+.1,false,false)
+    assert.equal(ring.gain.value,0)
+    assert.equal(hiss.gain.value,0)
   }
 })

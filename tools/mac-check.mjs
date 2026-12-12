@@ -6,7 +6,7 @@ const box = $('reports')
 const version = document.querySelector('meta[name=astra-build]').content
 const format = (n, digits = 1) => Number.isFinite(n) ? n.toFixed(digits) : '—'
 const labels = { PASS:'Within targets', FAIL:'Missed targets', INCOMPLETE:'Incomplete', DIAGNOSTIC:'Diagnostic only' }
-const titles = { ...cameraTitles, drive:'Hill drive', corner:'Corner loop', wharf:'Wharf round trip',
+const titles = { ...cameraTitles, drive:'Hill drive', corner:'Corner loop', wharf:'Wharf round trip', slide:'Handbrake turn',
   live:'Live recording', sustained:'Sustained play', profile:'Render passes',
   loops:'Wharf memory check · 10 loops', startup:'Startup and first input' }
 
@@ -137,12 +137,14 @@ function summarize(file, data) {
   const result = checkDrive(data)
   const { callbacks, quality, failures, diagnostic, missing, timing, profile, sustained, activities } = result
   const mismatch = quality && result.build !== version
-  const diagnosticOnly = mismatch || data?.startup !== undefined || data?.loopCount === 10
+  const diagnosticOnly = mismatch || data?.startup !== undefined || data?.loopCount === 10 || result.route === 'slide'
   const status = diagnosticOnly && result.status !== 'INCOMPLETE' ? 'DIAGNOSTIC' : result.status
   const card = $('run').content.firstElementChild.cloneNode(true)
   card.dataset.status = status
   card.querySelector('b').textContent = labels[status]
-  const name = result.kind === 'startup' && result.route !== 'live' ? titles[result.route]+' · Startup' : titles[result.kind]
+  let name = titles[result.kind]
+  if (result.kind === 'startup' && result.route !== 'live') name = titles[result.route]+' · Startup'
+  if (result.kind === 'profile' && result.route === 'slide') name = titles.slide+' · '+name
   const title = quality ? name+' · '+quality.toUpperCase()+(data.smoke === true ? ' · Smoke' : '') : 'Unknown report'
   card.querySelector('h3').textContent = title
   const buffer = Number.isSafeInteger(data?.width) && Number.isSafeInteger(data?.height) ?
@@ -167,6 +169,8 @@ function summarize(file, data) {
 
   const grid = card.querySelector('.stats')
   const stat = (label,value) => measurement(grid,label,value)
+  if (Number.isFinite(result.peakSlipDeg)) stat('Peak lateral slip', format(result.peakSlipDeg)+'°')
+  if (Number.isFinite(result.recoveryMs)) stat('Grip recovery after release', format(result.recoveryMs, 0)+' ms')
   if (callbacks && !functional && status !== 'INCOMPLETE') {
     stat('Median callbacks/s', format(callbacks.medianFps))
     stat('p95 (ms)', format(callbacks.p95ms))

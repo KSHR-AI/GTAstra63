@@ -54,7 +54,7 @@ export function engineRPM(variant,speed,gear=nextGear(variant,speed),time=0,load
 
 // Revoice the one driver oscillator when a car changes. No oscillators or
 // sampled loops per parked car. All three cars use the same output chain.
-export function createVehicleAudio(context,output,{gain,lowpass,noise,engineTone,target}){
+export function createVehicleAudio(context,output,{gain,lowpass,noise,engineTone,pan,target}){
   const waves=profiles.map(({partials})=>context.createPeriodicWave(
     new Float32Array(partials.length),new Float32Array(partials)))
   const body=context.createBiquadFilter()
@@ -65,10 +65,45 @@ export function createVehicleAudio(context,output,{gain,lowpass,noise,engineTone
   const throttle=gain(body), filter=lowpass(throttle,230)
   const motor=engineTone(filter,waves[0])
   const intake=noise(body,370,'bandpass'), tires=noise(body,570)
-  let variant=0, gear=0, load=0, scrub
+  let variant=0, gear=0, load=0, scrub, squeal
   let shiftAt=-Infinity, liftAt=-Infinity, upshift=false
   const mix={}
   const previous={ride:null,x:0,y:0,z:0,time:0,speed:0,heading:0}
+
+  function releaseTires(){
+    if(!squeal)return
+    target(squeal.ring.gain,0,.042)
+    target(squeal.hiss.gain,0,.064)
+  }
+
+  function slideTires(slide,v,time,rough,inside,wet){
+    // Turning alone still uses the regular rolling and cornering sounds.
+    const loss=unit(((slide?.gripLoss??0)-.06)/.94)
+    const lock=unit(slide?.lock??0)
+    const speed=unit((v-1.8)/11)
+    if(!speed||(!loss&&!lock))return releaseTires()
+    // Estimate sideways tread speed at the rear axle. A locked wheel
+    // also drags along the road, even before the tail steps sideways.
+    const slip=Math.sin(slide.slip??0), yaw=slide.yawRate??0
+    const sideways=unit((v*Math.abs(slip)+1.38*Math.abs(yaw))/10)
+    const drag=.42*lock+loss*(.18+.4*sideways)
+    // Two bands of the shared noise field give a fluttering tire resonance
+    // and a wider, less tonal edge. Allocate once on the first slide.
+    if(!squeal){
+      const position=pan(body)
+      squeal={position,ring:noise(position,840,'bandpass',42),hiss:noise(position,1700,'bandpass',8)}
+    }
+    const {position,ring,hiss}=squeal
+    const flutter=23*Math.sin(31*time)+16*Math.sin(47*time)+9*Math.sin(73*time)
+    const pitch=660+185*speed+201*sideways+68*lock+flutter
+    const amount=drag*speed*(rough ? .4:1)
+    // The rear swings left when the nose points right of travel.
+    target(position.pan,-.32*Math.tanh(slip*2+yaw*.25)*(inside ? .5:1),.055)
+    target(ring.hz,pitch*(1-.14*wet),.021)
+    target(hiss.hz,pitch*(1.87+.6*wet),.038)
+    target(ring.gain,amount*(1-.74*wet)*(inside ? .54:1),.022)
+    target(hiss.gain,amount*(.22+.08*wet)*(inside ? .25:1),.032)
+  }
 
   function select(id){
     if(variant===id)return
@@ -87,6 +122,7 @@ export function createVehicleAudio(context,output,{gain,lowpass,noise,engineTone
     target(intake.gain,0)
     target(tires.gain,0)
     if(scrub)target(scrub.gain,0)
+    releaseTires()
   }
 
   // Preserve the original coupe response for direct engine() calls too.
@@ -102,9 +138,10 @@ export function createVehicleAudio(context,output,{gain,lowpass,noise,engineTone
     target(intake.gain,.018+load*.134)
   }
 
-  function drive(ride,p,speed,time,rough,inside){
+  function drive(ride,p,speed,time,rough,inside,slide,wet=0){
     const id=ride.variant===1||ride.variant===2?ride.variant:0
     const dt=time-previous.time, v=Math.abs(speed)
+    slideTires(slide,v,time,rough,inside,unit(wet))
     // On high refresh displays several renders may share one physics tick.
     // Keep the latest throttle, shift and scrub envelopes until time advances.
     if(id&&dt===0&&previous.ride===ride&&variant===id&&previous.inside===inside){

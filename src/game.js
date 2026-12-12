@@ -29,7 +29,9 @@ import {setupGraphics} from './graphics.js'
 import {createGpuProfile} from './gpu-profile.js'
 import {createStartup,tenTrips} from './startup.js'
 import {installCrowdRenderer} from './crowd-renderer.js'
-import {vehicleMotion} from './vehicle-motion.js'
+import {createTraction} from './vehicle-motion.js'
+import {tireTracks} from './tire-tracks.js'
+import {tireSmoke} from './tire-smoke.js'
 import {park} from './vehicle-directory.js'
 import {installRoadDrivers,roadDriverId} from './road-drivers.js'
 import {districtLight} from './district-light.js'
@@ -135,6 +137,14 @@ const updateDrivers=installRoadDrivers(scene,cars)
 const updateUmbrellas=installUmbrellas(scene,crowd)
 const precipitation=drizzle(scene,cars)
 const pavement=wetReflections(scene)
+const slide=createTraction()
+const tracks=tireTracks(scene,ground)
+const smoke=tireSmoke(scene,ground)
+function stepTires(){
+ const active=transfer?null:ride
+ tracks.step(active,time,slide.gripLoss,weather.wet.value)
+ smoke.step(active,time,slide.gripLoss,weather.wet.value,settings.reduced)
+}
 function pedestrian(x,z,dir,alongX=false,route=null,id=crowd.length%6+1){
  const obj=person(id)
  scene.add(obj);obj.position.set(x,0,z)
@@ -188,6 +198,9 @@ function restore(data,restartTrip=false){
  awaitingPassenger=false
  leaveStand()
  drivingView.detach()
+ slide.reset()
+ tracks.clear()
+ smoke.clear()
  recent=data.recent?.slice()??[]
  inside=data.inside??(params.get('camera')==='driver')
  atlas.reset()
@@ -325,7 +338,7 @@ const session=createRecorder({renderer,camera,scene,cars,player,build:BUILD_ID,s
 })
 function updateAudio(focus=document.hasFocus()&&!paused&&!lost&&!document.hidden){
  mix({p:ride?.p??player.position,yaw:scope.active?scope.yaw:yaw,ride,inside,cars,tram,boats:scene.userData.boats,
-  baristaTime:scene.userData.baristaTime,speed,time,focus,weather,volume:settings.volume})
+  baristaTime:scene.userData.baristaTime,speed,time,focus,weather,slide,volume:settings.volume})
 }
 
 function nearest(best=5.2){
@@ -374,6 +387,7 @@ function interact(){
   yaw=ride.a;pitch=.19
  }
  doorBlockedUntil=0
+ slide.reset()
  steering=speed=jump=vertical=aim=0
 }
 function refill(){
@@ -402,7 +416,12 @@ function shoot(){
  flash.position.copy(end);beam.geometry.setFromPoints([start,end]);beam.geometry.computeBoundingSphere()
  pitch=clamp(pitch-.025,-.65,.85)
 }
-const keyCode=e=>e.code||(/^[a-z]$/i.test(e.key)?'Key'+e.key.toUpperCase():e.key==='Shift'?'ShiftLeft':e.key)
+function keyCode(e){
+ if(e.code)return e.code
+ if(e.key===' ')return 'Space'
+ if(e.key==='Shift')return 'ShiftLeft'
+ return /^[a-z]$/i.test(e.key)?'Key'+e.key.toUpperCase():e.key
+}
 function leap(){
  if(!ride&&!transfer&&!tram.riding&&!jump){vertical=6;sound('jump')}
 }
@@ -533,6 +552,7 @@ function update(dt){
    if(pad?.throttle)scope.turn(pad.throttle*dt)
    scope.follow(dt,settings.reduced)
    time+=dt
+   stepTires()
    player.userData.animate(time,0)
    traffic.update({dt,time,ride,transfer,p:player.position,camera,replay})
    journey.tick(dt,time,true)
@@ -569,27 +589,31 @@ function update(dt){
   }
  }else if(ride){
  const before=speed
- const motion=vehicleMotion(ride,speed,steering,f,r,held('Space')||pad?.brake,dt)
+ const handbrake=held('ShiftLeft','ShiftRight')||pad?.handbrake
+ const motion=slide.step(ride,speed,steering,f,r,held('Space')||pad?.brake,handbrake,weather.wet.value,dt)
  speed=motion.speed
  steering=motion.steering
  const previousAngle=ride.a
  ride.a=motion.heading
- if(!lookDelay&&!held('Aim','Fire','KeyX','KeyZ'))yaw+=Math.atan2(Math.sin(ride.a-yaw),Math.cos(ride.a-yaw))*(1-Math.exp(-dt*6))
+ // Hold the road ahead in view while the car rotates under the camera.
+ const follow=ride.a-slide.slip*(inside ? .47 : .77)
+ if(!lookDelay&&!held('Aim','Fire','KeyX','KeyZ'))yaw+=Math.atan2(Math.sin(follow-yaw),Math.cos(follow-yaw))*(1-Math.exp(-dt*6))
  if(inside){
   const offset=Math.atan2(Math.sin(yaw-ride.a),Math.cos(yaw-ride.a))
   yaw=ride.a+clamp(offset,-1.24,1.24)
   pitch=clamp(pitch,-.33,.59)
  }
- const next=p.clone().addScaledVector(new V(Math.sin(ride.a),0,-Math.cos(ride.a)),speed*dt)
+ const next=p.clone().addScaledVector(new V(Math.sin(motion.course),0,-Math.cos(motion.course)),speed*dt)
  const barrier=wall(next.x,next.z,2.2,ride.a)
  if(barrier||traffic.blocked(next,ride)){
  ride.a=previousAngle
+ slide.reset()
  session?.collision(barrier?'wall':'car')
  if(Math.abs(speed)>4)sound('crash')
  speed*=-.32
  }else p.copy(next)
  pose(ride)
- ride.obj.userData.drive(dt,speed,steering,clamp((speed-before)/dt,-24,14))
+ ride.obj.userData.drive(dt,speed,steering,clamp((speed-before)/dt,-24,14),slide)
  player.userData.animate(time,0,false,false,0,1)
  }else{
  const move=new V(r,0,-f).normalize().applyAxisAngle(new V(0,1,0),-yaw)
@@ -609,6 +633,7 @@ function update(dt){
  const slope=ground(p.x+strideX,p.z+strideZ)-ground(p.x,p.z)
  player.userData.animate(time,speed,jump>0,aiming,slope)
  }
+ stepTires()
  if(awaitingPassenger){
   awaitingPassenger=!ride&&!transfer&&!tram.riding&&Math.hypot(p.x-startX,p.z-startZ)<.5
   if(awaitingPassenger)tram.dwell=2.5
@@ -633,7 +658,7 @@ function update(dt){
   turning:lookDelay>0||held('KeyX','KeyZ')})
  }
  showAim=aiming
- session?.afterStep({ride,transfer,speed,yaw,pitch,steering,tram})
+ session?.afterStep({ride,transfer,speed,yaw,pitch,steering,tram,slide})
 }
 let finish,reviewLens
 districtLight(scene)
@@ -710,7 +735,7 @@ function frame(now){
     const route=atlas.tick(p,yaw,ride,time)
     const onFoot=!ride&&!transfer&&!jump
     hud(p,yaw,ride,speed,ammo,reload,showAim,transfer?null:nearest(),cars,parks,windingCenter,menu.label,!!pad,
-     route,journey.status(time,onFoot),onFoot&&standAt(p),transfer,time<doorBlockedUntil)
+     route,journey.status(time,onFoot),onFoot&&standAt(p),transfer,time<doorBlockedUntil,slide.lock>0)
    }
    scene.userData.seconds=time
    updateAudio()

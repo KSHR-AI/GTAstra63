@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Script } from 'node:vm'
+import { createSlideDrive, releaseTurn, startTurn, stopTurn } from '../src/slide-drive.js'
 import { macCheckPage } from '../tools/portable.mjs'
 
 const build = '0123456789abcdef'
@@ -50,6 +51,32 @@ async function review(...reports) {
   }
   return cards.map(card=>card.visible)
 }
+
+test('handbrake cards show only measured slip and grip recovery, including profiled runs',async()=>{
+  // Synthetic samples deliberately conflict with the unverified JSON summary.
+  const inputs=[],poses=[],keys=new Set(),drive=createSlideDrive()
+  for(let i=0;i<600;i++){
+    drive(i,keys,()=>{})
+    const held=[...keys].sort()
+    if(inputs.at(-1)?.keys.join()!==held.join())inputs.push({step:i,keys:held})
+    const step=i+1, position=[22,0,0], mode=step===1?'walk':step<140?'enter':'drive'
+    const lock=Number(step>startTurn&&step<=releaseTurn)
+    const slip=step>startTurn&&step<releaseTurn+19 ? .477 : 0
+    poses.push({step,position,mode,speed:step<=stopTurn?18:0,visible:true,camera:{position,yaw:0},
+      vehicle:mode==='walk'?null:{id:0,gaps:[0,0,0,0],slide:{lock,slip,yawRate:0,gripLoss:lock}}})
+  }
+  const data={schema:1,build,quality:'air',route:'slide',seconds:10,steps:600,stepHz:60,
+    smoke:false,accelerated:false,warnings:[],poses,inputs,peakSlipDeg:999,recoveryMs:999}
+  const noGrip=structuredClone(data)
+  noGrip.warnings.push('Render profiling enabled')
+  noGrip.poses[stopTurn-1].vehicle.slide.slip=.2
+  const [slide,profile] = await review(data,noGrip)
+  assert.match(slide,/Handbrake turn · AIR/)
+  assert.match(slide,/Peak lateral slip 27\.3°/)
+  assert.match(slide,/Grip recovery after release 317 ms/)
+  assert.match(profile,/Handbrake turn · Render passes · AIR/)
+  assert.doesNotMatch(profile,/Grip recovery|999/)
+})
 
 const MiB = 1048576
 function sample(elapsedMs,glBytes=null) {

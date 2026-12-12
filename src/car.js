@@ -773,18 +773,33 @@ export function cullCars(scene,camera,cars) {
 }
 
 function suspension(shell,wheels,steeringWheel,lamps,tireSink,frontAxes) {
-  let rotation=0,steering=0,pitch=0,roll=0
+  let steering=0,pitch=0,roll=0
   let pitchRate=0,rollRate=0
   const limit=T.MathUtils.clamp
+  const rotation=new Float64Array(4)
   const wheelHeights=new Float32Array(4)
-  function updateWheels() {
+  function updateWheels(dt=0,speed=0,slide) {
+    // Heading minus course is positive when the nose points right of
+    // the velocity. Add the yaw velocity at each hub before projecting
+    // onto its rolling direction. Ordinary four-argument drives keep
+    // the recorded centreline distance on every wheel.
+    const slip=slide?.slip??0,yaw=slide?.yawRate??0
+    const forward=slip?speed*Math.cos(slip):speed
+    const across=yaw*axle-(slip?speed*Math.sin(slip):0)
+    const rearRoll=1-limit(slide?.lock??0,0,1)
     // Inside front wheel turns more tightly. Flip the left wheels to put
     // their polished faces outwards and compensate for the reversed axle.
     for(let i=0;i<4;i++) {
       const side=i%2?1:-1,front=i<2
       const turn=front?Math.atan2(Math.sin(steering),Math.cos(steering)-side*.30*Math.sin(steering)):0
+      if(dt && speed){
+        let rolling=forward-side*track*yaw
+        if(!front)rolling*=rearRoll
+        else if(yaw || slip)rolling=rolling*Math.cos(turn)+across*Math.sin(turn)
+        rotation[i]=(rotation[i]-dt*rolling/radius)%(2*Math.PI)
+      }
       pose.position.set(side*track,radius+wheelHeights[i],front?-axle:axle)
-      pose.rotation.set(side*rotation,(side<0?Math.PI:0)-turn,0,'YXZ')
+      pose.rotation.set(side*rotation[i],(side<0?Math.PI:0)-turn,0,'YXZ')
       pose.updateMatrix()
       wheels.setMatrixAt(i,pose.matrix)
       // Corner spring travel includes the residual twist after fitting
@@ -806,18 +821,23 @@ function suspension(shell,wheels,steeringWheel,lamps,tireSink,frontAxes) {
     wheelHeights[3]=rr
     updateWheels()
   }
-  function drive(dt,speed=0,steer=0,acceleration=0) {
+  function drive(dt,speed=0,steer=0,acceleration=0,slide) {
     lamps.brake.value=limit((speed<0?acceleration:-acceleration)*.18-.24,0,1)
     if(!speed && !steer && !acceleration && Math.abs(steering)+Math.abs(pitch)+Math.abs(roll)+
         Math.abs(pitchRate)+Math.abs(rollRate)<.0001)return
-    rotation=(rotation-dt*speed/radius)%(2*Math.PI)
     const lock=limit(steer,-1,1)*.5/(1+Math.abs(speed)*.06)
     steering=T.MathUtils.damp(steering,lock,14,dt)
     lamps.steer=steering
     steeringWheel.rotation.z=-steering*5
     // Damped body springs. Short substeps keep the suspension stable at low FPS.
     const fore=limit(acceleration*.00155,-.021,.019)
-    const lateral=limit(Math.tan(steering)*speed*speed*.0013,-.028,.028)
+    let lateral=limit(Math.tan(steering)*speed*speed*.0013,-.028,.028)
+    if(slide?.slip){
+      // Once the rear steps out, countersteer needn't reverse the body
+      // load. Blend toward the smaller lateral force of sliding tires.
+      const load=limit(speed*((slide.yawRate??0)+4*Math.sin(slide.slip))*.001,-.017,.017)
+      lateral=T.MathUtils.lerp(lateral,load,T.MathUtils.smoothstep(Math.abs(slide.slip),0,.38))
+    }
     for(let t=dt;t>0;t-=.016) {
       const h=Math.min(t,.016)
       pitchRate+=((fore-pitch)*218-pitchRate*19)*h
@@ -827,7 +847,7 @@ function suspension(shell,wheels,steeringWheel,lamps,tireSink,frontAxes) {
     }
     shell.rotation.set(pitch,0,roll)
     shell.position.set(.42*Math.sin(roll),0,-.42*Math.sin(pitch))
-    updateWheels()
+    updateWheels(dt,speed,slide)
   }
   updateWheels()
   return {drive,contact,wheelHeights}
