@@ -1,5 +1,5 @@
 import {BufferGeometry,Color,Float32BufferAttribute,Uint16BufferAttribute,MathUtils} from 'three'
-import {bankFinish,bankV,reservoirBank,sideBank,sideGrade,cornerPlinth} from './reservoir-bank.js'
+import {bankFinish,bankV,reservoirBank,sideBank,sideGrade,cornerPlinth,inlet} from './reservoir-bank.js'
 import {height} from './street-surface.js'
 import {southEnd,southWidth,southStreets} from './south-ridge.js'
 
@@ -128,7 +128,10 @@ function panels(submit){
 
 export function sideBanks(submit){
   const {quad,flush}=panels(submit)
-  for(const side of [-1,1])sideBank(quad,side)
+  for(const side of [-1,1]){
+    sideBank(quad,side)
+    submit(inlet(side))
+  }
   flush()
 }
 

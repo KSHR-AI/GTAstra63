@@ -97,3 +97,23 @@ test('both side streets support the houses and leave the lowest sashes visible',
     }
   }
 })
+
+test('the inlet turns back into the hills and stays below the rear yards',()=>{
+  const banks=[]
+  sideBanks(geometry=>banks.push(new Mesh(geometry)))
+  for(const side of [-1,1]){
+    // Look along the water from the opposite bank. Two rocky spurs
+    // frame a cove and the end of the ridge recedes behind both.
+    const coast=x=>new Raycaster(new Vector3(side*x,0,300),new Vector3(0,0,1))
+      .intersectObjects(banks)[0].point.z
+    assert.ok(coast(233)+15<coast(274))
+    assert.ok(coast(301)+12<coast(274))
+    assert.ok(coast(370)>coast(301)+35)
+    // The widest rear house extends 15 cm past the usual lot line.
+    for(const z of [435,443,451]){
+      const ray=new Raycaster(new Vector3(side*208.15,40,z),new Vector3(0,-1,0))
+      const ground=ray.intersectObjects(banks)[0]
+      assert.equal(Math.round(ground.uv.y*8),3,'missing paving or ridge through yard')
+    }
+  }
+})

@@ -1,4 +1,4 @@
-import {MathUtils} from 'three'
+import {Color,Float32BufferAttribute,MathUtils,PlaneGeometry,Uint16BufferAttribute} from 'three'
 import {height} from './street-surface.js'
 import {southWidth,southEnd} from './south-ridge.js'
 
@@ -201,15 +201,11 @@ export function sideBank(quad,side){
   }
   const p=(x,y,z)=>[side*x,y,z]
   const edge=z=>p(southWidth,height(side*southWidth,z)-.07,z)
-  const lot=(x,i,z)=>p(x,sideGrade(side,x,i),z)
+  // Flare the middle yards to support the furthest projecting house.
+  const rear=z=>z===433||z===453?209:208
+  const lot=(x,i,z)=>p(x===208?rear(z):x,sideGrade(side,x,i),z)
   const road=(x,i,z)=>p(x,sideGrade(side,x,i)-(i===6?0:.58),z)
   const lip=(x,i,z)=>p(x,sideGrade(side,x,i)-(i===6?0:.36),z)
-  const hill=(x,z)=>p(x,height(side*x,z)-.07-46*(1-MathUtils.smoothstep(z,311,438)),z)
-  // Carry the rear edge of each cut out to the natural shoulder.
-  function shoulder(f,b,near,far){
-    span(far,hill(274,b),hill(274,f),near,0x716e4e)
-    span(hill(274,b),hill(380,b),hill(380,f),hill(274,f),0x716e4e)
-  }
   // Hold the mouth of the inlet open to the moorings. Start the lane
   // on a low apron above the water instead of planting houses in it.
   const quay=370
@@ -217,8 +213,6 @@ export function sideBank(quad,side){
   for(const b of [311,333,352,quay]){
     const toe=z=>z===quay?road(134,0,z):p(151,-5,z)
     span(edge(b),toe(b),toe(f),edge(f),0x726750,slope)
-    span(toe(b),hill(208,b),hill(208,f),toe(f),0x76684f)
-    shoulder(f,b,hill(208,f),hill(208,b))
     f=b
   }
   for(let i=1;i<=6;i++){
@@ -234,9 +228,7 @@ export function sideBank(quad,side){
       const below=x=>i===1?p(x,-3,f):lot(x,i-1,f)
       span(below(r),below(l),lot(l,i,f),lot(r,i,f),0x786a58,stone,.46)
     }
-    shoulder(f,b,lot(208,i,f),lot(208,i,b))
-    const foot=i===1?hill(208,f):lot(208,i-1,f)
-    span(hill(274,f),foot,lot(208,i,f),hill(274,f),0x70644c)
+    span(p(rear(b),-3,b),p(rear(f),-3,f),lot(208,i,f),lot(208,i,b),0x786a58,stone)
     // Short stoops run up the grade from the sidewalk. Return the
     // exposed stringer into the landing and pin the iron rail to it.
     if(i>=2&&i<=5){
@@ -266,4 +258,36 @@ export function sideBank(quad,side){
     const deck=x===134?road:lip
     span(p(r,-3,quay),p(x,-3,quay),deck(x,0,quay),deck(r,0,quay),0x726858,stone)
   }
+}
+
+// Share the rock shelf and grass crest vertices across the coves.
+// The inland edge matches the two outer Reservoir panels exactly.
+export function inlet(side){
+  // Distance from Hyde, waterline Z, crest height.
+  const profile=[[208,388,2],[221,388,9],[233,373,14],[244,377,11],
+    [258,394,24],[274,404,33],[289,403,30],[301,386,24],[311,393,20],
+    [325,410,28],[338,403,29],[355,424,23],[370,436,14],[380,464,12]]
+  if(side<0)profile.reverse()
+  const g=new PlaneGeometry(1,1,profile.length-1,4)
+  const pos=g.attributes.position,colors=new Float32Array(3*pos.count)
+  for(const [i,[x,z,rise]] of profile.entries()){
+    const l=x<274?208:274,r=x<274?274:380
+    const y=u=>height(side*u,southEnd)-.07
+    const h=side<0?rise:rise*.83
+    const spur=Math.sin(x*1.35+side)
+    function point(row,v,t,color){
+      const k=i+row*profile.length
+      pos.setXYZ(k,side*x,v,t)
+      new Color(color).toArray(colors,k*3)
+    }
+    point(0,-2,z-6,0x202429)
+    point(1,Math.min(h*.48,3+spur*1.8),z,spur>0?0x554f46:0x414448)
+    point(2,h*(.58+.19*spur),z+7+spur*5,spur<0?0x4a5630:0x897e51)
+    point(3,h,z+11+h,spur<0?0x858440:0x44532f)
+    point(4,MathUtils.lerp(y(l),y(r),(x-l)/(r-l)),southEnd,0x465139)
+  }
+  g.setAttribute('color',new Float32BufferAttribute(colors,3))
+  g.setAttribute('uv',new Uint16BufferAttribute(pos.count*2,2,true))
+  g.computeVertexNormals()
+  return g
 }
