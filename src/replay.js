@@ -37,16 +37,20 @@ export function recordingConditions(query) {
   return conditions
 }
 
+// Revision 2 retimes pedals for signed grades and braking distance.
+// All graphics presets share the same simulation and 60 Hz inputs.
+export const handlingRevision=2
+
 // The drive operates on the same key set and interaction handler as free roam.
 // Cues are zero-based at 60 Hz, including the one-tick entry and exit presses.
 const cues = [
   [0, 'KeyW', 'KeyD'], [20, 'KeyW'], [29], [30, 'KeyE'], [31],
   // Back up, steer into the lane and climb to the crest.
   [162, 'KeyS'], [231, 'KeyS', 'KeyA'], [238, 'KeyS'], [254, 'KeyS', 'KeyD'],
-  [261, 'KeyS'], [282, 'Space'], [342, 'KeyW'], [462, 'Space'],
+  [261, 'KeyS'], [278, 'Space'], [342, 'KeyW'], [458, 'Space'],
   // Alternate power and coast through the cross streets, then brake at the wharf.
-  ...Array.from({length: 8}, (_, i) => [[522 + 210*i, 'KeyW'], [642 + 210*i]]).flat(),
-  [2202, 'KeyW'], [2322, 'Space'], [2430, 'KeyE'], [2431],
+  ...[610,802,1021,1228,1440,1656,1866,2079].flatMap((lift,i)=>[[522+210*i,'KeyW'],[lift]]),
+  [2196, 'KeyW'], [2297, 'Space'], [2430, 'KeyE'], [2431],
   // Head onto the pier. Look back uphill, then turn to the water.
   [2550, 'KeyW', 'ShiftLeft'], [2994, 'KeyW'], [3130],
   [3138, 'KeyX'], [3224], [3330, 'KeyZ'], [3416]

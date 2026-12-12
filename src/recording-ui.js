@@ -10,7 +10,8 @@ function download(report) {
   const weather = report.weather === 'clear' ? '' : '-'+report.weather
   const light = ['night','noon','sunset','cycle'].includes(report.light) ? '-'+report.light : ''
   const run = report.loopCount ? '-x'+report.loopCount : report.startup ? '-startup-'+report.startup.cache : ''
-  link.download = `astra-${report.route}-${report.quality}${weather}${light}${run}-${report.started.replace(/[:.]/g, '-')}.json`
+  const revision = report.handlingRevision ? '-v'+report.handlingRevision : ''
+  link.download = `astra-${report.route}${revision}-${report.quality}${weather}${light}${run}-${report.started.replace(/[:.]/g, '-')}.json`
   document.body.append(link)
   link.click()
   link.remove()
@@ -67,6 +68,7 @@ export function createPanel(route, seconds, loopCount) {
       const { weather, light } = report
       if (quality === 'max') dialog.querySelector('[name="machine"]').placeholder = 'MacBook Pro M5 Max 32 GB'
       summary.append(`${quality.toUpperCase()} · ${width} × ${height} · ${weather} · ${light}`, document.createElement('br'), timing)
+      if (report.handlingRevision) summary.append(' · Handling v'+report.handlingRevision)
       if (report.type === 'camera') {
         summary.append(document.createElement('br'), 'Camera comparison · Diagnostic only')
       } else if (route === 'slide') {

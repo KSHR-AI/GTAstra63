@@ -112,6 +112,10 @@ Run the same production build on both 32 GB MacBooks. Test Chrome and Safari on 
 
 ## Trace conventions
 
+**Handling revision 2** adds grade response, gives the foot brake priority and requires a stop before leaving the car. The hill, wharf and corner scripts retime pedal inputs and the corner turn. The slide starts accelerating at step 176 instead of 162. The slide sampling window, door steps, trip lengths and reference buffers are unchanged. Both presets replay the same controls through the ordinary drivetrain.
+
+Driving JSON keeps schema 1 and adds `handlingRevision: 2`. Compare runs from the same build, revision, route and conditions. Earlier untagged recordings are revision 1. Use their original checker for historical grading. The current checker flags mismatched revisions as diagnostic and checks inputs against the current script, so an older run can also show changed controls.
+
 The simulation advances at 60 Hz with traffic seed 630. `inputs` lists held control changes before each zero-based step. Carry the previous state until the next change. `events` captures live edges, look deltas and controller changes. Up to 240,000 events are retained, with overflow counted by `droppedEvents`. The built-in hill, corner and wharf drives replay inputs. Live exports are diagnostic data.
 
 `poses` records the first update, movement mode changes, sampled collisions and regular snapshots at 10 Hz during all three drives and short live runs or 2 Hz during 30-minute live runs. Pose step numbers count completed updates. For a collision at zero-based step 120, inspect the pose at step 121. `collisions` counts blocked motion reports and retains the first 512 samples.
@@ -140,7 +144,7 @@ For a reproducible visual inspection open `/?replay=drive&quality=max&step&captu
 
 To inspect the view over the steering wheel, add `&camera=driver` to the capture URL. Add `&camera=first` instead to follow the walker through the door into the cockpit and back out on foot. On the hill drive, inspect the handle at tick 57, the opening mirror at tick 88, the road at tick 648 and the pier on foot at tick 2660. These camera overrides mark scripted drives as diagnostic. Keep the default chase view for comparisons with older reference runs.
 
-To supply your own inputs frame by frame use `?record&step&capture`. Press the normal keys while the game has focus, then call `renderFrame` on the canvas to advance. The canvas method `review()` returns the last sampled pose, which may precede the current simulation tick. Both methods exist only in capture mode.
+To supply your own inputs frame by frame use `?record&step&capture`. Press the normal keys while the game has focus, then call `renderFrame` on the canvas to advance. The canvas method `review()` returns the last sampled pose, which may precede the current simulation tick. For a scripted capture, `reviewTrace()` returns a copy of the full trace up to that step. To check parity, use `&reference&step&capture` on both presets, advance to the same step and compare `JSON.stringify(canvas.reviewTrace())`. These methods exist only in capture mode.
 
 Use the optional second argument of `renderFrame` to inspect a Photo Mode angle with depth blur disabled. This draws one view and restores the gameplay camera before the next simulation step. During the hill drive try `renderFrame(.9, 'Door')`, `renderFrame(2.45, 'Driver')` and `renderFrame(11.4, 'Front wheel')`. Call `renderFrame(11.4)` again for the chase view on the same tick. For the handbrake turn open `?replay=slide&step&capture` and compare `renderFrame(6.39, 'Rear wheel')` with `renderFrame(6.39, 'Rear')`. On foot choose `Portrait`, `Full length` or `Street`. During a transfer use `Door`, `Front wheel` or `Rear`. Keep these close views separate from standard comparison frames.
 

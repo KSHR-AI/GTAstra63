@@ -1,4 +1,4 @@
-import { createDrive } from '../src/replay.js'
+import { createDrive, handlingRevision } from '../src/replay.js'
 import { cornerSpawn, createCornerDrive } from '../src/corner-drive.js'
 import { createWharfDrive } from '../src/wharf-drive.js'
 import { createSlideDrive, measureSlide, releaseTurn, stopTurn } from '../src/slide-drive.js'
@@ -442,6 +442,12 @@ export function checkDrive(report) {
   result.quality = quality
   result.build = filled(build) ? build : null
   result.route = route
+  if (!camera) {
+    result.handlingRevision = report.handlingRevision ?? 1
+    if (result.handlingRevision !== handlingRevision) {
+      diagnostic.push('Different handling revision. Check with the matching game build.')
+    }
+  }
   result.kind = long ? 'sustained' : route
   result.weather = condition(report, 'weather', ['clear','fog','rain','coast'])
   result.light = condition(report, 'light', ['afternoon','noon','sunset','night','cycle'])

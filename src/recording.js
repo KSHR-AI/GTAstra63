@@ -3,7 +3,7 @@ import { track, axle } from './car-model.js'
 import { ground } from './world.js'
 import { createCornerDrive } from './corner-drive.js'
 import { createWharfDrive } from './wharf-drive.js'
-import { createDrive, drive, recording, recordingConditions, stress, corner, wharf, slideRoute } from './replay.js'
+import { createDrive, handlingRevision, drive, recording, recordingConditions, stress, corner, wharf, slideRoute } from './replay.js'
 import { createSlideDrive, startTurn, stopTurn, measureSlide } from './slide-drive.js'
 import { frameStats, sustainedStats, resourceStats } from './performance.js'
 import { createPanel } from './recording-ui.js'
@@ -45,7 +45,7 @@ export function createTrace({ player, camera, cars, seconds, scripted, circuit=f
   const cadence = !scripted && seconds > 90 ? 30 : 6
   const feet = ['foot-1', 'foot1'].map(name => player.getObjectByName(name)).filter(Boolean)
   const trace = {
-    steps: 0, stepHz: 60, inputs, events, poses, collisions, droppedEvents: 0,
+    steps: 0, stepHz: 60, handlingRevision, inputs, events, poses, collisions, droppedEvents: 0,
     start: vector(player.position),
     ...(route==='wharf'?{vehicleCount:cars.length}:{}),
     vehicles: cars.map(({p, a, auto, variant}, id) => ({ id, position: vector(p), heading: a,

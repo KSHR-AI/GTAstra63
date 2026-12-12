@@ -15,7 +15,9 @@ const cues = [
   [5024], [5032, 'KeyW'], [5274], [5281, 'KeyW'], [5487],
 
   // Steer into the west curb, straighten up, brake and step out.
-  [5566, 'KeyD'], [5582], [5632, 'KeyA'], [5648], [5672, 'Space'], [5797, 'KeyE'], [5798],
+  [5566, 'KeyD'], [5582], [5632, 'KeyA'], [5648],
+  // Feather the foot brake before the final stop.
+  [5670, 'Space'], [5676], [5691, 'Space'], [5797, 'KeyE'], [5798],
 
   // Walk around the wagon and return to the starting view down Hyde.
   [5928, 'KeyX'], [5971], [6030, 'KeyS', 'KeyA'], [6063],

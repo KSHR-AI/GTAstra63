@@ -33,7 +33,7 @@ import {clipPanel} from './clip-panel.js'
 import {createGpuProfile} from './gpu-profile.js'
 import {createStartup,tenTrips} from './startup.js'
 import {installCrowdRenderer} from './crowd-renderer.js'
-import {createTraction} from './vehicle-motion.js'
+import {createTraction,stoppedForExit} from './vehicle-motion.js'
 import {tireTracks} from './tire-tracks.js'
 import {tireSmoke} from './tire-smoke.js'
 import {park,vehicleName} from './vehicle-directory.js'
@@ -151,7 +151,7 @@ const [startX,startZ,startYaw=0,startPitch=.155]=corner
  : Object.hasOwn(views,spawn)?views[spawn]:[-1.6,74]
 player.position.set(startX,ground(startX,startZ)+.02,startZ)
 player.visible=!replay
-let transfer=null, doorBlockedUntil=0, steering=0, lookDelay=0, recent=[]
+let transfer=null, doorBlockedUntil=0, brakeHintUntil=0, steering=0, lookDelay=0, recent=[]
 
 let ride=null,yaw=startYaw,pitch=startPitch,speed=0,time=0,ammo=12,reload=0,aim=0,fire=0
 player.rotation.y=-yaw
@@ -315,7 +315,7 @@ function restore(data,restartTrip=false){
  if(transfer)transfer.car.obj.userData.door(transfer.side,0)
  if(transfer?.exit)transfer.car.obj.userData.door(transfer.exit.side,0)
  transfer=null
- doorBlockedUntil=0
+ doorBlockedUntil=brakeHintUntil=0
  scene.add(player)
  player.visible=true
  player.rotation.set(0,-data.yaw,0)
@@ -495,6 +495,11 @@ function interact(){
  }
  const vehicle=ride||nearest()
  if(!vehicle)return
+ if(ride&&!stoppedForExit(speed)){
+  brakeHintUntil=time+2
+  return
+ }
+ brakeHintUntil=0
  const route=passage(vehicle,ride?ride.p:player.position,cars,clearance,tram)
  if(!route){doorBlockedUntil=time+2;return}
  if(ride){
@@ -524,7 +529,7 @@ function interact(){
  // A preference change while paused must not swap camera paths halfway
  // through a step. The next entry or exit picks up the new preference.
  transfer.immersive=firstPerson&&inside&&!settings.reduced
- doorBlockedUntil=0
+ doorBlockedUntil=brakeHintUntil=0
  slide.reset()
  resetWalk()
  steering=speed=aim=0
@@ -957,7 +962,8 @@ function frame(now){
     const onFoot=!ride&&!transfer&&!walker.busy
     const route=atlas.tick(p,yaw,ride,time,onFoot)
     hud(p,yaw,ride,speed,ammo,reload,showAim,transfer?null:nearest(),cars,parks,windingCenter,menu.label,!!pad,
-     route,journey.status(time,onFoot),onFoot&&standAt(p),transfer,time<doorBlockedUntil,
+     route,journey.status(time,onFoot),onFoot&&standAt(p),transfer,
+     time<brakeHintUntil?'brake':time<doorBlockedUntil?'blocked':null,
      slide.lock>0,onFoot&&walking()&&!sprinting(),onFoot&&canWatch(p.x,p.z))
    }
    scene.userData.seconds=time
@@ -993,6 +999,8 @@ if(touring){
  }else if(recording&&params.has('step')&&params.has('capture')){
  document.body.classList.add('clean')
  canvas.review=()=>session.trace.poses.at(-1)
+ // Compare full stepped runs across graphics presets without timing the renderer.
+ canvas.reviewTrace=()=>structuredClone(session.trace)
  canvas.reviewSky=skyControls.snapshot
  if(profile)canvas.renderProfile=profile.snapshot
  // Frame-accurate review of the real driving trial with no presentation timing.
