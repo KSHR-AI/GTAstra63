@@ -31,6 +31,7 @@ test('all 26 Juniper trees meet the slabs, clear walkers and overlap their own s
       if(!uv.getX(i)||uv.getX(i)>=1/128)continue
       p.fromBufferAttribute(position,i)
       if(Math.abs(p.x-x)>4||Math.abs(p.z-z)>4)continue
+      assert.equal(uv.array[2*i]%2,0,'tree row decoded as a terrace')
       assert.ok(Math.abs(new Vector3().fromBufferAttribute(normal,i).length()-1)<1e-5)
       if(uv.getY(i)<.75){
         crown.expandByPoint(p)

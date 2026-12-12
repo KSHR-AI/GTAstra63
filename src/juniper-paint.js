@@ -1,5 +1,6 @@
 import {treeMask} from './juniper-trees.js'
 import {DataTexture,LinearFilter,LinearMipmapLinearFilter,SRGBColorSpace} from 'three'
+import {terraceUV,terraceFinish,terraceTint} from './juniper-terraces.js'
 import {night} from './daylight.js'
 
 // One local atlas for all four sides of the ridge. Each 256px cell has
@@ -190,7 +191,7 @@ function paint(){
 }
 
 // The shared mesh still uses its original material and a single draw.
-// UV (0,0) is reserved for the existing untextured scenery and pump hall.
+// UV (0,0) is reserved for untextured scenery.
 export function frontagePaint(material){
   const original=material.onBeforeCompile
   // Generate only when WebGL first binds the sampler. Shadow passes and
@@ -205,8 +206,13 @@ export function frontagePaint(material){
       #include <begin_vertex>
       vec2 cell=floor(uv*4.);
       frontage=vec3(uv,uv.x>0.?cell.x+4.*cell.y:-1.);
-      // Codes 1..511 in the left gutter address the tree mask.
-      if(uv.x>0. && uv.x<1./128.)frontage=vec3(uv.y,uv.x*128.,-2.);
+      // In the uint16 gutter, even rows encode tree masks and odd rows
+      // encode terrace bays. Decode before interpolation across each face.
+      if(uv.x>0. && uv.x<1./128.){
+        vec2 code=round(uv*65535.);
+        if(mod(code.x,2.)==0.)frontage=vec3(uv.y,uv.x*128.,-34.);
+        else frontage=${terraceUV};
+      }
     `)
     shader.fragmentShader=`
       varying vec3 frontage;
@@ -216,7 +222,9 @@ export function frontagePaint(material){
       #include <roughnessmap_fragment>
       float cellId=frontage.z;
       vec3 occupant=vec3(0.);
-      if(cellId< -1.5){
+      // Terraces occupy -2 through -33, including the utility lights.
+      bool isTree=cellId< -33.5;
+      if(isTree){
         float value=texture2D(juniperAtlas,frontage.xy).a;
         if(frontage.x<.75){
           // Suppress bleed from the bark tile in distant mip levels.
@@ -226,6 +234,8 @@ export function frontagePaint(material){
           diffuseColor.rb*=vec2(.72+.55*value,1.32-.55*value);
           roughnessFactor=.69;
         }else diffuseColor.rgb=vColor.rgb*value*1.92;
+      }else{
+        ${terraceFinish}
       }
       if(cellId>=0.){
         vec3 finish=texture2D(juniperAtlas,frontage.xy).rgb;
@@ -248,7 +258,7 @@ export function frontagePaint(material){
     `).replace('#include <lights_fragment_end>',`
       #include <lights_fragment_end>
       #if NUM_DIR_LIGHTS > 0
-        if(cellId< -1.5 && frontage.x<.75){
+        if(isTree && frontage.x<.75){
           float back=saturate(.1-dot(geometryNormal,directLight.direction));
           float forward=saturate(dot(-geometryViewDir,directLight.direction));
           vec3 transmission=diffuseColor.ggb*vec3(.78,.97,.66);
@@ -259,6 +269,9 @@ export function frontagePaint(material){
     `).replace('#include <emissivemap_fragment>',`
       #include <emissivemap_fragment>
       totalEmissiveRadiance+=occupant*juniperNight;
+    `).replace('#include <dithering_fragment>',`
+      ${terraceTint}
+      #include <dithering_fragment>
     `)
   }
 }

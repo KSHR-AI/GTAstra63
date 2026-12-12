@@ -109,7 +109,7 @@ export function juniperTree(x,y,z,scale,narrow,spread,lean){
     normal.push(n.x,n.y,n.z)
     color.push(tint.r*value,tint.g*value,tint.b*value)
     // The atlas leaves an 8px margin before the first facade UV. Use
-    // codes 1..511 there for the mask row and the full V for its column.
+    // even U values below 512 for mask rows. Odd values are terraces.
     if(u===undefined)uv.push(0,0)
     else uv.push(v,Math.round(u*64))
   }

@@ -8,11 +8,11 @@ import {cullStreets,staticView} from './visibility.js'
 import {record} from './obstacles.js'
 import {pumpHouse,southEnd,southWidth} from './south-ridge.js'
 import {frontage,frontageLot} from './juniper-frontages.js'
+import {terraces} from './juniper-terraces.js'
 import {frontagePaint} from './juniper-paint.js'
 import {waterworks} from './waterworks.js'
 
 const stone=0xd5c1a0
-const colors=[0xb58469,0xceaa87,0x9da49a,0xc7baa3,0xae8884,0x9997a2]
 
 export function southScenery(scene,materials){
   const streets=streetGeometry(new Set(),true)
@@ -99,19 +99,13 @@ export function southScenery(scene,materials){
     terrain.computeVertexNormals()
     parts.push(terrain)
   }
-  function hillside(x,z){
-    const blend=T.MathUtils.smoothstep(z,southEnd,558)
-    const hills=22+14*Math.cos((x-48)*.007)+8*Math.sin(z*.013+x*.009)+4*Math.sin(x*.031)
-    return T.MathUtils.lerp(height(x,z)-.07,hills,blend)
-  }
   landscape(-southWidth,southWidth,300,492,(x,z)=>height(x,z)-.075)
-  landscape(-southWidth,southWidth,492,870,hillside)
   for(const sign of [-1,1]){
     const left=sign<0?-380:southWidth,right=sign<0?-southWidth:380
-    landscape(left,right,294,870,(x,z)=>{
+    landscape(left,right,294,southEnd,(x,z)=>{
       const side=T.MathUtils.smoothstep(Math.abs(x),southWidth,southWidth+38)
       const shoulder=T.MathUtils.smoothstep(z,311,438)
-      return hillside(x,z)-side*(1-shoulder)*44-side*(1-shoulder)*2
+      return height(x,z)-.07-side*(1-shoulder)*46
     })
   }
   queueChunk()
@@ -167,20 +161,10 @@ export function southScenery(scene,materials){
   for(let x=-129;x<132;x+=6)coping(x,southEnd,6.05,.64)
   queueChunk()
 
-  // Simple roof silhouettes carry the urban grade beyond the drive loop.
-  // The massing is chunked and frustum-culled with no facade pass out here.
-  for(let row=0;row<6;row++)for(let sector=-1;sector<=1;sector++){
-    const z=525+row*49
-    for(let i=0;i<6;i++){
-      const x=sector*147+(i-2.5)*23
-      const h=7+(row*17+i*13+sector*37+40)%(row===0?9:23)
-      const y=hillside(x,z)
-      box(colors[(row+i+sector+1)%colors.length],x,y+h/2-2,z,17+(i%3),h+4,18)
-      box(0x64635b,x,y+h-2,z,18+(i%3),.7,19)
-      if((i+row)%3===0)box(0x8a8579,x+1,y+h,z-2,8,5,7)
-    }
+  terraces(geometry=>{
+    parts.push(geometry)
     queueChunk()
-  }
+  })
   for(const part of geometryParts)if(!part.hasAttribute('uv')){
     part.setAttribute('uv',new T.BufferAttribute(new Uint16Array(part.attributes.position.count*2),2,true))
   }
