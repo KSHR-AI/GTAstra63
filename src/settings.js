@@ -30,7 +30,7 @@ export function preferences(data={},motion=false){
   }
 }
 
-export function setupSettings({onPause,save,load,reset,hasSave,graphics,enabled}){
+export function setupSettings({workshop,onPause,save,load,reset,hasSave,graphics,enabled}){
   let saved
   try{saved=JSON.parse(localStorage.getItem(pref))}catch{}
   const settings=preferences(enabled?saved:null,enabled && matchMedia('(prefers-reduced-motion: reduce)').matches)
@@ -84,6 +84,17 @@ export function setupSettings({onPause,save,load,reset,hasSave,graphics,enabled}
       onPause(true)
       message.textContent=''
       $('load').disabled=!hasSave()
+      const vehicle=workshop?.()
+      $('workshop').hidden=!vehicle
+      if(vehicle){
+        $('repairCar').textContent=vehicle.label
+        $('repair').onclick=()=>{
+          vehicle.repair()
+          $('workshop').hidden=true
+          message.textContent='Bodywork restored. Save to keep this change.'
+          $('resume').focus()
+        }
+      }
       $('quality').textContent=graphics.querySelector('b').textContent
       $('where').textContent=$('location').textContent
       updateBindings()

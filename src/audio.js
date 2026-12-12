@@ -3,6 +3,7 @@ import { block, parks } from './world.js'
 import { exposure, bayExposure, streetExposure, seeded } from './acoustics.js'
 import { createCableAudio } from './cable-audio.js'
 import { createVehicleAudio } from './vehicle-audio.js'
+import { createImpactAudio } from './impact-audio.js'
 import { createRainAudio } from './rain-audio.js'
 import { createCafeAudio } from './cafe-audio.js'
 import { createWaterfrontAudio } from './waterfront-audio.js'
@@ -10,7 +11,7 @@ import { createNightAudio } from './night-audio.js'
 import { night } from './daylight.js'
 import { driveHalfWidth, isDrive, pathCenter, windingCenter } from './street-surface.js'
 
-let context, output, master, exterior, cabin, vehicle
+let context, output, master, exterior, cabin, vehicle, impacts
 let city, wind, surf, level=1, foot=.1, surface='step', pace=0
 let nextTraffic=0, trafficWave, bay, bayGain, street=1
 let fieldTime=-1, launch, cableAudio, waterfront, rainAudio, cafeAudio, nightAudio
@@ -27,7 +28,6 @@ const layers = {
   enter: [[.063,.11,1300,550,.76], [.135,.14,240,162,.38,.057], [.25,.046,660,290,.98,.11]],
   exit: [[.1,.11,920,520,.73], [.11,.15,167,80,.3,.054], [.18,.045,260,610,.95,.085]],
   close: [[.24,.27,112,54,.22], [.1,.14,540,260,.77,.018], [.07,.093,1810,770,.65,.045], [.4,.08,78,71,.14,.049]],
-  crash: [[.3,.36,136,41,.53], [.18,.23,920,205,1], [.31,.12,2100,570,1,.052]],
   jump: [[.14,.07,280,680,1], [.065,.076,96,55,.31]],
   reload: [[.071,.14,1380,650,.6], [.12,.13,670,450,.75,.19], [.08,.14,460,180,.69,.29]],
   step: [[.086,.08,98,54,.28], [.09,.048,1210,820,1,.018]],
@@ -139,6 +139,7 @@ function start(Context) {
     return {gain:volume.gain,hz:tone.frequency}
   }
   vehicle=createVehicleAudio(context,output,{gain,lowpass,noise,engineTone,pan,target})
+  impacts=createImpactAudio(context,output)
   rainAudio=createRainAudio(context,output,{texture,gain,lowpass,pan,target})
   cafeAudio=createCafeAudio(context,output,{gain,lowpass,pan,target})
   city=noise(cabin,190)
@@ -157,6 +158,7 @@ function start(Context) {
       master.gain.setValueAtTime(0,context.currentTime)
       targets.set(master.gain,0)
       vehicle.silence()
+      impacts.silence()
       rainAudio()
       cafeAudio()
       nightAudio?.()
@@ -201,7 +203,7 @@ export function clipAudio(){
   }}
 }
 
-export function sound(event) {
+export function sound(event,hit) {
   if(event==='unlock'){
     const Context=globalThis.AudioContext || globalThis.webkitAudioContext
     if(!Context)return
@@ -217,9 +219,10 @@ export function sound(event) {
     return
   }
   if(!context||!level||document.hidden)return
+  if(event==='crash')return impacts.play(hit)
   if(event!=='land'&&!Object.hasOwn(layers,event))return
   const now=context.currentTime
-  if(now-lastPlayed.get(event)<(event==='crash' ? .3 : .04))return
+  if(now-lastPlayed.get(event)<.04)return
   lastPlayed.set(event,now)
   const rate=.92+(originalEffects(event)?Math.random():variation())*.16
   if(event==='step'||event==='land'){
@@ -449,6 +452,7 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,ins
     cableAudio()
     waterfront()
     vehicle.silence()
+    impacts.silence()
     rainAudio()
     cafeAudio()
     nightAudio?.()

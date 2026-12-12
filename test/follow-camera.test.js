@@ -108,3 +108,61 @@ test('the camera clears a low hydrant that still blocks the pedestrian',t=>{
   step()
   assert.ok(camera.position.distanceTo(player.position)<2.5)
 })
+
+test('backing up to a lamppost keeps the car in frame through contact and the rebound', t=>{
+  t.after(resetObstacles)
+  const x=8.83, z=99, yaw=-.338
+  record(x,z,.21)
+  for (const reduced of [false,true]) {
+    const {camera,tracker,step}=crest()
+    const ride={p:new Vector3()}
+    tracker.reset()
+    let prev
+    function approach(range,speed) {
+      const px=x+range*Math.sin(yaw)-.095*Math.cos(yaw)
+      const pz=z-range*Math.cos(yaw)-.095*Math.sin(yaw)
+      ride.p.copy(position(px,pz))
+      step({ride,yaw,pitch:.19,speed,reduced})
+      const lens=camera.position
+      if (prev) assert.ok(prev.distanceTo(lens)<.35,'abrupt camera shift')
+      prev=lens.clone()
+      assert.ok(!wall(lens.x,lens.z,.22))
+      for (const side of [-1,1]) for (const end of [-2.24,2.24]) {
+        const corner=new Vector3(side,0,end).applyAxisAngle(new Vector3(0,1,0),-yaw)
+        corner.add(ride.p).project(camera)
+        assert.ok(Math.abs(corner.x)<.95 && Math.abs(corner.y)<.95 && corner.z<1)
+      }
+    }
+    for (let i=50;i>=0;i--) approach(2.45+i*.2,-12)
+    const post=position(x,z)
+    post.y+=1
+    assert.ok(post.project(camera).x>.15,'post moved away from the center')
+    for (let i=0;i<12;i++) approach(2.45,0)
+    const offset=()=>Math.abs((camera.position.x-ride.p.x)*Math.cos(yaw)+(camera.position.z-ride.p.z)*Math.sin(yaw))
+    assert.ok(reduced ? offset()<2.3 : offset()>3)
+    for (let i=1;i<=90;i++) approach(2.45+i*.2,12)
+    assert.ok(offset()<.001)
+  }
+})
+
+test('the reverse orbit leaves clear views alone and still retracts for a cable car',t=>{
+  t.after(resetObstacles)
+  const {camera,tracker,step}=crest()
+  const ride={p:position(0,76)}
+  tracker.reset()
+  step({ride,speed:-6})
+  const clear=camera.position.clone()
+  record(0,79,.23,0,ground(0,79)+.945)
+  step({},60)
+  assert.ok(clear.distanceTo(camera.position)<1e-6)
+  record(0,80,.21)
+  step({},60)
+  assert.ok(camera.position.x < -2)
+  const tram={p:position(-3,84)}
+  step({tram})
+  assert.ok(camera.position.z<tram.p.z-3.35)
+  assert.ok(!wall(camera.position.x,camera.position.z,.22))
+  tracker.reset()
+  step({speed:6,tram:null})
+  assert.ok(Math.abs(camera.position.x)<1e-6 && camera.position.z<80)
+})

@@ -76,6 +76,8 @@ dialog button:hover,dialog button:focus-visible{background:#ffffff20}
 dialog button:disabled{opacity:.4;cursor:default}
 dialog kbd{float:right;margin:-2px 0}
 #resume{background:var(--accent);color:var(--ink)}
+#workshop:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;border-radius:5px;padding-left:10px;background:#ffffff09;font-size:13px}
+#repair{color:var(--accent);flex:none;font-size:inherit}
 #clips:not([hidden]),#lastClip:not([hidden]),#stopClip:not([hidden]){display:flex;align-items:center;gap:10px}
 #clips{position:absolute;top:calc(var(--pad) + 56px);left:var(--pad);background:var(--glass);border-radius:5px;font-size:13px;color:#fff;z-index:1}
 #clips output:empty{display:none}

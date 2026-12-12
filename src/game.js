@@ -33,7 +33,11 @@ import {installCrowdRenderer} from './crowd-renderer.js'
 import {createTraction} from './vehicle-motion.js'
 import {tireTracks} from './tire-tracks.js'
 import {tireSmoke} from './tire-smoke.js'
-import {park} from './vehicle-directory.js'
+import {park,vehicleName} from './vehicle-directory.js'
+import {advanceVehicle} from './vehicle-impact.js'
+import {addDamage,copyDamage,panelContact} from './bodywork.js'
+import {applyPanelDamage} from './panel-damage.js'
+import {impactEffects} from './impact-effects.js'
 import {installRoadDrivers,roadDriverId} from './road-drivers.js'
 import {districtLight} from './district-light.js'
 import {setupDaylight} from './daylight.js'
@@ -142,7 +146,44 @@ const pavement=wetReflections(scene)
 const slide=createTraction()
 const tracks=tireTracks(scene,ground)
 const smoke=tireSmoke(scene,ground)
-function stepTires(){
+const debris=impactEffects(scene,ground)
+let lastImpact
+function setDamage(c,marks){
+ if(!marks.length&&!c.damage?.length)return
+ c.damage=marks
+ applyPanelDamage(c.obj,marks)
+}
+function strike(c,hit,side){
+ const mark=panelContact(c,hit)
+ const marks=addDamage(c.damage,mark)
+ if(marks!==c.damage)setDamage(c,marks)
+ if(!settings.reduced){
+  const s=Math.sin(c.a),cos=Math.cos(c.a)
+  c.obj.userData.kick((cos*hit.nx+s*hit.nz)*side*hit.force,(s*hit.nx-cos*hit.nz)*side*hit.force)
+ }
+ return mark.x
+}
+function collision(hit){
+ slide.reset()
+ session?.collision(hit.kind==='wall'||hit.kind==='prop'?'wall':'car')
+ if(hit.force<.04)return
+ // Suppress chatter from one sliding contact, but allow a second object
+ // or a sudden increase in force to register during the same slide.
+ const target=hit.kind==='car'?hit.other:hit.kind
+ if(target===lastImpact?.target&&time-lastImpact.time<.28&&hit.force<lastImpact.force+.12&&
+    hit.nx*lastImpact.nx+hit.nz*lastImpact.nz>.8)return
+ lastImpact={time,target,force:hit.force,nx:hit.nx,nz:hit.nz}
+ hit.pan=strike(ride,hit,1)
+ if(hit.kind==='car'){
+  strike(hit.other,hit,-1)
+  traffic.deflect(hit)
+ }
+ Object.assign(hit,{color:ride.color,variant:ride.variant,inside,wet:weather.wet.value,reduced:settings.reduced})
+ sound('crash',hit)
+ debris.strike(hit)
+}
+function stepTires(dt){
+ debris.step(dt,settings.reduced)
  const active=transfer?null:ride
  tracks.step(active,time,slide.gripLoss,weather.wet.value)
  smoke.step(active,time,slide.gripLoss,weather.wet.value,settings.reduced)
@@ -208,6 +249,8 @@ function restore(data,restartTrip=false){
  slide.reset()
  tracks.clear()
  smoke.clear()
+ debris.clear()
+ lastImpact=undefined
  recent=data.recent?.slice()??[]
  inside=data.inside??(params.get('camera')==='driver')
  atlas.reset()
@@ -227,6 +270,7 @@ function restore(data,restartTrip=false){
   }))
   c.p.set(x,0,z)
   Object.assign(c,{a,auto,velocity:restartTrip?undefined:velocity})
+  setDamage(c,copyDamage(data.cars[i].damage??[]))
   pose(c)
   c.obj.userData.drive(1,0,0,0)
  })
@@ -249,7 +293,17 @@ function restore(data,restartTrip=false){
  tracking.reset(data===initial)
  return true
 }
+function workshop(){
+ if(transfer||tram.riding)return
+ const car=ride??nearest()
+ if(!car?.damage?.length||car.auto)return
+ return {label:vehicleName(car)+' · '+car.obj.userData.plate,repair(){
+  setDamage(car,[])
+  debris.clear()
+ }}
+}
 const menu=setupSettings({
+ workshop,
  enabled:!scripted&&!recording,graphics:graphicsButton,
  onPause:pause,
  save:()=>transfer||journey.crossing?'Finish boarding or getting out first.':writeSave(state()),
@@ -561,7 +615,7 @@ function update(dt){
    if(pad?.throttle)scope.turn(pad.throttle*dt)
    scope.follow(dt,settings.reduced)
    time+=dt
-   stepTires()
+   stepTires(dt)
    player.userData.animate(time,0)
    traffic.update({dt,time,ride,transfer,p:player.position,camera,replay})
    journey.tick(dt,time,true)
@@ -600,10 +654,10 @@ function update(dt){
  const before=speed
  const handbrake=held('ShiftLeft','ShiftRight')||pad?.handbrake
  const motion=slide.step(ride,speed,steering,f,r,held('Space')||pad?.brake,handbrake,weather.wet.value,dt)
+ const hit=advanceVehicle(ride,motion,dt,traffic.blocked)
  speed=motion.speed
  steering=motion.steering
- const previousAngle=ride.a
- ride.a=motion.heading
+ if(hit)collision(hit)
  // Hold the road ahead in view while the car rotates under the camera.
  const follow=ride.a-slide.slip*(inside ? .47 : .77)
  if(!lookDelay&&!held('Aim','Fire','KeyX','KeyZ'))yaw+=Math.atan2(Math.sin(follow-yaw),Math.cos(follow-yaw))*(1-Math.exp(-dt*6))
@@ -612,15 +666,6 @@ function update(dt){
   yaw=ride.a+clamp(offset,-1.24,1.24)
   pitch=clamp(pitch,-.33,.59)
  }
- const next=p.clone().addScaledVector(new V(Math.sin(motion.course),0,-Math.cos(motion.course)),speed*dt)
- const barrier=wall(next.x,next.z,2.2,ride.a)
- if(barrier||traffic.blocked(next,ride)){
- ride.a=previousAngle
- slide.reset()
- session?.collision(barrier?'wall':'car')
- if(Math.abs(speed)>4)sound('crash')
- speed*=-.32
- }else p.copy(next)
  pose(ride)
  ride.obj.userData.drive(dt,speed,steering,clamp((speed-before)/dt,-24,14),slide)
  player.userData.animate(time,0,false,false,0,1)
@@ -642,7 +687,7 @@ function update(dt){
  const slope=ground(p.x+strideX,p.z+strideZ)-ground(p.x,p.z)
  player.userData.animate(time,speed,jump>0,aiming,slope)
  }
- stepTires()
+ stepTires(dt)
  if(awaitingPassenger){
   awaitingPassenger=!ride&&!transfer&&!tram.riding&&Math.hypot(p.x-startX,p.z-startZ)<.5
   if(awaitingPassenger)tram.dwell=2.5

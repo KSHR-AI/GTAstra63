@@ -108,6 +108,7 @@ export function createTrace({ player, camera, cars, seconds, scripted, circuit=f
           return { position: vector(point), gap: round(point.y - ground(point.x, point.z)) }
         }) : null,
         vehicle: vehicle ? {
+          ...(vehicle.damage?.length?{damage:vehicle.damage}:{}),
           id: cars.indexOf(vehicle), position: vector(vehicle.p), rotation: vector(vehicle.obj.quaternion),
           ...(slide && (inTurn || slide.lock || slide.slip) ? {slide:{
             lock:round(slide.lock), slip:round(slide.slip), yawRate:round(slide.yawRate), gripLoss:round(slide.gripLoss)

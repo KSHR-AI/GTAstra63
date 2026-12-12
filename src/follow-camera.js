@@ -2,6 +2,7 @@ import { MathUtils, Vector3 } from 'three'
 import { blocksTram } from './cable-line.js'
 import { followGrade } from './driving.js'
 import { ground, wall } from './world.js'
+import { obstaclesNear } from './obstacles.js'
 import { cafeX, cafeZ } from './cafe-layout.js'
 
 const { clamp, damp, lerp, smoothstep } = MathUtils
@@ -14,11 +15,37 @@ export function followCamera(camera) {
   const focus = new Vector3(), back = new Vector3(), test = new Vector3()
   let initialized = false, opening, offset, grade, distance, boom, fov, elevation
   let shoulder, eye, view, prevYaw, atEye=false
+  let post, orbit = 0
   function reset(atCrest = false) {
     initialized = false
     atEye = false
     prevYaw = undefined
+    post = undefined
+    orbit = 0
     opening = atCrest
+  }
+  // Ease around a post before the reversing car pushes the lens into it.
+  // Stay on the chosen side through a stop or rebound until the boom clears.
+  function reverseOrbit(heading, angle, speed, reduced) {
+    const s = Math.sin(heading), c = Math.cos(heading)
+    const reach = distance*Math.cos(angle)
+    const preview = reach+4 // One third of a second at full reverse.
+    let target = 0, nearest = preview, next
+    for (const prop of obstaclesNear(focus.x,focus.z,preview)) {
+      if ((speed >= 0 && prop !== post) || prop.halfZ || prop.radius > .4 || prop.z <= -285) continue
+      const dx = prop.x-focus.x, dz = prop.z-focus.z
+      const along = dz*c-dx*s, across = dx*c+dz*s
+      if (along <= 0 || along >= nearest || prop.top < focus.y+along*Math.tan(angle)-.08) continue
+      const gap = Math.abs(across)-prop.radius
+      if (gap >= .65) continue
+      const side = prop === post && orbit ? Math.sign(orbit) : across < 0 ? -1 : 1
+      const weight = (1-smoothstep(gap,.22,.65))*(1-smoothstep(along,reach,preview))
+      target = side*weight*lerp(reduced ? .3 : .61,.18,smoothstep(along,2.5,8))
+      nearest = along
+      next = prop
+    }
+    post = next
+    return target
   }
   function follow({dt, player, ride, transfer, tram, yaw, pitch, speed, aiming, reduced, turning}) {
     const car = transfer?.car || ride
@@ -58,9 +85,15 @@ export function followCamera(camera) {
     focus.x += Math.cos(heading) * shoulder
     focus.y += eye
     focus.z += Math.sin(heading) * shoulder
-    back.set(-Math.sin(heading)*Math.cos(angle), Math.sin(angle), Math.cos(heading)*Math.cos(angle))
     const pull = aiming ? 3.12 : opening ? 4.06 : 4 + moving * .48 * motion
     distance = follow(distance, lerp(pull, 7.25 + driving * 1.22 * motion, seated) + (1-aspect) * 1.3, 7)
+    const avoid = ride && !transfer && !turning && (speed < 0 || post)
+      ? reverseOrbit(heading,angle,speed,reduced) : 0
+    if (!avoid) post = undefined
+    const swing = (reduced ? 1 : 1.8)*dt
+    orbit = clamp(follow(orbit,avoid,12),orbit-swing,orbit+swing)
+    if (!avoid && Math.abs(orbit) < .0001) orbit = 0
+    back.set(-Math.sin(heading+orbit)*Math.cos(angle), Math.sin(angle), Math.cos(heading+orbit)*Math.cos(angle))
     const walkFov = aiming ? 50 : opening ? 45 : 50 + motion * (moving * 2 + smoothstep(footSpeed,5,9) * 3)
     fov = follow(fov, lerp(walkFov, 53 + driving * 6 * motion, seated) + (1-aspect) * 14)
     // Go to eye height while approaching the glass door. A normal

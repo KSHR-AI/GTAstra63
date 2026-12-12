@@ -41,12 +41,28 @@ export function ground(x,z){
   return h
 }
 
-export function wall(x,z,r=0,heading=0,base=-Infinity){
-  if(Math.abs(x)>294-r||z>294-r)return true
+function plane(hit,nx,nz){
+  if(hit){hit.kind='wall';hit.nx=nx;hit.nz=nz}
+  return true
+}
+
+function blockFace(hit,left,right,front,back){
+  const depth=Math.min(left,right,front,back)
+  return plane(hit,depth===left?-1:depth===right?1:0,
+    depth===left||depth===right?0:depth===front?-1:1)
+}
+
+export function wall(x,z,r=0,heading=0,base=-Infinity,hit){
+  // Use the projected car width when running along a wall. A circular
+  // footprint stops a parallel car more than a metre from the stone.
+  const rx=r>1 ? .98+(r-.98)*Math.abs(Math.sin(heading)) : r
+  const rz=r>1 ? .98+(r-.98)*Math.abs(Math.cos(heading)) : r
+  if(Math.abs(x)>294-rx)return plane(hit,-Math.sign(x),0)
+  if(z>294-rz)return plane(hit,0,-1)
   // Zero-radius probes sample structural walls only. Cars stop at the
   // promenade before the benches and other fixtures on the boardwalk.
-  if(z< -286 && r>1)return true
-  if(r>0 && hitsObstacle(x,z,r,heading,base))return true
+  if(z< -286 && r>1)return plane(hit,0,1)
+  if(r>0 && hitsObstacle(x,z,r,heading,base,hit))return true
   if(z< -286){
     // The shore curb begins at -299.42. Walkers can reach its lamps
     // and pass between fixtures up to the timber rails on the pier.
@@ -54,13 +70,18 @@ export function wall(x,z,r=0,heading=0,base=-Infinity){
   }
   const a=block(x),b=block(z)
   if(Math.abs(a)===30 && (b===-30 || b===-90)){
-    return terraces.some(w=>x>w.left-r && x<w.right+r && z>w.front-r && z<w.back+r)
+    for(const w of terraces){
+      if(x>w.left-rx && x<w.right+rx && z>w.front-rz && z<w.back+rz)
+        return blockFace(hit,x-w.left+rx,w.right+rx-x,z-w.front+rz,w.back+rz-z)
+    }
+    return false
   }
   // The seaward row faces onto the promenade, with an open pedestrian arcade behind it.
-  if(b===-270 && z< -275.2-r)return false
-  if(Math.abs(x-a)>=16+r||Math.abs(z-b)>=16+r)return false
+  if(b===-270 && z< -275.2-rz)return false
+  if(Math.abs(x-a)>=16+rx||Math.abs(z-b)>=16+rz)return false
   if(a===30 && b===90 && r<=1)return cafeWall(x,z,r)
-  return !parks.has(a+','+b)
+  if(parks.has(a+','+b))return false
+  return blockFace(hit,x-a+16+rx,a+16+rx-x,z-(b===-270?-275.2:b-16)+rz,b+16+rz-z)
 }
 
 // A save made before props were solid may put an actor inside a post.

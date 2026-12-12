@@ -37,7 +37,7 @@ export function obstaclesNear(x,z,range,result=nearby){
   return result
 }
 
-export function hitsObstacle(x,z,r,heading=0,base=-Infinity){
+export function hitsObstacle(x,z,r,heading=0,base=-Infinity,hit){
   if(!cells.size)return false
   if(r<=1){
     for(const object of obstaclesNear(x,z,r,contacts))if(object.top>=base)return true
@@ -59,7 +59,13 @@ export function hitsObstacle(x,z,r,heading=0,base=-Infinity){
     }
     const lateral=dx*c+dz*s
     const overhang=Math.max(0,Math.abs(dx*s-dz*c)-half)
-    if(lateral*lateral+overhang*overhang<(width+prop.radius)**2)return true
+    if(lateral*lateral+overhang*overhang<(width+prop.radius)**2){
+      if(hit){
+        hit.kind='prop'
+        hit.other={x:prop.x,z:z+dz,radius:prop.radius,top:prop.top}
+      }
+      return true
+    }
   }
   return false
 }

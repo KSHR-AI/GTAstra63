@@ -1,5 +1,6 @@
 // A save references the stable spawn order, so moving traffic can resume around
 // a car the player left behind. Reject the entire record before mutating a scene.
+import {copyDamage,validDamage} from './bodywork.js'
 import {cableStops} from './cable-line.js'
 import {hitsObstacle} from './obstacles.js'
 const key='astra.free-roam'
@@ -15,7 +16,8 @@ export function snapshot({cars,player,ride,yaw,pitch,time,cable,recent,inside}){
     ...(recent?{recent:recent.slice()}:{}),
     ...(typeof inside==='boolean'?{inside}:{}),
     player:position(ride?ride.p:player.position),
-    cars:cars.map(({p,a,auto,velocity})=>({...position(p),a,auto,velocity:velocity??0}))
+    cars:cars.map(({p,a,auto,velocity,damage})=>({...position(p),a,auto,velocity:velocity??0,
+      ...(damage?.length?{damage:copyDamage(damage)}:{})}))
   }
 }
 
@@ -38,6 +40,7 @@ export function validSave(data,count){
       ![1,-1].includes(c.direction)||![1,-1].includes(c.side)||typeof c.exterior!=='boolean')return false
   }
   return data.cars.every(c=>validPosition(c,-290)&&Number.isFinite(c.a)&&
+    (c.damage===undefined||validDamage(c.damage))&&
     Number.isFinite(c.auto)&&c.auto>=0&&c.auto<=40&&Number.isFinite(c.velocity)&&Math.abs(c.velocity)<=45)
 }
 

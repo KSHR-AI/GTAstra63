@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { night } from './daylight.js'
 import { staticView } from './visibility.js'
+import { panelWear } from './panel-damage.js'
 import { carWeather, lampControl, roadLamps, waterFilm } from './rain-car.js'
 import { axle, bodywork, distantBody, doorFront, hinge, radius, seat, track, wheelGeometry } from './car-model.js'
 
@@ -624,6 +625,7 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
         ${distant?fleetLighting:''}
         #include <opaque_fragment>
       `)
+    if(!distant && !tire)panelWear(shader)
   }
   return surface
 }
@@ -904,7 +906,11 @@ function suspension(shell,wheels,steeringWheel,lamps,tireSink,frontAxes) {
     updateWheels(dt,speed,slide)
   }
   updateWheels()
-  return {drive,contact,wheelHeights}
+  function kick(lateral,forward){
+    rollRate=limit(rollRate-lateral*1.45,-1.8,1.8)
+    pitchRate=limit(pitchRate+forward*1.13,-1.35,1.35)
+  }
+  return {drive,contact,wheelHeights,kick}
 }
 
 export function car(color=0xcb3524,variant=0,id=variant,weather) {

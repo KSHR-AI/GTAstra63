@@ -14,6 +14,8 @@ Move or drive with WASD or the arrows. Shift sprints. Space jumps on foot and br
 
 While driving, hold **Shift** as you steer to pull the handbrake. Release it and steer back toward the road to regain grip. Space remains the foot brake. The rear tires leave tracks on the street. Reduced camera motion also turns off tire smoke.
 
+If you clip a wall at a shallow angle, the car slides along it. A harder hit can dent both cars and shift a parked car out of its bay. Bodywork damage is cosmetic. Pause with **Esc** in the car or beside it and choose **Repair bodywork**. The plate identifies the car you are repairing. Use **Save game** to keep dents or repairs when you reload. Reduced camera motion also suppresses impact debris and the extra suspension jolt.
+
 Watch the same handbrake turn onto Chestnut Street in [afternoon sun](http://127.0.0.1:4173/?replay=slide&quality=max) or [rain at night](http://127.0.0.1:4173/?replay=slide&quality=air&weather=rain&light=night). Both views use ordinary driving inputs. After ten seconds, choose **Free roam** to play or **Download JSON** to inspect the [handling measurements](docs/benchmark.md#handbrake-turn).
 
 Press **M** or click the minimap to pause and plan a route. Choose a destination under **Places**, **Hyde line**, **Sights** or **Cars**, select **Last car** after leaving a vehicle or click a street for a custom stop. Select **Set waypoint**. The minimap updates the line and distance as you move. A dashed line marks sections on foot. At the seawall, park and walk to the pier. **Clear** removes the waypoint. A waypoint lasts until arrival, restart or a new selection.
@@ -48,7 +50,7 @@ On a standard gamepad use the left stick to move and steer, the right stick to l
 
 Press **P** or choose **Photo mode** from the pause menu when on foot, in a car or partway through opening a car door. The city freezes while you compose the picture. The driver stays visible in exterior photos from the cockpit. **Esc** or the photo shortcut returns to the original camera and resumes the action. You can also [start in Photo Mode](http://127.0.0.1:4173/?photo).
 
-Press **C** or click **Angle** to cycle through portrait, full-length and street views on foot. In a car, try the front wheel, driver, rear and rear wheel views. During entry or exit the first angle frames the open side of the car. The portrait and driver views focus on the face. The wheel views follow the left hubs, including changes in suspension height. In tight parking spaces or on steep slopes the camera moves closer or changes angle to avoid obstacles.
+Press **C** or click **Angle** to cycle through portrait, full-length and street views on foot. In a car, try the front wheel, driver, rear, rear wheel and front views. During entry or exit the first angle frames the open side of the car. The portrait and driver views focus on the face. The wheel views follow the left hubs, including changes in suspension height. In tight parking spaces or on steep slopes the camera moves closer or changes angle to avoid obstacles.
 
 Drag or use the arrow keys to orbit. Shift-drag or use WASD to pan, scroll or press + and − to zoom, and press R to reset. On a touchscreen, use two fingers to pan and pinch. Toggle **Grid** for thirds and **Depth** to soften the background. The depth effect uses an additional rendering pass on stills in Air. It has no effect on the simulation.
 

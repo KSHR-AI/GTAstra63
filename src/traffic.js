@@ -188,6 +188,7 @@ function detour(n,axis,side,target,low,high) {
 
 export function createTraffic({cars,crowd,pose,seed=63,tram}) {
   const grid = spatialIndex()
+  const rolling = new Map()
   const next = {x:0,z:0}
   let carCount, walkerCount, lastRide, lastX, lastZ, vx=0, vz=0
 
@@ -203,6 +204,7 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
   }
   function rebuild({ride,p,tramState}={}) {
     lastRide = null
+    rolling.clear()
     vx = vz = 0
     // Only migrate powered traffic from the old southbound Hyde lane.
     // A player may have taken or parked that car since the original spawn.
@@ -241,23 +243,66 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
   }
   rebuild()
 
-  function blocked(point,vehicle) {
+  function blocked(point,vehicle,hit,heading=vehicle.a) {
     if (carCount !== cars.length) index()
     const previousAngle = vehicle.trafficAngle ?? vehicle.a
-    if (tram && blocksTramCar(tram,point,vehicle.a) &&
-        (!blocksTramCar(tram,vehicle.p,previousAngle) || distance2(point,tram.p)<distance2(vehicle.p,tram.p))) return true
+    if (tram && blocksTramCar(tram,point,heading) &&
+        (!blocksTramCar(tram,vehicle.p,previousAngle) || distance2(point,tram.p)<distance2(vehicle.p,tram.p))) {
+      if(hit){hit.kind='tram';hit.other=tram}
+      return true
+    }
     for (const other of grid.near(point.x,point.z,6)) {
       if (other===vehicle || Math.abs(point.x-other.p.x)>5 || Math.abs(point.z-other.p.z)>5) continue
       if (other.dir!==undefined) {
         if (vehicle.auto && approachingPerson(point,vehicle,other.p)) return true
+        if (rolling.has(vehicle) && spineGap(other.p.x-point.x,other.p.z-point.z,Math.sin(heading),Math.cos(heading))<1.5) return true
         continue
       }
       if (distance2(point,other.p)>4.46**2) continue
       // A car already touching another must still be able to back out.
-      const d = vehicleGap(point,vehicle.a,other)
-      if (d<1.96 && d<vehicleGap(vehicle.p,previousAngle,other)) return true
+      const d = vehicleGap(point,heading,other)
+      if (d<1.96 && d<vehicleGap(vehicle.p,previousAngle,other)) {
+        if(hit){hit.kind='car';hit.other=other}
+        return true
+      }
     }
     return false
+  }
+
+  // A hard contact can slide a parked car a short distance on locked
+  // tires. Resolve the contact off centre so a corner hit can also pivot
+  // the car. Occupied traffic keeps its lane and brakes for the impact.
+  function deflect({other:c,x,z,nx,nz,closing}) {
+    if (c.auto) {
+      c.velocity = Math.max(0,(c.velocity??c.auto)-closing)
+      return
+    }
+    if (closing<3)return
+    const mass = [1,1.16,1.32][c.variant]??1
+    const speed = Math.min(6.5,(closing-3)*.32/mass)
+    const torque = (z-c.p.z)*nx-(x-c.p.x)*nz
+    rolling.set(c,{speed,dx:-nx,dz:-nz,turn:clamp(torque*.13,-.22,.22)})
+  }
+
+  function settle(c,dt,person) {
+    const motion = rolling.get(c)
+    const {dx,dz,speed,turn} = motion
+    const after = Math.max(0,speed-8.8*dt)
+    const distance = .5*(speed+after)*dt
+    const angle = c.a+distance*turn
+    next.x = c.p.x+dx*distance
+    next.z = c.p.z+dz*distance
+    if (wall(next.x,next.z,2.2,angle)||blocked(next,c,undefined,angle)||
+        (person&&spineGap(person.x-next.x,person.z-next.z,Math.sin(angle),Math.cos(angle))<1.5)) {
+      rolling.delete(c)
+      return
+    }
+    c.p.x = next.x
+    c.p.z = next.z
+    c.a = angle
+    pose(c)
+    if (after) motion.speed = after
+    else rolling.delete(c)
   }
 
   function straight(c,time,ride,person) {
@@ -675,15 +720,17 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
     if (tram) stepCableLine(tram,dt,time,grid.near(tram.p.x,tram.p.z,7,21),person,ride,signalPhase)
     for (let id=0;id<cars.length;id++) {
       const c = cars[id]
+      if (c===ride||transfer?.car===c) rolling.delete(c)
       if (c===ride) continue
       if (c.auto) drive(c,id,dt,time,ride,person)
       else {
         c.velocity = 0
+        if (rolling.has(c)) settle(c,dt,person)
         if (distance2(c.p,eye)<900) c.obj.userData.drive(dt,0,0,0)
       }
     }
     for (let i=0; i<crowd.length; i++) walk(crowd[i],i,dt,time,ride,person,eye,transfer)
     index()
   }
-  return {update,blocked,rebuild}
+  return {update,blocked,rebuild,deflect}
 }
