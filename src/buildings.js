@@ -1,4 +1,7 @@
 import * as THREE from 'three'
+import {houseMaterial} from './victorianPaint.js'
+import {houses,victorian,contactShadows} from './victorians.js'
+import {wharfShop,wharfMaterial,marketShed} from './wharf-shops.js'
 
 const colors = [
   ['#77b7b4', '#fff1ce', '#254e63'], ['#df8468', '#ffefd4', '#733e42'],
@@ -424,24 +427,53 @@ export function buildings(scene, plots, height) {
   let state = 301
   const random = () => (state = Math.imul(1664525, state) + 1013904223 >>> 0) / 4294967296
   const sets = new Map()
-  const hero = new Map([[-40,3],[-30,2],[-20,0],[20,1],[30,5],[40,3]])
+  const hill = {
+    40: {[-40]:3,[-30]:2,[-20]:0,20:1,30:5,40:3},
+    30: {[-40]:5,[-20]:3,20:4,40:0},
+    20: {[-40]:2,[-30]:0,[-20]:1,20:5,30:4,40:0}
+  }
+  let paint,wharfPaint
   for (const plot of plots) {
     const downtown = !!plot.downtown, shop = !!plot.shop
     const {x,z,angle} = plot
-    const facadeColor = Math.round(z) === 40 || Math.round(z) === 50 ? hero.get(Math.round(x)) : undefined
-    const index = facadeColor ?? (downtown && !shop ? 6 + Math.floor(random()*2) : Math.floor(random()*6))
+    const residential = !shop && !downtown
+    const sin = Math.sin(angle), cos = Math.cos(angle)
+    let index = hill[Math.round(z)]?.[Math.round(x)]
+    if (index === undefined && residential && height && Math.abs(sin)>.9) {
+      // On the steep side streets the high end of the frontage can be
+      // over two metres above the low end. Give the entrance the high end.
+      const rise = (height(x,z-4)-height(x,z+4))*sin
+      if (Math.abs(rise)>1.3) {
+        const choices = rise>0 ? [1,4,5] : [0,2,3]
+        index = choices[Math.floor(random()*choices.length)]
+      }
+    }
+    index ??= downtown && !shop ? 6 + Math.floor(random()*2) : Math.floor(random()*6)
+    // Select the regular plot first to preserve the seeded placement of
+    // houses elsewhere. Waterfront gables run perpendicular to the shore.
+    const market = shop && !downtown ? wharfShop(x,z) : undefined
+    if (market !== undefined) {
+      const key = 40+market
+      if (!sets.has(key)) sets.set(key,{index:market,shop:true,wharf:true,items:[]})
+      const facing = z < -265 ? Math.PI : 0
+      const y = height ? height(x,z+Math.cos(facing)*4.1)+.15 : plot.y
+      sets.get(key).items.push(new THREE.Matrix4().makeRotationY(facing).setPosition(x,y,z))
+      continue
+    }
     const key = index + 10 * Number(shop) + 20 * Number(downtown)
     if (!sets.has(key)) sets.set(key, {index, downtown, shop, items:[]})
     // Anchor each level building at the bottom step, not the middle of
     // its footprint. A stone skirt extends down to meet sloped sidewalks.
-    const door = shop ? 0 : -.68
-    const sin = Math.sin(angle), cos = Math.cos(angle)
-    const sx = x + sin*5.38 + cos*door
-    const sz = z + cos*5.38 - sin*door
+    const door = shop ? 0 : residential ? houses[index].door : -.68
+    const stoop = residential ? 5.55 : 5.38
+    const sx = x + sin*stoop + cos*door
+    const sz = z + cos*stoop - sin*door
     const y = height ? height(sx,sz)+.16 : plot.y
     const matrix = new THREE.Matrix4().makeRotationY(angle).setPosition(x,y,z)
     sets.get(key).items.push(matrix)
   }
+  const shadows = height && contactShadows(sets.values(),height)
+  if (shadows) scene.add(shadows)
   const batches = []
   function add(geometry, material, count) {
     const group = new THREE.InstancedMesh(geometry,material,count)
@@ -452,13 +484,22 @@ export function buildings(scene, plots, height) {
     scene.add(group)
     return group
   }
-  for (const {index, downtown, shop, items} of sets.values()) {
-    const {mesh, detail, material} = model(index, shop, downtown, random)
+  for (const {index, downtown, shop, items, wharf} of sets.values()) {
+    const {mesh, detail, material} = wharf
+      ? marketShed(index,wharfPaint ??= wharfMaterial())
+      : shop || downtown
+      ? model(index, shop, downtown, random)
+      : victorian(index, paint ??= houseMaterial(houses,scene.userData.streetEnv))
     const group = add(mesh,material,items.length)
     const near = add(detail,material,items.length)
     mesh.computeBoundingSphere()
     detail.computeBoundingSphere()
-    batches.push({near,group,items})
+    // Keep nearby casters in the first slots. Far roofs must remain visible
+    // when looking downhill but fall outside the short directional shadow map.
+    const batch={near,group,items,casters:0,count:0,shellOrder:[],trimOrder:[]}
+    group.onBeforeShadow=()=>{group.count=batch.casters}
+    group.onAfterShadow=()=>{group.count=batch.count}
+    batches.push(batch)
   }
 
   // The full city shares a small number of geometry batches, so Three's
@@ -472,31 +513,50 @@ export function buildings(scene, plots, height) {
     const {x,z} = camera.position
     const {detailRadius, detailShadows} = scene.userData.graphics
     frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
-    for (const {near,group,items} of batches) {
+    for (const batch of batches) {
+      const {near,group,items,shellOrder,trimOrder}=batch
       near.castShadow = detailShadows
       let count = 0, detailCount = 0
-      for (const matrix of items) {
+      let shellsChanged = false, trimChanged = false
+      batch.casters=0
+      for(let pass=0;pass<2;pass++)for(const matrix of items){
         const e = matrix.elements
         const distanceSq = (x-e[12])**2 + (z-e[14])**2
-        if (distanceSq > 100**2) {
+        const close=distanceSq<=100**2
+        if(close!==(pass===0))continue
+        if(close)batch.casters++
+        else {
           sphere.copy(group.geometry.boundingSphere).applyMatrix4(matrix)
           if (!frustum.intersectsSphere(sphere)) continue
         }
-        group.setMatrixAt(count++,matrix)
+        // Plot transforms are immutable. Upload only when a slot is reused
+        // for another building as the camera crosses a visibility boundary.
+        if (shellOrder[count] !== matrix) {
+          shellOrder[count] = matrix
+          group.setMatrixAt(count,matrix)
+          shellsChanged = true
+        }
+        count++
         if (distanceSq >= detailRadius**2) continue
         // The shell still casts shadows. Trim that casts none can be culled independently.
         if (!detailShadows) {
           sphere.copy(near.geometry.boundingSphere).applyMatrix4(matrix)
           if (!frustum.intersectsSphere(sphere)) continue
         }
-        near.setMatrixAt(detailCount++,matrix)
+        if (trimOrder[detailCount] !== matrix) {
+          trimOrder[detailCount] = matrix
+          near.setMatrixAt(detailCount,matrix)
+          trimChanged = true
+        }
+        detailCount++
       }
-      group.count = count
+      group.castShadow = batch.casters>0
+      group.count = batch.count = count
       group.visible = count > 0
-      group.instanceMatrix.needsUpdate = true
+      if (shellsChanged) group.instanceMatrix.needsUpdate = true
       near.count = detailCount
       near.visible = detailCount > 0
-      near.instanceMatrix.needsUpdate = true
+      if (trimChanged) near.instanceMatrix.needsUpdate = true
     }
   }
 }

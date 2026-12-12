@@ -1,0 +1,139 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {Scene,Vector3} from 'three'
+import {car} from '../src/car.js'
+import {axle,track} from '../src/car-model.js'
+import {person} from '../src/person.js'
+import {pose,passage,beginTransfer,stepTransfer,followGrade} from '../src/driving.js'
+import {ground,windingCenter} from '../src/world.js'
+import {clearance} from '../src/traffic.js'
+import {validSave,loadSave,writeSave,snapshot} from '../src/saves.js'
+import {preferences} from '../src/settings.js'
+
+function coupe(x,z,a=0){
+ const obj=car()
+ const vehicle={p:obj.position.set(x,0,z),obj,a,auto:0}
+ pose(vehicle)
+ return vehicle
+}
+
+test('tire patches stay grounded on the vertical curves in both directions',()=>{
+ let maxError=0
+ const c=coupe(0,72)
+ const pt=new Vector3()
+ for(let dir of [0,Math.PI])for(const winding of [true,false]){
+  for(let z=winding?-120:-283;z<=(winding?0:110);z+=.125){
+   c.p.x=winding?windingCenter(z):1.1
+   c.p.z=z
+   c.a=dir+(winding?Math.atan((windingCenter(z-.08)-windingCenter(z+.08))/.16):0)
+   pose(c)
+   assert.ok(Number.isFinite(followGrade(c.p,c.a,true)))
+   for(const [i,h] of c.obj.userData.wheelHeights.entries()){
+    pt.set(i%2?track:-track,h,i<2?-axle:axle)
+    c.obj.localToWorld(pt)
+    maxError=Math.max(maxError,Math.abs(pt.y-ground(pt.x,pt.z)))
+   }
+  }
+ }
+ assert.ok(maxError<.03,'largest gap '+maxError)
+})
+
+test('the player remains visible through both doors, including on a slope',()=>{
+ for(const z of [74,32])for(const side of [-1,1]){
+  const c=coupe(1.1,z)
+  const player=person(),scene=new Scene()
+  scene.add(c.obj,player)
+  player.position.set(1.1+side*2.3,ground(1.1+side*2.3,z)+.02,z)
+  const route=passage(c,player.position,[c],clearance)
+  assert.equal(route.side,side)
+  for(const enter of [true,false]){
+   if(!enter)scene.attach(player)
+   const action=beginTransfer(c,player,route,enter)
+   const door=c.obj.getObjectByName(side===-1?'Left door':'Right door')
+   let opened=false
+   for(let step=0;step<245;step++){
+    const done=stepTransfer(action,player,1/60,step/60)
+    opened ||= Math.abs(door.rotation.y)>1
+    assert.equal(player.visible,true)
+    assert.ok(player.getWorldPosition(new Vector3()).toArray().every(Number.isFinite))
+    if(done)break
+   }
+   assert.ok(opened)
+   assert.equal(Math.abs(door.rotation.y),0)
+   assert.ok(player.parent===(enter?c.obj.userData.cabin:scene))
+   if(!enter)assert.ok(player.position.distanceTo(route.outside)<1e-5)
+  }
+ }
+})
+
+test('a parked car can obstruct one door or both',()=>{
+ const c=coupe(0,72),a=coupe(-2.4,72),b=coupe(2.4,72)
+ assert.equal(passage(c,a.p,[c,a],clearance).side,1)
+ assert.equal(passage(c,a.p,[c,a,b],clearance),null)
+})
+
+test('save validation rejects missing cars and invalid ride states before restoring',()=>{
+ const c=coupe(0,72), player=person()
+ const state={cars:[c],player,ride:c,time:10,yaw:.1,pitch:.2}
+ const data=snapshot(state)
+ assert.ok(validSave(data,1))
+ for(const changed of [{version:0},{ride:2},{time:Infinity},{player:{x:2000,z:25}},{cars:[{...data.cars[0],auto:6}]}]){
+  assert.ok(!validSave({...data,...changed},1))
+ }
+ assert.ok(!validSave(data,2))
+ let saved
+ const old=globalThis.localStorage
+ try{
+  globalThis.localStorage={setItem:(k,v)=>{saved=v},getItem:()=>saved}
+  assert.ok(writeSave(state))
+  c.p.x=24
+  assert.equal(loadSave(1).cars[0].x,0)
+  saved='bad json'
+  assert.equal(loadSave(1),null)
+  globalThis.localStorage={getItem(){throw Error()},setItem(){throw Error()}}
+  assert.equal(loadSave(1),null)
+  assert.equal(writeSave(state),false)
+ }finally{globalThis.localStorage=old}
+})
+
+test('settings validate saved bindings and use the OS motion preference by default',()=>{
+ const defaults=preferences(null,true)
+ assert.equal(defaults.reduced,true)
+ const data={mapping:{...defaults.mapping,KeyE:'KeyQ'},volume:2,sensitivity:.1}
+ const next=preferences(data)
+ assert.equal(next.mapping.KeyE,'KeyQ')
+ assert.equal(next.volume,1)
+ assert.equal(next.sensitivity,.25)
+ for(const bad of ['KeyH','Space','<x>','ArrowUp']){
+  assert.deepEqual(preferences({mapping:{...data.mapping,KeyE:bad}}).mapping,defaults.mapping)
+ }
+})
+
+test('standard pad maps axes, analog triggers and button edges without repeats',async()=>{
+ const {createController}=await import('../src/settings.js')
+ const buttons=Array.from({length:16},()=>({pressed:false,value:0}))
+ const pad={mapping:'standard',buttons,axes:[.1,-1,.9,-.1]}
+ const original=Object.getOwnPropertyDescriptor(globalThis,'navigator')
+ const pads=[null,pad]
+ try{
+  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{getGamepads:()=>pads}})
+  const poll=createController()
+  buttons[3].pressed=buttons[9].pressed=true
+  buttons[7].value=.75
+  buttons[6].value=.25
+  const input=poll()
+  assert.equal(input.throttle,.5)
+  assert.equal(input.x,0)
+  assert.equal(input.y,-1)
+  assert.equal(input.ry,0)
+  assert.ok(input.use&&input.pause)
+  assert.ok(!poll().use&&!poll().pause)
+  pads.pop()
+  assert.equal(poll(),null)
+  pads.push(pad)
+  assert.ok(poll().use)
+ }finally{
+  if(original)Object.defineProperty(globalThis,'navigator',original)
+  else delete globalThis.navigator
+ }
+})

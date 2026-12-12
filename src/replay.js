@@ -1,9 +1,38 @@
 // Opt-in camera paths for comparing the same views across revisions.
 // Timings reflect browser animation frames, not input latency or GPU timestamps.
-const params=new URLSearchParams(location.search)
+import {frameStats} from './performance.js'
+
+const params=new URLSearchParams(globalThis.location?.search)
 const route=params.get('replay')
 export const replay=['downtown','hill','waterfront'].includes(route)?route:null
-export const stress=replay && params.get('stress')==='2'
+export const drive=route==='drive' && !params.has('tour')
+export const recording=drive || (!replay && !params.has('tour') && params.has('record'))
+export const stress=(replay || recording) && params.get('stress')==='2'
+
+// The drive operates on the same key set and interaction handler as free roam.
+// Cues are zero-based at 60 Hz, including the one-tick entry and exit presses.
+const cues = [
+  [0, 'KeyW', 'KeyD'], [20, 'KeyW'], [29], [30, 'KeyE'], [31],
+  // Back up, steer into the lane and climb to the crest.
+  [162, 'KeyS'], [231, 'KeyS', 'KeyA'], [238, 'KeyS'], [254, 'KeyS', 'KeyD'],
+  [261, 'KeyS'], [282, 'Space'], [342, 'KeyW'], [462, 'Space'],
+  // Alternate power and coast through the cross streets, then brake at the wharf.
+  ...Array.from({length: 8}, (_, i) => [[522 + 210*i, 'KeyW'], [642 + 210*i]]).flat(),
+  [2202, 'KeyW'], [2322, 'Space'], [2430, 'KeyE'], [2431],
+  // Head onto the pier. Look back uphill, then turn to the water.
+  [2550, 'KeyW', 'ShiftLeft'], [2994, 'KeyW'], [3130],
+  [3138, 'KeyX'], [3224], [3330, 'KeyZ'], [3416]
+]
+export function createDrive() {
+  let index = 0
+  return (step, keys, interact) => {
+    while (index + 1 < cues.length && step >= cues[index + 1][0]) index++
+    const cue = cues[index]
+    keys.clear() // Also restores the correct state if the window lost focus.
+    for (let i = 1; i < cue.length; i++) keys.add(cue[i])
+    if (keys.has('KeyE') && step === cue[0]) interact()
+  }
+}
 const intervals=[]
 let start,previous
 export function replayView(now,camera,ground,stats){
@@ -29,10 +58,7 @@ export function replayView(now,camera,ground,stats){
  if(previous!==undefined)intervals.push(now-previous)
  previous=now
  if(!window.astraReport && t===1){
-  intervals.sort((a,b)=>a-b)
-  const percentile=q=>intervals[Math.ceil(q*intervals.length)-1]
-  window.astraReport={route,seconds,actors:stress?2:1,...stats,frames:intervals.length,
-   medianFps:1000/percentile(.5),p95ms:percentile(.95),p99ms:percentile(.99),worstMs:intervals.at(-1)}
+  window.astraReport={route,seconds,actors:stress?2:1,...stats,...frameStats(intervals)}
   console.table(window.astraReport)
  }
 }

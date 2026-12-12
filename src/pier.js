@@ -20,17 +20,31 @@ function deckMap() {
     c.fillStyle='#463c35'
     c.fillRect(0,0,1024,1024)
     for(let y=0;y<1024;y+=32) {
-      for(let x=0;x<1024;x+=512) {
-        c.fillStyle='hsl('+ (25+rand()*8)+' 24% '+(49+rand()*16)+'%)'
-        c.fillRect(x,y,510,30)
+      const joint=256+128*Math.floor(rand()*5)
+      for(const [x,w] of [[0,joint-2],[joint,1022-joint]]) {
+        c.fillStyle='hsl('+ (25+rand()*8)+' 20% '+(46+rand()*15)+'%)'
+        c.fillRect(x,y,w,30)
         for(let j=0;j<110;j++){
           c.fillStyle=rand()>.55?'#fff3d522':'#34241b22'
-          const u=rand()*490
-          c.fillRect(x+u,y+rand()*29,Math.min(510-u,rand()*155),rand()*1.5+.3)
+          const u=rand()*w
+          c.fillRect(x+u,y+rand()*29,Math.min(w-u,rand()*155),rand()*1.5+.3)
         }
-        c.fillStyle='#f1d4ac'
-        c.fillRect(x,y,510,1)
-        for(let u=10;u<511;u+=245)for(const v of [6,24]){
+        if(rand()<.54){
+          const k=x+48+rand()*(w-96),v=y+9+rand()*12
+          for(let r=5;r>0;r--){
+            c.fillStyle=r===1?'#54473a':'#39241526'
+            c.beginPath()
+            c.ellipse(k+r,v,8*r,r,.035,0,Math.PI*2)
+            c.fill()
+          }
+        }
+        c.fillStyle='#f1d4acbc'
+        c.fillRect(x,y,w,1)
+        for(const u of [9,w-9])for(const v of [6,24]){
+          c.fillStyle='#4d332f39'
+          c.beginPath()
+          c.ellipse(x+u,y+v,10,3,0,0,Math.PI*2)
+          c.fill()
           c.fillStyle='#54493e'
           c.beginPath()
           c.arc(x+u,y+v,1.9,0,Math.PI*2)
@@ -69,7 +83,7 @@ function wharfSign() {
   })
 }
 
-export function pier(scene) {
+export function pier(scene,concrete) {
   const V=T.Vector3, up=new V(0,1,0)
   const iron=0x224249, band=0x496668, timber=0x674635, rope=0xcba373
   const rust=0xc64c2e, orange=0xf76a23, cream=0xffefd0
@@ -94,14 +108,15 @@ export function pier(scene) {
     return place
   }
   const box=batch(new T.BoxGeometry())
-  const round=batch(new T.CylinderGeometry(1,1,1,10))
+  const round=batch(new T.CylinderGeometry(1,1,1,8))
+  const line=batch(new T.CylinderGeometry(1,1,1,5,1,true))
   const taper=batch(new T.CylinderGeometry(.18,1,1,10))
   const lampGlass=batch(new T.CylinderGeometry(1,.72,1,8),new T.MeshStandardMaterial({emissive:0xffb14e,emissiveIntensity:1.35}))
   const lifeRing=batch(new T.TorusGeometry(.34,.077,6,24))
   function cable(a,b,r,color) {
     const start=new V(...a), end=new V(...b), mid=start.clone().lerp(end,.5)
     const v=end.sub(start)
-    round(mid.x,mid.y,mid.z,r,v.length(),r,color,new T.Quaternion().setFromUnitVectors(up,v.normalize()))
+    line(mid.x,mid.y,mid.z,r,v.length(),r,color,new T.Quaternion().setFromUnitVectors(up,v.normalize()))
   }
   function lamp(x,z){
     round(x,.52,z,.17,.8,.17,iron)
@@ -111,11 +126,34 @@ export function pier(scene) {
     taper(x,4.4,z,.35,.26,.35,iron)
     round(x,4.56,z,.045,.13,.045,band)
   }
+  function binoculars(x,z,side) {
+    const brass=0xc29954,glass=0x152332
+    round(x,.22,z,.32,.14,.32,iron)
+    taper(x,.41,z,.245,.32,.245,band)
+    round(x,.88,z,.09,.92,.09,iron)
+    round(x,1.3,z,.15,.12,.15,brass)
+    box(x,1.51,z,.27,.31,.23,band)
+    const aim=new T.Quaternion().setFromAxisAngle(new V(0,0,1),-Math.PI/2)
+    for(const s of [-1,1]) {
+      round(x,1.68,z+s*.133,.115,.42,.115,brass,aim)
+      round(x+side*.22,1.68,z+s*.133,.125,.085,.125,iron,aim)
+      round(x+side*.265,1.68,z+s*.133,.097,.012,.097,glass,aim)
+      round(x-side*.246,1.68,z+s*.133,.063,.105,.063,glass,aim)
+      cable([x,1.51,z+s*.1],[x,1.37,z+s*.28],.027,brass)
+      round(x,1.37,z+s*.28,.035,.17,.035,iron,aim)
+    }
+  }
 
   // Shore wall. Contraction joints stop at the apron of the pier.
   box(0,-1,-293,600,2.24,14,0x796f66)
-  for(let i=0;i<150;i++)for(let j=0;j<3;j++)
-    box(-298+4*i,.13,-288.32-j*4.667,3.976,.04,4.643,[0xc9bbaa,0xc3b8a8,0xbeb5a7][(j+i*7)%3])
+  const promenade=new T.PlaneGeometry(600,14)
+  const uv=promenade.getAttribute('uv')
+  for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*600,uv.getY(i)*14)
+  const pavement=new T.Mesh(promenade,concrete)
+  pavement.rotation.x=-Math.PI/2
+  pavement.position.set(0,.15,-293)
+  pavement.receiveShadow=true
+  group.add(pavement)
   for(const side of [-1,1]){
     for(let i=0;i<73;i++){
       const x=(10+i*4)*side
@@ -127,7 +165,24 @@ export function pier(scene) {
   }
 
   box(0,-.12,-335,16,.5,70,timber)
-  const deck=new T.Mesh(new T.PlaneGeometry(16,70),new T.MeshStandardMaterial({map:deckMap(),roughness:.92}))
+  // Salt-darkened edges and baked contact shade below each post and bench.
+  const boards=new T.PlaneGeometry(16,70,10,140)
+  const p=boards.attributes.position,shade=[]
+  for(let i=0;i<p.count;i++){
+    // Concentrate vertices where the slatted benches shade the deck.
+    const column=i%11-5, offset=Math.sign(column)*(5.5+Math.abs(column)*.5)
+    p.setX(i,offset)
+    boards.attributes.uv.setX(i,offset/16+.5)
+    const x=Math.abs(offset), z=p.getY(i)+35
+    const bay=Math.round(z/4.95), dz=z-bay*4.95
+    const bench=bay%3===2
+    const base=.999-.25*Math.max(0,x-6.4)
+    const shadow=.48*Math.exp(-((x-7)**2*2+dz**2*(bench ? .77 : 3)))
+    const value=base-shadow
+    shade.push(value,value,value)
+  }
+  boards.setAttribute('color',new T.Float32BufferAttribute(shade,3))
+  const deck=new T.Mesh(boards,new T.MeshStandardMaterial({map:deckMap(),roughness:.92,vertexColors:true}))
   deck.rotation.x=-Math.PI/2
   deck.position.set(0,.15,-335)
   deck.receiveShadow=true
@@ -141,6 +196,8 @@ export function pier(scene) {
   for(const y of [5.1,6.2])box(0,y,-300,14,.14,.15,iron)
   for(const side of [-1,1]){
     const x=side*7
+    binoculars(x,-356.75,side)
+    binoculars(x,-327.1,side)
     round(x,3.5,-300,.19,6.7,.19,iron)
     taper(x,7,-300,.29,.46,.29,rust)
     for(let i=0;i<3;i++)
@@ -175,20 +232,32 @@ export function pier(scene) {
           box(side*7.37,.9,z+s*.34,.158,.102,.16,cream)
         }
       }
+      if(i%3===1){
+        // Paired dolphins and tide bands outside the rail, with a rope coil.
+        for(const s of [-1,1]){
+          const px=8.54*side,pz=z+2.45+s*.27
+          round(px,-.84,pz,.26,3.83,.26,timber)
+          round(px,-.65,pz,.27,.59,.27,0x484336)
+          round(px,1.12,pz,.28,.16,.28,band)
+          box(side*8,.02,pz,1.05,.22,.34,timber)
+        }
+        for(let j=0;j<4;j++)round(side*8.54,.55+j*.082,z+2.45,.316,.072,.612,rope)
+      }
     }
   }
   for(const y of [.55,1.16])box(0,y,-369.3,15.24,.11,.12,timber)
   for(let i=-3;i<=3;i++)round(i*1.95,-.5,-369.3,.12,3.55,.12,timber)
 
   // Pennants follow a slack line between lamps.
-  const vertices=[],colors=[]
-  const palette=[rust,0x27a6a1,0xffb83e,cream,0x215982]
+  const vertices=[],colors=[],weights=[]
+  const palette=[rust,0x327f78,0xe8ae54,cream,0x294865]
   for(const s of [-1,1])for(let span=0;span<4;span++){
     const point=i=>[s*7,3.61-.5*Math.sin(Math.PI*i/15),-304.95-span*14.85-i*.99]
     for(let i=0;i<15;i++){
       const a=point(i), b=point(i+1)
       cable(a,b,.014,iron)
       vertices.push(...a,...point(i+.79),a[0]+.32,a[1]-.7,a[2]-.33)
+      weights.push(0,0,1)
       const tint=new T.Color(palette[(i+span)%5]).toArray()
       colors.push(...tint,...tint,...tint)
     }
@@ -196,7 +265,20 @@ export function pier(scene) {
   const flags=new T.BufferGeometry()
   flags.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
   flags.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+  flags.setAttribute('tip',new T.Float32BufferAttribute(weights,1))
+  const cloth=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,flatShading:true})
+  const clock=new T.Uniform(0)
+  cloth.onBeforeRender=()=>{clock.value=scene.userData.seconds??scene.userData.skyClock?.value??0}
+  cloth.onBeforeCompile=shader=>{
+    shader.uniforms.bayTime=clock
+    shader.vertexShader='uniform float bayTime; attribute float tip;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>',`
+      #include <begin_vertex>
+      float flutter=sin(bayTime*3.4+position.z*1.3)+.31*sin(bayTime*6.2-position.z*2.6);
+      transformed.x+=tip*.17*flutter;
+      transformed.y+=tip*.11*flutter;`)
+  }
   flags.computeVertexNormals()
-  group.add(new T.Mesh(flags,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})))
-  for(const add of [box,round,taper,lampGlass,lifeRing])add.commit()
+  group.add(new T.Mesh(flags,cloth))
+  for(const add of [box,round,line,taper,lampGlass,lifeRing])add.commit()
 }

@@ -1,0 +1,191 @@
+import * as T from 'three'
+import {
+  crossCuts, gradeCuts, height, pavementRise, isDrive, driveHalfWidth, driveRise, apron,
+  windingCenter, pathCenter, terraces
+} from './street-surface.js'
+
+// Keep adjacent cells indexed together for continuous normals. The optional
+// diagonal follows the creases at the edge of a ramp.
+export function streetGeometry(parks) {
+  const batches = new Map()
+  function grid(kind, xs, zs, point, flip) {
+    if(!batches.has(kind)) batches.set(kind,{pos:[],uv:[],indices:[]})
+    const {pos,uv,indices} = batches.get(kind)
+    const stride = xs.length
+    for(let j=0;j<zs.length;j++) for(let i=0;i<stride;i++) {
+      const [x,z,h,u=x,v=z] = point(xs[i],zs[j])
+      const d = pos.length/3
+      pos.push(x,height(x,z)+h,z)
+      uv.push(u,v)
+      if(i && j) {
+        const c=d-1, b=d-stride, a=b-1
+        if(flip?.(xs[i-1],zs[j-1],xs[i],zs[j])) indices.push(a,c,d,a,d,b)
+        else indices.push(a,c,b,b,c,d)
+      }
+    }
+  }
+  function rect(kind,x,z,w,d,h,local=false) {
+    const left=x-w/2, front=z-d/2
+    grid(kind,crossCuts(left,x+w/2),gradeCuts(front,z+d/2),(u,v)=>[
+      u,v,h,local?(u-left)/w:u,local?(v-front)/d:v
+    ])
+  }
+
+  // Road strips end at the actual curb lines. Skip the hidden asphalt
+  // under each block and stop at the edge of the waterfront apron.
+  for(let x=-300;x<=300;x+=60) {
+    const left=Math.max(-300,x-8),right=Math.min(300,x+8)
+    rect('asphalt',(left+right)/2,7,right-left,586,0)
+    if(x===300) break
+    for(let z=-240;z<=300;z+=60) {
+      const back=Math.min(300,z+8)
+      rect('asphalt',x+30,(z-8+back)/2,44,back-z+8,0)
+    }
+  }
+
+  function sidewalk(a,b) {
+    const drive = isDrive(a,b)
+    const front = Math.max(-286,b-22)
+    function seams(cuts,center,lateral) {
+      const points = new Set(cuts)
+      for(const sign of [-1,1]) for(const r of [18,18.5,19,20,21]) {
+        const p = center+sign*r
+        if(p>cuts[0] && p<cuts.at(-1)) points.add(p)
+      }
+      if(drive) for(const sign of [-1,1]) {
+        for(let r=18;r<=22;r+=.25) points.add(center+sign*r)
+        if(lateral) for(const r of [apron,apron+.5,apron+1]) points.add(center+sign*r)
+      }
+      return [...points].sort((x,y)=>x-y)
+    }
+    const xs = seams(crossCuts(a-22,a+22),a,true)
+    const zs = seams(gradeCuts(front,b+22),b)
+    grid('sidewalk',xs,zs,(x,z)=>[x,z,pavementRise(x,z,a,b)],(l,f,r,t)=>{
+      const dx=(r+l)/2-a, dz=(f+t)/2-b
+      if(drive && Math.abs(dx)<apron) return dx*dz>0
+      return (dx*dz>0)===(Math.min(Math.abs(dx),Math.abs(dz))>20)
+    })
+    // Raised tactile strips at the two faces of each corner.
+    for(const sx of [-1,1]) for(const sz of [-1,1]) {
+      if(b===-270 && sz<0) continue
+      for(const along of [false,true]) {
+        grid('tactile',[.24,.82],[1.24,2.76],(u,v)=>{
+          const x=a+sx*(22-(along?v:u)), z=b+sz*(22-(along?u:v))
+          return [x,z,pavementRise(x,z,a,b)+.005]
+        })
+      }
+    }
+
+    for(const side of [-1,1]) for(const along of [false,true]) {
+      if(along && side<0 && b===-270) continue
+      const run = along?xs:zs, center=along?a:b
+      function point(inset,t) {
+        return along?[t,b+side*(22-inset)]:[a+side*(22-inset),t]
+      }
+      // Moulded edge and lip. Drop both to street level at the crossings.
+      for(let i=1;i<run.length;i++) {
+        const start=run[i-1], end=run[i]
+        const middle=(start+end)/2
+        if(!pavementRise(...point(0,middle),a,b)) continue
+        const red=Math.abs(middle-center)>14 && !(b===-270 && middle<center)
+        grid(red?'redCurb':'curb',[0,1,2,3],[start,end],(n,t)=>{
+          const [x,z]=point([0,0,.034,.24][n],t)
+          const y=pavementRise(x,z,a,b)
+          return [x,z,[-.015,y*.8,y+.005,y+.005][n],t,[0,.12,.165,.37][n]]
+        })
+      }
+      grid('gutter',[-.42,0],run,(inset,t)=>[...point(inset,t),.003,t,inset])
+      const [x,z]=point(-.23,center+side*15)
+      rect('drain',x,z,along ? .76 : .38,along ? .38 : .76,.009,true)
+    }
+  }
+
+  function garden(a,b) {
+    rect('grass',a,b,36,36,.16)
+    if(Math.abs(a)!==30) return
+    const drive = isDrive(a,b), w = drive?driveHalfWidth:2, length=drive?22:18
+    const rows=Array.from({length:length*8+1},(_,i)=>b-length+i/4)
+    const center = z=>drive?windingCenter(z):pathCenter(a,z-b)
+    const rise = z=>drive?driveRise(z,b)+.005:.196
+    grid('brick',[-w,0,w],rows,(d,z)=>[center(z)+d,z,rise(z)])
+    for(const side of [-1,1]) {
+      grid('stone',[0,.18],rows,(d,z)=>[center(z)+side*(w+d),z,rise(z)+.003])
+    }
+  }
+  for(const {left,right,front,back} of terraces) {
+    const cols=Array.from({length:21},(_,i)=>T.MathUtils.lerp(left,right,i/20))
+    grid('masonry',cols,[0,1,2,3],(x,n)=>{
+      const h=.4+.17*Math.sin((x-left)/(right-left)*Math.PI)
+      return [x,n>1?back:front,n===0||n===3 ? .14 : h,x,[0,.4,.72,1.12][n]]
+    })
+    for(const x of [left,right]) {
+      grid('masonry',[front,back],[.14,.4],(z,h)=>[x,z,h,z,h])
+    }
+  }
+
+  function markings(i,j) {
+    for(const sign of [-1,1]){
+      if(i<270){
+        rect('yellow',i+30+sign*.17,j===-270?j+1:j,.12,j===-270?33:35,.007)
+        rect('white',i+30+sign*5.8,j===-270?j+1:j,.1,j===-270?33:35,.007)
+        if(j>-270 || sign>0) rect('white',i+30+sign*3,j+sign*17.6,5.5,.32,.007)
+      }
+      if(j<270){
+        // Leave a break in the lane divider across the garden drives.
+        if(i===-30 && j>=-150 && j<=-30) {
+          for(const side of [-1,1]) for(const [kind,offset] of [['yellow',.17],['white',5.8]]) {
+            rect(kind,i+side*11.25,j+30+sign*offset,12.5,.12,.007)
+          }
+        } else {
+          rect('yellow',i,j+30+sign*.17,35,.12,.007)
+          rect('white',i,j+30+sign*5.8,35,.1,.007)
+        }
+        rect('white',i-sign*17.6,j+30+sign*3,.32,5.5,.007)
+      }
+      if(i<270&&j<270)for(let k=-6;k<=6;k++){
+        rect('white',i+30+k,j+30+sign*10,.48,2.6,.007)
+        rect('white',i+30+sign*10,j+30+k,2.6,.48,.007)
+      }
+    }
+  }
+  for(let i=-270;i<=270;i+=60) for(let j=-270;j<=270;j+=60) {
+    sidewalk(i,j)
+    if(parks.has(i+','+j)) garden(i,j)
+    markings(i,j)
+    const sequence=(i+270)/60*13+(j+270)/60*7
+    // Stagger trench cuts and service lids independently of the repeating
+    // road texture, keeping them clear of the Hyde cable slots.
+    if(i<270) {
+      const side=sequence%2?1:-1
+      rect('cover',i+30+side*(i===-30?1.4:3),j+sequence%19-9,1,1,.011,true)
+      if(sequence%3!==1) rect('patch',i+30-side*4.78,j+sequence%13-6,1.22,3+sequence%9,.004,true)
+    }
+    if(j<270 && sequence%4===0) rect('patch',i+sequence%13-6,j+33,1.1,4.5,.004,true)
+  }
+  // Service cut through the older surface at the crest.
+  rect('cover',-4.78,74.6,1,1,.011,true)
+  rect('patch',-4.86,71.4,1.18,5.7,.004,true)
+  // A narrower recessed cable channel lies between two polished rail heads.
+  // Keep the bottom of the recess above the crossing paint.
+  const trackRows=gradeCuts(-282,280)
+  for(const side of [-1,1]) for(const x of [2.25,3,3.75]) {
+    if(x===3) {
+      grid('rail',[-1,-.39,-.32,.32,.39,1],trackRows,(u,z)=>
+        [side*x+u*.062,z,Math.abs(u)<.39 ? .009 : .014,u*.5+.5,z/12])
+    } else {
+      const inside=side*Math.sign(3-x)
+      grid('rail',[-.08,.017,.056,.08],trackRows,(u,z)=>
+        [side*x+inside*u,z,u===.056 ? .009 : .014,u<.056?(u+.08)*3.1:.62+(u-.056)*15,z/12])
+    }
+  }
+  const result = new Map()
+  for(const [kind,{pos,uv,indices}] of batches) {
+    const geometry = new T.BufferGeometry()
+    geometry.setAttribute('position',new T.Float32BufferAttribute(pos,3))
+    geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+    geometry.setIndex(indices)
+    geometry.computeVertexNormals()
+    result.set(kind,geometry)
+  }
+  return result
+}

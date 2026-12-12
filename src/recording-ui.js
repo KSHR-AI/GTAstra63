@@ -1,0 +1,72 @@
+// All data stays in this tab until the player explicitly downloads a local file.
+function download(report) {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(report)], {type: 'application/json'}))
+  link.download = `astra-${report.route}-${report.quality}-${report.started.replace(/[:.]/g, '-')}.json`
+  document.body.append(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+}
+
+export function createPanel(route, seconds) {
+  const timer = document.createElement('div')
+  timer.id = 'astra-progress'
+  timer.style.cssText = 'position:fixed;top:var(--pad);left:50%;transform:translateX(-50%);background:#111823dc;border-radius:7px;padding:8px 12px;pointer-events:none;font-variant-numeric:tabular-nums'
+  document.body.append(timer)
+  const title = route === 'live' ? 'Live recording' : 'Hill drive'
+  return {
+    progress(elapsed) { timer.textContent = `${title} · ${elapsed} / ${seconds} s` },
+    finish(report) {
+      timer.remove()
+      const dialog = document.createElement('dialog')
+      dialog.id = 'astra-report'
+      dialog.setAttribute('aria-labelledby', 'astra-title')
+      dialog.innerHTML = `
+        <style>
+          #astra-report{margin:auto;padding:24px;width:min(460px,94vw);max-height:92vh;overflow:auto;box-shadow:0 16px 48px #08152450;border:1px solid #ffffff30;border-radius:12px;background:#111823f7;color:white;font:500 14px/1.5 Arial;text-shadow:none}
+          #astra-report h2{font:bold italic 26px Arial}
+          #astra-report p{margin:10px 0}
+          #astra-report output{display:block;color:var(--accent)}
+          #astra-report fieldset{display:grid;gap:10px;border:none;margin:16px 0;padding:0;grid-template-columns:1fr 1fr}
+          #astra-report label{font-size:13px;color:#d5e0ec;min-width:0}
+          #astra-report input{display:block;user-select:text;color:white;padding:8px;background:#ffffff0d;border:1px solid #ffffff55;border-radius:4px;width:100%;margin-top:3px}
+          #astra-report input::placeholder{color:#9fb0c2}
+          #astra-report button,#astra-report a{font:600 14px Arial;cursor:pointer;color:white}
+          #astra-report a{margin-left:16px;white-space:nowrap}
+          #astra-report button{border:none;background:var(--accent);color:#111823;border-radius:6px;padding:11px 14px}
+        </style>
+        <h2 id="astra-title"></h2><p></p><output></output>
+        <fieldset>
+          <label>Chip and memory<input name="machine" placeholder="Model and GB"></label>
+          <label>Display<input name="display" placeholder="Resolution and Hz"></label>
+          <label>Power<input name="power" placeholder="Battery or adapter"></label>
+          <label>System and browser<input name="software" placeholder="Versions"></label>
+          <label style="grid-column:1/-1">Run notes<input name="notes" placeholder="Cache state, defects, power mode…"></label>
+        </fieldset>
+        <p>Details are optional. The report stays on this device.</p>
+        <button id="astra-export">Download JSON</button><a href="">Repeat</a><a href="./">Free roam</a>`
+      const { quality, width, height, medianFps, p95ms, p99ms, smoke, accelerated, warnings, sustained } = report
+      dialog.querySelector('h2').textContent = `${title} · ${seconds} s`
+      const timing = accelerated || smoke || !medianFps ? 'Functional check only' :
+        `Median ${medianFps.toFixed(1)} callbacks/s · p95 ${p95ms.toFixed(1)} ms · p99 ${p99ms.toFixed(1)} ms`
+      const summary = dialog.querySelector('p')
+      summary.append(`${quality.toUpperCase()} · ${width} × ${height}`, document.createElement('br'), timing)
+      if (sustained) summary.append(document.createElement('br'),
+        `Warmed and final medians · ${sustained.warmed.medianMs.toFixed(1)} ms → ${sustained.final.medianMs.toFixed(1)} ms`)
+      dialog.querySelector('output').textContent = warnings.join(' · ')
+      dialog.querySelector('button').onclick = () => download(report)
+      report.notes = {}
+      for (const input of dialog.querySelectorAll('input')) {
+        input.maxLength = 256
+        input.oninput = () => { report.notes[input.name] = input.value }
+      }
+      for (const type of ['keydown', 'keyup', 'mousedown', 'mouseup', 'mousemove']) {
+        dialog.addEventListener(type, event => event.stopPropagation())
+      }
+      dialog.oncancel = e => e.preventDefault()
+      document.body.append(dialog)
+      dialog.showModal()
+    }
+  }
+}

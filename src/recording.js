@@ -1,0 +1,209 @@
+import { Vector3, Quaternion } from 'three'
+import { track, axle } from './car-model.js'
+import { ground } from './world.js'
+import { createDrive, drive, recording, stress } from './replay.js'
+import { frameStats, sustainedStats, resourceStats } from './performance.js'
+import { createPanel } from './recording-ui.js'
+
+export { drive, recording }
+export const trafficSeed = 630
+
+const controls = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight',
+  'ShiftLeft', 'ShiftRight', 'KeyZ', 'KeyX', 'KeyE', 'Space', 'Aim', 'Fire',
+  'KeyF', 'KeyR', 'KeyH', 'KeyG'
+])
+const round = value => Math.round(value * 1e5) / 1e5
+const vector = v => v.toArray().map(round)
+const point = new Vector3(), rotation = new Quaternion()
+
+// Compare rig contact points to the same ground that walking and driving use.
+// This samples idealized tire bottoms, independent of mesh tessellation.
+function wheelGaps(vehicle, wheels) {
+  return Array.from(wheels, (height, i) => {
+    point.set(i % 2 ? track : -track, height, i < 2 ? -axle : axle)
+    vehicle.obj.localToWorld(point)
+    return round(point.y - ground(point.x, point.z))
+  })
+}
+
+// Track only controls understood by the game. Held state is run-length encoded
+// separately from short taps and pointer motion between simulation updates.
+export function createTrace({ player, camera, cars, seconds, scripted }) {
+  const inputs = [], poses = [], events = []
+  const collisions = { count: 0, samples: [] }
+  const play = scripted && createDrive()
+  const feet = ['foot-1', 'foot1'].map(name => player.getObjectByName(name)).filter(Boolean)
+  const trace = {
+    steps: 0, stepHz: 60, inputs, events, poses, collisions, droppedEvents: 0,
+    start: vector(player.position),
+    vehicles: cars.map(({p, a, auto}, id) => ({ id, position: vector(p), heading: a, auto: auto ?? 0 }))
+  }
+  let lastKeys, lastMode, lastPad
+  function event(data) {
+    if (trace.steps >= seconds * 60) return
+    if (events.length < 240000) events.push({ step: trace.steps, ...data })
+    else trace.droppedEvents++
+  }
+  return {
+    trace,
+    get done() { return trace.steps >= seconds * 60 },
+    input(code, down) {
+      if (code === 'blur' || (!scripted && controls.has(code))) event({ code, down })
+    },
+    look(dx, dy) {
+      if (!scripted && (dx || dy)) event({ dx, dy })
+    },
+    beforeStep(keys, interact, pad) {
+      if (play) play(trace.steps, keys, interact)
+      if (!scripted && (pad || lastPad)) {
+        const state = pad && JSON.stringify(pad)
+        if (lastPad !== state) event({ pad: pad ? {...pad} : null })
+        lastPad = state
+      }
+      const held = Array.from(keys).filter(key => controls.has(key)).sort()
+      const state = held.join()
+      if (state !== lastKeys) inputs.push({ step: trace.steps, keys: held })
+      lastKeys = state
+    },
+    collision(type) {
+      collisions.count++
+      if (collisions.samples.length < 512) collisions.samples.push({ step: trace.steps, type })
+    },
+    afterStep({ride, transfer, speed, yaw, pitch, steering}) {
+      const step = ++trace.steps
+      const mode = transfer ? (transfer.enter ? 'enter' : 'exit') : ride ? 'drive' : 'walk'
+      const sampledCollision = collisions.samples.at(-1)?.step === step - 1
+      if (step % (seconds > 60 ? 30 : 6) && mode === lastMode && !sampledCollision) return
+      lastMode = mode
+      const vehicle = ride || transfer?.car
+      const wheels = vehicle?.obj.userData.wheelHeights
+      poses.push({
+        step, mode, position: vector(ride?.p || player.position), speed: round(speed),
+        player: vector(player.getWorldPosition(point)),
+        playerRotation: vector(player.getWorldQuaternion(rotation)), visible: player.visible,
+        soles: mode === 'walk' ? feet.map(foot => {
+          foot.localToWorld(point.set(0, -.086, -.054))
+          return { position: vector(point), gap: round(point.y - ground(point.x, point.z)) }
+        }) : null,
+        vehicle: vehicle ? {
+          id: cars.indexOf(vehicle), position: vector(vehicle.p), rotation: vector(vehicle.obj.quaternion),
+          steering: round(steering), wheelHeights: wheels && Array.from(wheels, round),
+          gaps: wheels && wheelGaps(vehicle, wheels)
+        } : null,
+        camera: {
+          position: vector(camera.position), rotation: vector(camera.quaternion),
+          yaw: round(yaw), pitch: round(pitch), fov: camera.fov, aspect: camera.aspect,
+          near: camera.near, far: camera.far
+        }
+      })
+    }
+  }
+}
+
+function environment(gl) {
+  const debug = gl.getExtension('WEBGL_debug_renderer_info')
+  return {
+    userAgent: navigator.userAgent, logicalCpus: navigator.hardwareConcurrency,
+    screen: [screen.width, screen.height], devicePixelRatio,
+    embedded: window.top !== window, secure: isSecureContext, isolated: window.crossOriginIsolated,
+    webgl: gl.getParameter(gl.VERSION),
+    renderer: gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER),
+    antialias: gl.getContextAttributes()?.antialias, webgpuExposed: !!navigator.gpu,
+    sharedArrayBufferExposed: typeof SharedArrayBuffer === 'function'
+  }
+}
+
+export function createRecorder({ renderer, camera, scene, cars, player, build, capabilities, settings: controlsUsed }) {
+  if (!recording) return null
+  const params = new URLSearchParams(location.search)
+  const smoke = params.has('smoke'), accelerated = drive && params.has('step')
+  const seconds = smoke ? 8 : !drive && params.has('long') ? 1800 : 60
+  const session = createTrace({ player, camera, cars, seconds, scripted: drive })
+  const route = drive ? 'drive' : 'live'
+  const panel = createPanel(route, seconds)
+  const gl = renderer.getContext()
+  const settings = [], intervals = [], frameSteps = []
+  const device = environment(gl)
+  const memory = { peakJsHeapBytes: null, peakGeometries: 0, peakTextures: 0 }
+  const draws = { peakCalls: 0, peakTriangles: 0, samples: [] }
+  const started = new Date().toISOString()
+  let hidden = document.hidden, lostContext = false
+  const visibility = () => { hidden ||= document.hidden }
+  const lost = () => { lostContext = true }
+  document.addEventListener('visibilitychange', visibility)
+  renderer.domElement.addEventListener('webglcontextlost', lost)
+  let previous, firstRenderMs, firstInputMs, worstStep, worst = 0, previousSecond
+  const input = session.input
+  session.input = (code, down) => {
+    if (!drive && controls.has(code) && down) firstInputMs ??= performance.now()
+    input(code, down)
+  }
+  session.frame = now => {
+    const { steps } = session.trace
+    if (previous === undefined) firstRenderMs = performance.now()
+    else {
+      const interval = now - previous
+      intervals.push(interval)
+      frameSteps.push(steps)
+      if (interval > worst) { worst = interval; worstStep = steps }
+    }
+    previous = now
+    const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight
+    const quality = scene.userData.graphics.name, last = settings.at(-1)
+    if (last?.width !== width || last.height !== height || last.quality !== quality) {
+      settings.push({ step: steps, quality, width, height, viewport: [innerWidth, innerHeight],
+        shadowSize: scene.userData.graphics.shadowSize, detailRadius: scene.userData.graphics.detailRadius })
+    }
+    memory.peakGeometries = Math.max(memory.peakGeometries, renderer.info.memory.geometries)
+    memory.peakTextures = Math.max(memory.peakTextures, renderer.info.memory.textures)
+    const {calls, triangles} = renderer.info.render ?? {}
+    if (calls !== undefined) {
+      draws.peakCalls = Math.max(draws.peakCalls, calls)
+      draws.peakTriangles = Math.max(draws.peakTriangles, triangles)
+    }
+    const second = Math.floor(steps / 60)
+    if (second !== previousSecond) {
+      if (calls !== undefined) draws.samples.push({ step: steps, calls, triangles })
+      panel.progress(second)
+      previousSecond = second
+      const heap = performance.memory?.usedJSHeapSize
+      if (heap) memory.peakJsHeapBytes = Math.max(memory.peakJsHeapBytes || 0, heap)
+    }
+    if (!session.done) return
+    document.removeEventListener('visibilitychange', visibility)
+    renderer.domElement.removeEventListener('webglcontextlost', lost)
+    const { poses } = session.trace
+    const reference = quality === 'air'
+      ? { width: 1280, height: 720, fps: 30, p95ms: 37, p99ms: 66.7 }
+      : { width: 1920, height: 1080, fps: 60, p95ms: 20, p99ms: 33.3 }
+    const warnings = []
+    if (hidden) warnings.push('Tab hidden')
+    if (lostContext) warnings.push('WebGL context lost')
+    if (settings.length > 1) warnings.push('Profile or resolution changed')
+    if (width !== reference.width || height !== reference.height) warnings.push('Non-reference resolution')
+    if (session.trace.droppedEvents) warnings.push('Input event limit reached')
+    if (drive && !poses.some(p => p.mode === 'drive' && p.vehicle.id === 0 && p.speed > 5)) {
+      warnings.push('Coupe failed to start')
+    }
+    if (drive && !smoke) {
+      if (!poses.some(p => p.mode === 'drive' && p.position[2] < -270 && Math.abs(p.speed) < 1)) {
+        warnings.push('Wharf stop missed')
+      }
+      if (poses.at(-1).position[2] > -340) warnings.push('Pier not reached')
+    }
+    const report = {
+      schema: 1, build, started, route, seconds, smoke, accelerated, warnings,
+      actors: stress ? 2 : 1, trafficSeed, quality, width, height, settings, reference,
+      device, capabilities, controlsUsed, memory, draws, offline: window.astraOffline, resources: resourceStats(),
+      firstRenderMs, firstInputMs: firstInputMs ?? null,
+      timingSource: 'requestAnimationFrame', worstStep, ...frameStats(intervals),
+      elapsedMs: intervals.reduce((sum, ms) => sum + ms, 0),
+      sustained: seconds === 1800 ? sustainedStats(intervals) : null,
+      intervalsMs: intervals.map(round), frameSteps, ...session.trace
+    }
+    window.astraReport = report
+    panel.finish(report)
+  }
+  return session
+}

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {streetLight} from "./streetLight.js"
 
 // Bake tileable turbulence once. Mipmapping keeps the cloud banks steady at
 // the horizon where a single pixel can span many kilometres of the layer.
@@ -35,75 +36,91 @@ function cloudField(){
  return map
 }
 
-// The sun, the moving shadows and ocean highlights share one azimuth.
-const sunVector=new T.Vector3(-.65,.48,-.65).normalize()
+// Single source for direct light, cloud rims, reflections and water glints.
 export function atmosphere(scene){
- scene.fog=new T.Fog(0xf9dfcb,48,1160)
- scene.add(new T.HemisphereLight(0xbddcff,0xeac7b8,1.84))
- const sun=new T.DirectionalLight(0xffd39b,2.87)
- sun.castShadow=true
- Object.assign(sun.shadow.camera,{left:-55,right:55,top:55,bottom:-55,near:1,far:240})
- sun.shadow.normalBias=.035;sun.shadow.bias=-.00012
+ const noon = new URLSearchParams(globalThis.location?.search).get('light') === 'noon'
+ const direction = (noon ? new T.Vector3(.18,.94,.29) : new T.Vector3(-.57,.36,-.74)).normalize()
+ scene.userData.sunDirection = direction
+ scene.userData.noon = noon
+ scene.userData.streetEnv = scene.environment = streetLight(direction,noon)
+ scene.environmentIntensity = noon ? .67 : .54
+ scene.fog = new T.Fog(noon ? 0xc3d5e3 : 0xd6d3d4, 12, noon ? 1150 : 990)
+ // The filtered panorama already supplies diffuse light. Add only a small
+ // residual sky and warm bounce to hold detail on the shaded side of the street.
+ scene.add(new T.HemisphereLight(0xc6deff,0xffd9c1, noon ? .6 : .49))
+ const sun = new T.DirectionalLight(noon ? 0xfff2e0 : 0xffd6a5, noon ? 2.79 : 4.27)
+ sun.castShadow = true
+ const extent = 44
+ Object.assign(sun.shadow.camera,{left:-extent,right:extent,top:extent,bottom:-extent,near:1,far:210})
+ sun.shadow.camera.updateProjectionMatrix()
  scene.add(sun,sun.target)
+ const field = cloudField()
+ scene.userData.cloudField = field
+ scene.userData.skyClock = {value:0}
  const sky=new T.Mesh(new T.SphereGeometry(1500,32,24),new T.ShaderMaterial({
   side:T.BackSide,depthWrite:false,
-  uniforms:{sun:{value:sunVector},t:{value:0},field:{value:cloudField()}},
+  uniforms:{sun:{value:direction},t:scene.userData.skyClock,field:{value:field},day:{value:noon?1:0}},
   vertexShader:'varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader:`varying vec3 v;
   uniform vec3 sun;
-  uniform float t;
+  uniform float t,day;
   uniform sampler2D field;
   void main(){
    vec3 d=normalize(v);
    float y=max(0.,d.y);
    float angle=max(0.,1.-dot(d,sun));
-   float glow=1./(1.+angle*6.);
-   vec3 haze=mix(vec3(.85,.85,.88),vec3(1.,.81,.61),glow);
-   vec3 blue=mix(vec3(.35,.66,.84),vec3(.072,.32,.58),smoothstep(.17,.96,y));
-   vec3 c=mix(haze,blue,1.-exp(-5.3*y));
-   c=mix(c,vec3(1.,.78,.5),glow*glow*.73);
+   float glow=1./(1.+angle*7.);
+   // Work in linear light. The warm forward lobe is strongest just above
+   // the marine layer, and falls away towards the antisolar horizon.
+   vec3 mist=mix(vec3(.69,.68,.72),vec3(.58,.70,.8),day);
+   vec3 blue=mix(vec3(.052,.185,.423),vec3(.026,.162,.414),day);
+   vec3 core=mix(vec3(1.,.69,.39),vec3(1.,.93,.8),day);
+   vec3 c=mix(blue,mist,exp(-2.9*y));
+   c+=.36*glow*glow*core;
 
-   // A streaky high veil and a lower bank. Sample toward the sun to
-   // distinguish illuminated rims from the cooler, denser cloud cores.
-   vec2 p=d.xz/(y+.085);
-   vec2 uv=p*vec2(.13,.19)+vec2(.5+t*.00072,.34);
+   // Advection in two thin layers. Stretch the upper wisps across the wind
+   // and sample towards the light to separate warm cloud rims and blue cores.
+   vec2 p=d.xz/(y+.075);
+   vec2 uv=p*vec2(.14,.16)+vec2(.5+t*.00072,.34);
    float warp=texture2D(field,uv*2.3).r-.5;
-   uv+=vec2(.036,.063)*warp;
+   uv+=vec2(.046,.067)*warp;
    float n=texture2D(field,uv).r;
-   float lit=texture2D(field,uv+sun.xz*vec2(.012,.018)).r;
-   float wisp=texture2D(field,p*vec2(.14,.62)+vec2(.21+t*.001,warp*.14)).r;
-   float bank=smoothstep(.49,.69,n+.23*(wisp-.5));
-   float veil=smoothstep(.51,.78,wisp);
-   float shade=clamp(1.55*(lit-n)+smoothstep(.55,.81,n),0.,1.);
-   vec3 rim=mix(vec3(.99,.94,.89),vec3(1.,.85,.64),glow);
-   vec3 cloud=mix(rim,vec3(.58,.65,.76),shade*.82);
-   c=mix(c,rim,.37*veil*smoothstep(.06,.34,y));
-   c=mix(c,cloud,.91*bank*smoothstep(.018,.18,y));
+   float lit=texture2D(field,uv+sun.xz*vec2(.017,.025)).r;
+   float wisp=texture2D(field,p*vec2(.19,.9)+vec2(.21+t*.001,warp*.2)).r;
+   float bank=smoothstep(.55,.73,n+.33*(wisp-.5));
+   float veil=smoothstep(.53,.79,wisp);
+   float shade=clamp(2.35*(lit-n)+smoothstep(.64,.85,n),0.,1.);
+   vec3 rim=mix(vec3(.97,.95,.93),core,glow*.51);
+   vec3 cloud=mix(rim,vec3(.38,.46,.59),shade*.98);
+   c=mix(c,rim,.36*veil*smoothstep(.023,.18,y));
+   c=mix(c,cloud,.89*bank*smoothstep(.01,.12,y));
 
-   // Forward scattering, a soft inner halo and a distinct solar disc.
-   float halo=.42/(1.+angle*58.)+.43/(1.+angle*1400.);
-   c=mix(c,vec3(1.,.961,.81),halo*(1.-bank*.5));
-   c+=vec3(.16,.082,.025)*glow*glow;
-   c=mix(c,vec3(1.,1.,.97),1.-smoothstep(.000042,.00008,angle));
-   gl_FragColor=vec4(sRGBTransferEOTF(vec4(c,1.)).rgb,1.);
+   float halo=.58/(1.+angle*54.)+2./(1.+angle*1260.);
+   float disc=1.-smoothstep(.00001,.00003,angle);
+   c+=core*(halo+disc*8.)*(1.-bank*.61);
+   gl_FragColor=vec4(c,1.);
+   #include <tonemapping_fragment>
    #include <colorspace_fragment>
   }`
  }))
  sky.renderOrder=1000
  scene.add(sky)
  // Quantize the light in shadow-map pixels to prevent crawling during movement.
- const right=new T.Vector3().crossVectors(sun.up,sunVector).normalize()
- const up=new T.Vector3().crossVectors(sunVector,right)
+ const right=new T.Vector3().crossVectors(sun.up,direction).normalize()
+ const up=new T.Vector3().crossVectors(direction,right)
  return (camera,p,time)=>{
   sky.position.copy(camera.position)
   sky.material.uniforms.t.value=time
   sun.shadow.mapSize.setScalar(scene.userData.graphics.shadowSize)
-  const size=110/sun.shadow.mapSize.x
+  const size=2*extent/sun.shadow.mapSize.x
+  sun.shadow.normalBias=.51*size
+  sun.shadow.bias=-.31*size/sun.shadow.camera.far
+  sun.shadow.radius=.96+.023/size
   sun.target.position.copy(p)
   for(const axis of [right,up]){
    const d=p.dot(axis)
    sun.target.position.addScaledVector(axis,Math.round(d/size)*size-d)
   }
-  sun.position.copy(sun.target.position).addScaledVector(sunVector,118)
+  sun.position.copy(sun.target.position).addScaledVector(direction,104)
  }
 }

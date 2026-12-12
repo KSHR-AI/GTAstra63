@@ -2,22 +2,32 @@
 
 An original desktop WebGL 2 game set in a condensed, fictionalized San Francisco. All geometry, textures, animation and sound are generated locally. There are no missions. The bridge and distant skyline are scenery.
 
-Run `npm ci`, then `npm run dev`. Use `npm run build` for a static build and `npm test` for route and graphics checks.
+Use Node 22.12 or newer. Run `npm ci`, then `npm run dev` for live editing. For the production version run `npm run build`, then `npm run serve` and open [the local game](http://127.0.0.1:4173/). Use `npm test` for the simulation, graphics, recording, packaging and asset checks.
+
+The production server delivers static files. All simulation, drawing, audio, saves and replay data stay on the computer running the browser. Once the pause menu says **Ready for offline play**, the district can reopen from the same browser profile without a network connection. See [offline storage and deployment](docs/offline.md).
 
 ## Free roam
 
 Move or drive with WASD or the arrows. Shift sprints. Space jumps on foot and brakes while driving. E takes the nearest car or gets out. Drag the right mouse button to look around, or use Z and X to turn. Left click or F fires, R reloads. H hides or restores the HUD.
 
-Start at Russian Hill, enter the gold coupe and head downhill. Stop at the seawall, exit and walk beneath the Hyde Street Pier sign. The winding brick paths in the hillside gardens are pedestrian paths. For a quick visit, open the game with `?view=wharf`, `?view=pier`, `?view=hyde` or `?view=downtown`.
+Start at Russian Hill, take the gold coupe and drive over the crest. Turn left at Chestnut and follow the gold line on the map for the winding garden street. Return to Hyde for the fast descent. Leave the car at the seawall and walk under the Hyde Street Pier sign. The market faces inland and toward the bay. For a quick visit add `?view=turns`, `?view=market`, `?view=wharf`, `?view=pier`, `?view=hyde` or `?view=downtown` to the game address. Use `?light=noon` for midday light.
+
+Press **Esc** or the pause button to save, load, restart, switch graphics, reduce camera motion, adjust sound and look sensitivity or remap movement keys. Saving uses one slot per browser origin. Loading restores your location, view, selected car and the district’s vehicle positions. Your vehicle resumes stopped and pedestrians restart their routines. Restarting on foot preserves the last manual save. Clearing site data deletes it.
+
+On a standard gamepad use the left stick to move and steer, the right stick to look, right and left triggers to accelerate and reverse, A to jump or brake, B to sprint, Y to enter or exit and Menu to pause. Some browsers need a keyboard or mouse gesture to enable sound.
 
 ## Graphics modes
 
 Press **G** or click **Graphics** in the bottom right to switch while playing. The browser remembers your selection when local storage is available. A direct link overrides that preference for the visit.
 
-- `/?quality=max` is the default. It renders up to 1920 pixels wide with a 2048 × 2048 shadow map.
+- `/?quality=max` is the default. It renders up to 1920 pixels wide with a 2048 × 2048 shadow map, screen-space contact shading and highlight roll-off.
 - `/?quality=air` keeps the same city, traffic and controls. It fits the scene inside 1280 × 800, uses a 1024 × 1024 shadow map and limits detailed building trim to nearby, visible façades. Buildings still cast shadows. The HUD stays at full size.
 
 Both modes run locally in WebGL 2. They use the same download. The settings target different rendering budgets, and frame rates depend on the device and browser.
+
+## Repeatable play checks
+
+Use `/?replay=drive&quality=max` or `/?replay=drive&quality=air` to run the same 60 seconds of walking, driving and stopping. **Download JSON** at the end and run `npm run check-drive -- path/to/report.json`. See [device measurements and acceptance targets](docs/benchmark.md) for the double-density, sustained, live-input and diagnostic runs. Desktop Chrome is the initial comparison target. Physical Mac performance and Safari compatibility need separate checks.
 
 ## Graphics comparisons
 
@@ -29,10 +39,14 @@ Set the browser content area to 1920 × 1080, leave the tab in the foreground an
 
 Each run stops after 180 seconds. Read `window.astraReport` in the browser console for the graphics mode, actual buffer size, median frame rate, 95th and 99th percentile intervals and the longest frame. Append `&stress=2` for twice the ambient vehicles and pedestrians. Append `&smoke` for an 8-second functional check only.
 
-The paths are scripted camera moves, not recorded player input. Actor timing depends on frame rate. Animation-frame intervals measure browser callbacks, not actual presentation, input latency or GPU time. Record device, browser, cold-load time and memory separately. Compare the same settings and route on reference hardware before making performance claims.
+The paths are scripted camera moves, not recorded player input. Traffic advances in 60 Hz simulation steps. Long stalls can leave it behind the camera clock. Animation-frame intervals measure browser callbacks, not actual presentation, input latency or GPU time. Record device, browser, cold-load time and memory separately. Compare the same settings and route on reference hardware before making performance claims.
 
 ## Cinematic tour
 
-Open `/?tour` for a looping 24-second in-engine preview. It stages the player, coupe and camera in six shots. It uses the same city as free roam, with additional depth shading, lens falloff and a downhill shutter effect. The soundtrack, titles and edit are exclusive to the exported video.
+Open `/?tour` for a looping 24-second in-engine preview. It stages the player, coupe and camera in six shots. It uses the same city as free roam, with depth shading, lens falloff and a downhill shutter effect. The soundtrack, titles and edit are exclusive to the exported video.
 
 For offline capture use `/?tour&step`. Call `document.querySelector('body > canvas').renderFrame(seconds)` in ascending time order, and read the canvas immediately in the same task. For a 24 fps export sample from 0 through 575 inclusive, dividing each frame number by 24. Capture speed does not measure gameplay performance.
+
+## Production tools
+
+The [art exchange](docs/art.md) exports a coupe and Victorian house for inspection with named pivots, source fingerprints and geometry budgets. The [experimental Unreal pilot](unreal/AstraPilot/README.md) is a separate C++ and WebGPU comparison. Its simplified street and models run independently of this WebGL game. No engine or SDK is bundled in the repository.

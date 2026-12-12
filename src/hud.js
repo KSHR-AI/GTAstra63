@@ -1,35 +1,90 @@
 const $=s=>document.querySelector(s)
 const ctx=$('#map').getContext('2d')
-let driving,previous
-export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks){
- if(driving!==!!ride){
- driving=!!ride
- const hints=ride?['WASD Drive','Space Brake','E Exit']:['WASD Move','Shift Sprint','Space Jump','RMB Look','LMB Fire']
- $('#hints').innerHTML=hints.map(h=>'<span><kbd>'+h.replace(' ','</kbd>')+'</span>').join('')
- $('#status svg').style.display=ride?'none':'block'
- $('#unit').textContent=ride?'MPH':'/ ∞'
- }
- $('#ammo').textContent=ride?Math.round(Math.abs(speed)*2.237):reload?'···':ammo
- $('#cross').style.display=aim?'block':'none'
- const prompt=ride?'':reload?'Reloading':near?'<kbd>E</kbd> Steal car':''
- if(previous!==prompt){$('#prompt').innerHTML=prompt;previous=prompt}
- $('#location').textContent=p.z<-300?'Hyde Street Pier':p.z<-205?'Fisherman’s Wharf':p.x>125?'Financial District':p.x<-105?'Pacific Heights':p.z>125?'Nob Hill':'Russian Hill'
- const c=ctx;c.resetTransform();c.fillStyle='#517886';c.fillRect(0,0,360,360)
- c.translate(180,180);c.rotate(-yaw);c.scale(2,2);c.translate(-p.x,-p.z)
- c.fillStyle='#e6e4dc';c.fillRect(-300,-300,600,600);c.fillRect(-8,-370,16,70)
- for(let x=-270;x<=270;x+=60)for(let z=-270;z<=270;z+=60){
- c.fillStyle=parks.has(x+','+z)?'#769679':'#384450'
- c.fillRect(x-25,z-25,50,50)
- c.fillStyle='#ffffff18';c.fillRect(x-23,z-23,46,46)
- }
- c.fillStyle='#fac258';c.fillRect(-300,56,600,8)
- for(const car of cars){
- if(car===ride)continue
- c.fillStyle='#253340';c.beginPath();c.arc(car.p.x,car.p.z,1.7,0,7);c.fill()
- }
- c.resetTransform();c.translate(180,180)
- c.fillStyle='#40e9fc';c.strokeStyle='#112131';c.lineWidth=5
- c.beginPath();c.moveTo(0,-24);c.lineTo(17,16);c.lineTo(0,10);c.lineTo(-17,16);c.closePath();c.stroke();c.fill()
- c.fillStyle='#101a24';c.beginPath();const x=-151*Math.sin(yaw),y=-151*Math.cos(yaw)
- c.arc(x,y,21,0,7);c.fill();c.fillStyle='white';c.font='bold 26px Arial';c.fillText('N',x-9,y+9)
+const roads=['Van Ness Ave','Polk St','Larkin St','Leavenworth St','Hyde St','Jones St','Taylor St','Mason St','Powell St']
+const cross=['Bay St','North Point St','Beach St','Francisco St','Chestnut St','Lombard St','Greenwich St','Filbert St','Union St']
+let hintKey,previous,streetMap
+
+function bakeMap(parks,windingCenter){
+  const sheet=document.createElement('canvas')
+  sheet.width=sheet.height=1600
+  const c=sheet.getContext('2d')
+  c.translate(800,800)
+  c.scale(2,2)
+  c.fillStyle='#406474';c.fillRect(-400,-400,800,800)
+  c.fillStyle='#b8bdbd';c.fillRect(-300,-300,600,600);c.fillRect(-7,-370,14,70)
+  for(let x=-270;x<=270;x+=60)for(let z=-270;z<=270;z+=60){
+    const park=parks.has(x+','+z)
+    c.fillStyle=park?'#516a59':'#303c45'
+    c.fillRect(x-25,z-25,50,50)
+    c.fillStyle=park?'#5d8060':'#3d4b56'
+    c.fillRect(x-23,z-23,46,46)
+    if(!park){
+      c.fillStyle='#35404c'
+      for(let i=-18;i<16;i+=13)for(let j=-18;j<16;j+=13)c.fillRect(x+i,z+j,11,11)
+    }
+  }
+  c.strokeStyle='#e9cf99';c.lineWidth=6
+  c.beginPath();c.moveTo(-30,0)
+  for(let z=0;z>=-120;z--)c.lineTo(windingCenter(z),z)
+  c.stroke()
+  c.strokeStyle='#ebe7dc';c.lineWidth=1.2
+  for(let d=-240;d<=240;d+=60){
+    c.beginPath();c.moveTo(-300,d);c.lineTo(300,d)
+    c.moveTo(d,-300);c.lineTo(d,300);c.stroke()
+  }
+  return sheet
+}
+
+function drawMap(p,yaw,ride,cars,parks,windingCenter){
+  streetMap??=bakeMap(parks,windingCenter)
+  const c=ctx
+  c.resetTransform()
+  c.fillStyle='#406474';c.fillRect(0,0,360,360)
+  c.translate(180,180);c.rotate(-yaw)
+  c.scale(ride?1.6:2.3,ride?1.6:2.3)
+  c.translate(-p.x,-p.z)
+  c.drawImage(streetMap,-400,-400,800,800)
+  for(const car of cars){
+    if(car===ride||Math.abs(car.p.x-p.x)>115||Math.abs(car.p.z-p.z)>115)continue
+    c.save();c.translate(car.p.x,car.p.z);c.rotate(car.a)
+    c.strokeStyle='#263241';c.lineWidth=.75
+    c.fillStyle=car.auto?'#637383':'#ffc866'
+    c.fillRect(-1,-2,2,4);c.strokeRect(-1,-2,2,4)
+    c.restore()
+  }
+  c.resetTransform();c.translate(180,180)
+  c.fillStyle='#ffffff';c.strokeStyle='#14212d';c.lineWidth=4;c.lineJoin='round'
+  c.beginPath();c.moveTo(0,-22);c.lineTo(15,15);c.lineTo(0,9);c.lineTo(-15,15);c.closePath();c.stroke();c.fill()
+  const x=-151*Math.sin(yaw),y=-151*Math.cos(yaw)
+  c.fillStyle='#101a24';c.beginPath();c.arc(x,y,19,0,7);c.fill()
+  c.fillStyle='white';c.font='bold 24px Arial';c.textAlign='center';c.fillText('N',x,y+8)
+}
+const put=(selector,value)=>{
+  const target=$(selector)
+  if(target.textContent!==String(value))target.textContent=value
+}
+
+export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCenter,label,pad){
+  const move=pad?'L':'KeyW KeyA KeyS KeyD'.split(' ').map(label).join('')
+  const action=pad?'Y':label('KeyE')
+  const jump=pad?'A':label('Space')
+  const hints=ride?[[pad?'RT / LT':move,'Drive'],[jump,'Brake'],[action,'Exit']]:
+    [[move,'Move'],[pad?'B':label('ShiftLeft'),'Sprint'],[jump,'Jump'],[pad?'R':'RMB','Look']]
+  const token=hints.flat().join()
+  if(token!==hintKey){
+    hintKey=token
+    $('#hints').innerHTML=hints.map(([key,name])=>'<span><kbd>'+key+'</kbd>'+name+'</span>').join('')
+    $('#status svg').style.display=ride?'none':'block'
+    put('#unit',ride?'MPH':'/ ∞')
+  }
+  put('#ammo',ride?Math.round(Math.abs(speed)*2.237):reload?'···':ammo)
+  $('#cross').style.display=aim?'block':'none'
+  const prompt=ride?'':reload?'Reloading':near?'<kbd>'+action+'</kbd> Take car':''
+  if(previous!==prompt){$('#prompt').innerHTML=prompt;previous=prompt}
+  put('#location',p.z<-300?'Hyde Street Pier':p.z<-205?'Fisherman’s Wharf':p.x>125?'Financial District':p.x<-105?'Pacific Heights':p.z>125?'Nob Hill':'Russian Hill')
+  const x=Math.round(p.x/60),z=Math.round(p.z/60)
+  const alongX=Math.abs(p.z-z*60)<Math.abs(p.x-x*60)
+  const bends=p.z>-120 && p.z<0 && Math.abs(p.x+30)<14
+  put('#street',p.z<-286?'The waterfront':bends?'Lombard turns':(alongX?cross[z+4]:roads[x+4])||'San Francisco')
+  drawMap(p,yaw,ride,cars,parks,windingCenter)
 }

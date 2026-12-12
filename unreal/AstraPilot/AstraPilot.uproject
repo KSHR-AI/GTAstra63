@@ -1,0 +1,8 @@
+{
+    "FileVersion": 3,
+    "EngineAssociation": "5.9",
+    "Description": "Russian Hill driving comparison",
+    "Modules": [
+        { "Name": "AstraPilot", "Type": "Runtime", "LoadingPhase": "Default" }
+    ]
+}

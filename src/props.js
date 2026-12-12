@@ -1,330 +1,289 @@
 import * as T from 'three'
+import {planting} from './planting.js'
+import {streetSigns} from './streetSigns.js'
+import {signalPhase} from './traffic.js'
 
 const PI = Math.PI
-const north = ['Van Ness', 'Polk', 'Larkin', 'Leavenworth', 'Hyde', 'Jones', 'Taylor', 'Mason', 'Powell']
-const east = ['Bay', 'North Point', 'Beach', 'Francisco', 'Chestnut', 'Lombard', 'Greenwich', 'Filbert', 'Union']
 
-function paint(w, h, draw) {
-  const canvas = document.createElement('canvas')
-  canvas.width = w
-  canvas.height = h
+function paint(w,h,draw) {
+  const canvas=document.createElement('canvas')
+  canvas.width=w
+  canvas.height=h
   draw(canvas.getContext('2d'))
-  const map = new T.CanvasTexture(canvas)
-  map.colorSpace = T.SRGBColorSpace
-  map.anisotropy = 4
+  const map=new T.CanvasTexture(canvas)
+  map.colorSpace=T.SRGBColorSpace
+  map.anisotropy=4
   return map
 }
 
-// A spatially coherent breeze flexes leaves most at their tips without CPU updates per tree.
-function foliage(map) {
-  const material = new T.MeshLambertMaterial({
-    map, alphaTest: .32, side: T.DoubleSide, alphaToCoverage: true
-  })
-  const seconds = new T.Uniform(0)
-  material.onBeforeRender = (_,scene) => { seconds.value = scene.userData.seconds ?? performance.now() / 1000 }
-  material.onBeforeCompile = shader => {
-    shader.uniforms.breezeTime = seconds
-    shader.vertexShader = 'uniform float breezeTime;\n' + shader.vertexShader.replace(
-      '#include <begin_vertex>', `
-      #include <begin_vertex>
-      float phase = dot(instanceMatrix[3].xz, vec2(.27, .14)) + breezeTime * 1.8;
-      float gust = sin(phase) + .35 * sin(phase * 2.1 + position.x * 2.0);
-      transformed.x += .026 * uv.y * gust;
-      transformed.y += .014 * uv.y * sin(phase + uv.y + 1.) * gust;
-      `)
-  }
-  return material
-}
-
-// Small branch clusters form an irregular silhouette, including gaps through the canopy.
-function bough(random) {
-  const map = paint(512, 512, ctx => {
-    for (let i = 0; i < 40; i++) {
-      const a = i * 2.4
-      const r = Math.sqrt(random()) * 177
-      const x = 256 + Math.cos(a)*r
-      const y = 235 + Math.sin(a)*r
-      ctx.strokeStyle = '#524839'
-      ctx.lineWidth = 3
-      ctx.beginPath()
-      ctx.moveTo(256, 495)
-      ctx.quadraticCurveTo(248, 318, x, y)
-      ctx.stroke()
-      for (let j=0; j<94; j++) {
-        const angle = random()*PI*2
-        const d = random()*66
-        const lx = x + Math.cos(angle)*d
-        const ly = y + Math.sin(angle)*d
-        const brightness = 19 + 26*(1-ly/512) + random()*19 + d*.1
-        ctx.fillStyle = 'hsl('+(74+random()*28)+' 42% '+brightness+'%)'
-        ctx.beginPath()
-        ctx.ellipse(lx, ly, 6+random()*8, 4+random()*3, angle, 0, PI*2)
-        ctx.fill()
-      }
-    }
-  })
-  const g = new T.PlaneGeometry(2,2,2,2)
-  const p = g.attributes.position
-  for(let i=0; i<p.count; i++) {
-    p.setZ(i, .3*(1-p.getX(i)**2-p.getY(i)**2))
-  }
-  g.computeVertexNormals()
-  return [g, foliage(map)]
-}
-
-function meadow(random) {
-  const map = paint(256, 256, ctx => {
-    for(let i=0; i<160; i++) {
-      const x = random()*190 + 33
-      const tip = x + (random()-.45)*60
-      const y = 35 + random()*160
-      ctx.fillStyle = ['#748536', '#6c8824', '#bfd56c', '#316026'][i%4]
-      ctx.beginPath()
-      ctx.moveTo(x-4,256)
-      ctx.quadraticCurveTo(x, y+10, tip, y)
-      ctx.quadraticCurveTo(x+10, y+40, x+3,256)
-      ctx.fill()
-      if (i%9 === 0) {
-        ctx.fillStyle = i%2 ? '#ff941b' : '#ffcf39'
-        ctx.beginPath()
-        ctx.ellipse(tip, y, 8, 10, (tip-x)/34, 0, PI*2)
-        ctx.fill()
-      }
-    }
-  })
-  return [new T.PlaneGeometry(1,1), foliage(map), false]
-}
-
-// Individual leaflets run along a curved rib. The alpha test leaves gaps for sunlight.
-function frond() {
-  const map = paint(256, 512, ctx => {
-    ctx.fillStyle = '#b4aa4d'
-    ctx.beginPath()
-    ctx.moveTo(122, 512)
-    ctx.lineTo(128, 0)
-    ctx.lineTo(134, 512)
-    ctx.fill()
-    for (const dir of [-1, 1]) {
-      for (let i = 0; i < 42; i++) {
-        const t = i / 42
-        const y = 472 - t * 450
-        const x = 128 + dir * (112 + 9 * Math.sin(i * 7 + dir)) * Math.sin(PI * t ** .77) ** .53
-        ctx.fillStyle = ['#99b44f','#5a8c44','#659244','#a7b84f'][i % 4]
-        ctx.beginPath()
-        ctx.moveTo(128, y)
-        ctx.quadraticCurveTo((128 + x) / 2, y - 16, x, y - 85 * (1 - t ** 3))
-        ctx.quadraticCurveTo((128 + x) / 2, y + 8, 128, y + 17)
-        ctx.fill()
-      }
-    }
-  })
-  const g = new T.PlaneGeometry(1, 1, 2, 7)
-  const p = g.attributes.position
-  for (let i = 0; i < p.count; i++) {
-    const t = p.getY(i) + .5
-    p.setXYZ(i, p.getX(i) * 1.65, 5 * t - 5.85 * t * t - Math.abs(p.getX(i)) * .84, t * (6 - t*1.45))
-  }
-  g.computeVertexNormals()
-  return [g, foliage(map)]
-}
-
-export function props(scene, height) {
-  let seed = 63
-  function random() {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-    return seed / 4294967296
-  }
-
-  const batches = []
-  const matte = new T.MeshLambertMaterial({flatShading: true})
-  const lit = new T.MeshBasicMaterial()
-  const transform = new T.Object3D()
-  function batch(geometry, material = matte, cast = true) {
-    const data = []
-    batches.push(() => {
-      const mesh = new T.InstancedMesh(geometry, material, data.length)
-      data.forEach(([matrix, color], i) => {
-        mesh.setMatrixAt(i, matrix)
-        mesh.setColorAt(i, color)
-      })
-      mesh.castShadow = cast
-      mesh.receiveShadow = true
+// Keep a single draw per mesh type. Cache half-blocks of static matrices
+// and repack only when a block enters or leaves the view or shadow volume.
+function streetBatches(scene,height) {
+  const matte=new T.MeshLambertMaterial()
+  const transform=new T.Object3D()
+  const builders=[],cells=new Map()
+  const frustum=new T.Frustum(), view=new T.Matrix4()
+  function batch(geometry,material=matte,cast=true,distance=Infinity) {
+    const groups=new Map()
+    let count=0
+    builders.push(()=>{
+      const mesh=new T.InstancedMesh(geometry,material,count)
+      mesh.frustumCulled=false
+      mesh.castShadow=cast
+      mesh.receiveShadow=!material.isMeshBasicMaterial
+      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+      mesh.instanceColor=new T.InstancedBufferAttribute(new Float32Array(count*3),3).setUsage(T.DynamicDrawUsage)
       scene.add(mesh)
+      const blocks=Array.from(groups.values())
+      for(const block of blocks) {
+        block.matrices=new Float32Array(block.matrices)
+        block.colors=new Float32Array(block.colors)
+      }
+      // Pack the nearby casters first. The sun can draw just that prefix.
+      let total=0, shadowCount=0
+      if(cast) {
+        mesh.onBeforeShadow=()=>{mesh.count=shadowCount}
+        mesh.onAfterShadow=()=>{mesh.count=total}
+      }
+      return air=>{
+        const scale=air ? .72 : 1
+        let changed=false
+        for(const block of blocks){
+          const limit=block.distance*scale
+          const pass=!block.cell.visible || block.cell.distanceSq>=limit*limit ? 0 :
+            cast && block.cell.near ? 1 : 2
+          if(pass!==block.pass){changed=true;block.pass=pass}
+        }
+        if(!changed)return
+        let n=0
+        shadowCount=0
+        for(let pass=1;pass<=2;pass++)for(const block of blocks)if(block.pass===pass){
+          mesh.instanceMatrix.array.set(block.matrices,n*16)
+          mesh.instanceColor.array.set(block.colors,n*3)
+          n+=block.colors.length/3
+          if(pass===1)shadowCount=n
+        }
+        mesh.count=total=n
+        mesh.castShadow=cast && shadowCount>0
+        mesh.visible=n>0
+        for(const attr of [mesh.instanceMatrix,mesh.instanceColor]) {
+          attr.clearUpdateRanges()
+          attr.addUpdateRange(0,n*attr.itemSize)
+          attr.needsUpdate=true
+        }
+      }
     })
-    return (x,y,z, w,h,d, color, yaw=0, pitch=0, roll=0) => {
+    return (x,y,z,w,h,d,color,yaw=0,pitch=0,roll=0,detail=false)=>{
       transform.position.set(x,y,z)
       transform.scale.set(w,h,d)
-      transform.rotation.set(pitch, yaw, roll, 'YXZ')
+      transform.rotation.set(pitch,yaw,roll,'YXZ')
       transform.updateMatrix()
-      data.push([transform.matrix.clone(), new T.Color(color)])
+      const cx=Math.floor(x/30)*30+15,cz=Math.floor(z/30)*30+15
+      const key=cx+1024*cz
+      if(!cells.has(key))cells.set(key,{
+        sphere:new T.Sphere(new T.Vector3(cx,height(cx,cz)+5,cz),29)
+      })
+      const bucket=key*2+Number(detail)
+      if(!groups.has(bucket))groups.set(bucket,{
+        cell:cells.get(key),distance:detail?138:distance,matrices:[],colors:[]
+      })
+      const block=groups.get(bucket)
+      transform.matrix.toArray(block.matrices,block.matrices.length)
+      new T.Color(color).toArray(block.colors,block.colors.length)
+      count++
     }
   }
-  const box = batch(new T.BoxGeometry())
-  const post = batch(new T.CylinderGeometry(.47,.5,1,7,1,true))
-  const cone = batch(new T.CylinderGeometry(.25,.5,1,7,1,true))
-  const crown = batch(new T.IcosahedronGeometry(1))
-  const glow = batch(new T.BoxGeometry(), lit, false)
-  const disc = batch(new T.CircleGeometry(1, 10), lit, false)
-  const leaves = batch(...frond())
-  const branch = batch(...bough(random))
-  const poppies = batch(...meadow(random))
-  const bark = paint(128,512,ctx => {
-    for(let i = 0; i < 38; i++) {
-      ctx.fillStyle = ['#877159','#a38b70','#ac9573','#b59877'][i%4]
-      ctx.fillRect(0, i*14, 128,14)
-      for(let k=0; k<10; k++) {
-        ctx.fillStyle = k%2 ? '#755736' : '#93764f'
-        ctx.beginPath()
-        const u = (k - .5*(i%2)) * 14
-        ctx.moveTo(u,i*14)
-        ctx.lineTo(u+7,i*14+10+random()*3)
-        ctx.lineTo(u+14,i*14)
-        ctx.fill()
+  function install(updateSigns) {
+    const previous=scene.onBeforeRender
+    const updates=builders.map(build=>build())
+    scene.onBeforeRender=function(renderer,scene,camera,...rest){
+      previous.call(this,renderer,scene,camera,...rest)
+      frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+      for(const cell of cells.values()){
+        const {x,z}=cell.sphere.center
+        cell.distanceSq=(x-camera.position.x)**2+(z-camera.position.z)**2
+        cell.near=cell.distanceSq<105**2
+        cell.visible=cell.near || frustum.intersectsSphere(cell.sphere)
       }
-      ctx.fillStyle = '#634e39'
-      ctx.fillRect(0, i*14,128,2)
-      for(let j=0; j<16; j++) ctx.fillRect(random()*128, i*14,2,random()*8)
-    }
-  })
-  const trunk = batch(new T.CylinderGeometry(.16, .28, 1, 9, 1, true), new T.MeshLambertMaterial({map: bark}))
-  function shrub(x,y,z,r,color) {
-    const angle = random()*PI
-    for(let i=0; i<4; i++) {
-      const a = angle+i*PI/2
-      branch(x+Math.sin(a)*r*.23, y, z+Math.cos(a)*r*.23,
-        r, r*.86, r, color, a, .25+random()*.65, random()-.5)
+      const air=scene.userData.graphics?.name==='air'
+      for(const update of updates)update(air)
+      updateSigns(scene.userData.seconds??scene.userData.skyClock?.value??0)
     }
   }
-  function tree(x,z,palm,size=1) {
-    const y = height(x,z) + .1
-    if(palm) {
-      const h = (7.4 + random()*4.3)*size
-      const lean = (random()-.5)*.15
-      const tip = x-Math.sin(lean)*h
-      trunk((x+tip)/2, y+h/2, z, 1,h+.2,1,0xffffff,0,0,lean)
-      crown(tip,y+h-.4,z, .5,.86,.5,0x69512d)
-      for(let i=0; i<21; i++) {
-        const s = .72 + random()*.34
-        leaves(tip, y+h, z, 1, s, s, i < 5 ? 0xffffdc : i < 14 ? 0xb9d694 : i < 18 ? 0x939f71 : 0xb98953,
-          i*2.4 + h, i*.082-.87 + .15*random(), (random()-.5)*.7)
-      }
-    } else {
-      const h = (3.6 + random()*1.5)*size
-      cone(x,y+h/2,z,.4*size,h,.4*size,0x644d40)
-      const color = [0x96b485,0xc5cc79,0xc5df93,0x84b6a0][Math.floor(random()*4)]
-      for (let i=0; i<4; i++) {
-        const a = i * 2.1 + h
-        const r = (1.35+random()*.46)*size
-        const dx = i===3 ? 0 : Math.sin(a)*size
-        const dz = i===3 ? 0 : Math.cos(a)*size
-        const top = y+h + (i===3 ? size*1.45 : random()*size*.72)
-        if (i<3) {
-          cone(x+dx*.54, y+h-size*.55, z+dz*.54, .19*size, 2.03*size,.19*size,0x584036,a,.64)
-        }
-        shrub(x+dx,top,z+dz,r,color)
-      }
-    }
-  }
+  return {batch,install}
+}
 
-  const steel = 0x364346, trim = 0x626c69
+export function props(scene,height) {
+  let seed=63
+  const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
+  const {batch,install}=streetBatches(scene,height)
+  const box=batch(new T.BoxGeometry())
+  const post=batch(new T.CylinderGeometry(.5,.5,1,9))
+  const cone=batch(new T.CylinderGeometry(.25,.5,1,8,1,true))
+  const crown=batch(new T.IcosahedronGeometry(1))
+  const glow=batch(new T.BoxGeometry(),new T.MeshBasicMaterial(),false)
+  const fine=batch(new T.CylinderGeometry(.5,.5,1,8),undefined,false,115)
+  const hood=batch(new T.CylinderGeometry(.16,.16,1,8,1,true,PI/2,PI),
+    new T.MeshLambertMaterial({side:T.DoubleSide}),false,96)
+  const wire=batch(new T.CylinderGeometry(.5,.5,1,4,1,true),new T.MeshBasicMaterial(),false)
+  const signs=streetSigns(scene,paint)
+  const shadow=paint(128,128,c=>{
+    const g=c.createRadialGradient(64,64,0,64,64,64)
+    g.addColorStop(0,'#120a05e0')
+    g.addColorStop(.43,'#170e094d')
+    g.addColorStop(1,'#201c1500')
+    c.fillStyle=g
+    c.fillRect(0,0,128,128)
+  })
+  const shade=batch(new T.PlaneGeometry(1,1).rotateX(-PI/2),
+    new T.MeshBasicMaterial({map:shadow,transparent:true,depthWrite:false}),false,108)
+
+  function onSlope(place,x,z,size,rise) {
+    const pitch=-Math.atan(height(x,z+.5)-height(x,z-.5))
+    const roll=Math.atan((height(x+.5,z)-height(x-.5,z))*Math.cos(pitch))
+    place(x,height(x,z)+.15+rise,z,size,1,size,0xffffff,0,pitch,roll)
+  }
+  const contact=(x,z,size,rise=0)=>onSlope(shade,x,z,size,.009+rise)
+  const {tree,border}=planting({batch,paint,random,height,contact,onSlope,cone,crown})
+
+  const steel=0x303739, trim=0x626865
   function lamp(x,z,side) {
-    const y = height(x,z)+.12
-    cone(x,y+.5,z,.35,1,.35,steel)
-    post(x,y+3.15,z,.135,6.3,.135,steel)
-    post(x,y+6.32,z,.25,.14,.25,trim)
-    post(x-side*.48,y+6.6,z,.1,1.21,.1,steel,0,0,side*1.02)
-    box(x-side*1.46,y+6.91,z,1.91,.10,.11,steel)
-    box(x-side*2.25,y+6.83,z,1.05,.18,.46,trim)
-    glow(x-side*2.25,y+6.73,z,.91,.07,.35,0xffefbe)
-  }
-  function hydrant(x,z) {
-    const y = height(x,z)+.15
-    post(x,y+.4,z,.33,.8,.33,0xf2efdc)
-    post(x,y+.07,z,.46,.14,.46,0xc0bfb1)
-    post(x,y+.77,z,.42,.10,.42,0x365d89)
-    cone(x,y+.9,z,.37,.19,.37,0x376d99)
-    post(x,y+.54,z,.16,.51,.16,0xfffcf0,0,0,PI/2)
-    for(const s of [-1,1]) post(x+s*.24,y+.54,z,.21,.11,.21,0x345478,0,0,PI/2)
+    const y=height(x,z)+.14
+    contact(x,z,1.12)
+    post(x,y+.06,z,.41,.25,.41,steel)
+    cone(x,y+.63,z,.34,1,.34,steel)
+    post(x,y+3.15,z,.145,6.3,.145,steel)
+    for(const dy of [1.08,5.92,6.26])fine(x,y+dy,z,.217,.079,.217,trim)
+    post(x-side*.35,y+6.56,z,.115,.98,.115,steel,0,0,side*.88)
+    post(x-side*1.35,y+6.94,z,.09,1.99,.09,steel,0,0,side*1.5)
+    post(x-side*.75,y+6.47,z,.047,1.79,.047,steel,0,0,side*1)
+    box(x-side*2.25,y+6.99,z,.91,.13,.4,trim)
+    glow(x-side*2.25,y+6.91,z,.77,.05,.32,0xffedc9)
   }
 
-  const signGeometry = new T.PlaneGeometry(2.55,.52)
-  const signs = [...north,...east].map((name,i) => {
-    const map = paint(512,104,ctx => {
-      ctx.fillStyle = '#f7fff9'
-      ctx.fillRect(0,0,512,104)
-      ctx.fillStyle = '#007250'
-      ctx.fillRect(5,5,502,94)
-      ctx.fillStyle = '#f7fff9'
-      ctx.textAlign = 'center'
-      ctx.font = 'bold 72px Arial'
-      ctx.fillText(name,228,78,406)
-      ctx.font = 'bold 37px Arial'
-      ctx.fillText(i===0 ? 'Av' : 'St',467,55)
-    })
-    return batch(signGeometry,new T.MeshBasicMaterial({map}),false)
-  })
-  function signal(x,z,ix,iz,side) {
-    const y = height(x,z)+.1
-    cone(x,y+.37,z,.44,.74,.44,trim)
-    post(x,y+2.73,z,.18,5.46,.18,steel)
+  function hydrant(x,z) {
+    const y=height(x,z)+.15
+    contact(x,z,1.1)
+    post(x,y+.4,z,.28,.79,.28,0xd3ccba)
+    post(x,y+.042,z,.41,.17,.41,0x655548)
+    post(x,y+.77,z,.36,.09,.36,0xede1ca)
+    cone(x,y+.85,z,.34,.09,.34,0xd5cab9)
+    fine(x,y+.91,z,.11,.07,.11,0x67544d)
+    post(x,y+.54,z,.143,.5,.143,0xebe5d5,0,0,PI/2)
+    for(const s of [-1,1]){
+      post(x+s*.239,y+.54,z,.184,.089,.184,0xa1947f,0,0,PI/2)
+      fine(x+s*.295,y+.54,z,.081,.059,.081,0x594336,0,0,PI/2)
+    }
+  }
+  function parking(x,z,s) {
+    const y=height(x,z)+.15
+    contact(x,z,.73)
+    post(x,y+1.41,z,.057,2.86,.057,trim)
+    const a=-s*PI*.39
+    box(x,y+2.57,z,.47,.616,.035,trim,a)
+    signs.face(x+.02*Math.sin(a),y+2.57,z+.02*Math.cos(a),.46,.61,a,23)
+  }
+
+  function signal(x,z,ix,iz,side,streetNames=true) {
+    const y=height(x,z)+.09
+    contact(x,z,1.03,-.055)
+    post(x,y+.057,z,.55,.25,.55,steel)
+    post(x,y+.37,z,.37,.48,.37,steel)
+    cone(x,y+.69,z,.35,.23,.35,steel)
+    post(x,y+2.76,z,.183,5.52,.183,steel)
+    for(const dy of [.18,.58,.77,2.58,3.11,3.41,4.36,4.61,5.51])
+      fine(x,y+dy,z,dy<.7 ? .414 : .247,.06,dy<.7 ? .414 : .247,trim)
     for(const alongX of [true,false]) {
-      const a = alongX ? PI/2 : 0
-      const dx = alongX ? side*.43 : -side*.14
-      const dz = alongX ? -side*.14 : side*.43
-      box(x+dx*.5,y+3.87,z+dz*.5,.12,.15,.48,steel,a)
-      box(x+dx,y+3.87,z+dz,.49,1.22,.36,0x242625,a)
-      box(x+dx,y+3.87,z+dz,.53,1.26,.17,0xe8a43b,a)
-      for(let i=0;i<3;i++) {
-        const c = i===(alongX?0:2) ? (alongX?0xff4329:0x41ffad) : 0x171b1d
-        const dy = y+4.25-i*.38
-        disc(x+dx+(alongX?side*.19:0),dy,z+dz+(alongX?0:side*.19),.143,.143,1,c,a+(side<0?PI:0))
-      }
-      const sy = y+4.87+(alongX?.55:0)
-      const sx = x+(alongX?0:side*1.2)
-      const sz = z+(alongX?side*1.2:0)
-      box(sx,sy,sz,2.6,.57,.09,steel,a)
-      const sign = signs[alongX?ix:iz+9]
-      for(const dir of [-1,1]) sign(sx+(alongX?dir*.052:0),sy,sz+(alongX?0:dir*.052),1,1,1,0xffffff,a+(dir<0?PI:0))
+      const a=(alongX?PI/2:0)+(side>0?PI:0)
+      const nx=Math.sin(a),nz=Math.cos(a)
+      const sx=x+nx*.34-nz*.33,sz=z+nz*.34+nx*.33
+      const sy=y+3.91
+      box((sx+x)/2,sy,(sz+z)/2,.14,.135,.49,steel,a-PI/4)
+      box(sx,sy,sz,.47,1.263,.35,0x222321,a)
+      box(sx,sy-1.09,sz,.49,.49,.35,0xbb782f,a)
+      box(sx,sy-.75,sz,.083,.27,.086,steel,a)
+      signs.traffic(sx+nx*.179,sy,sz+nz*.179,a,alongX,(ix-4)*60,(iz-4)*60)
+      for(let j=-1;j<=1;j++)hood(sx+nx*.272,sy+j*.407,sz+nz*.272,1,.21,1,0x212322,a,PI/2)
+      if(!streetNames)continue
+      const by=y+4.92+(alongX ? .58 : 0)
+      const bx=x+(alongX?0:side*1.02),bz=z+(alongX?side*1.02:0)
+      box(bx,by,bz,2.32,.54,.086,steel,a)
+      for(const dir of [-1,1])signs.face(bx+nx*dir*.048,by,bz+nz*dir*.048,
+        2.28,.506,a+(dir<0?PI:0),alongX?ix:iz+9)
     }
   }
-  for(let ix=0; ix<9; ix++) {
-    for(let iz=0; iz<9; iz++) {
-      const x = (ix-4)*60, z = (iz-4)*60
-      for(const s of [-1,1]) {
-        signal(x+s*9.2,z+s*9.2,ix,iz,s)
-        if(iz<8) {
-          lamp(x+s*8.85,z+(s===1?40:20),s)
-          tree(x+s*9.65,z+30,ix%3===1)
-          tree(x+s*9.65,z+(ix===4?46:(s===1?15:45)),ix===4)
-          hydrant(x+s*8.75,z+(s===1?48:12))
+
+  // Stay outside door swings and curb ramps. Leave a gap between the palms
+  // on the crest and use smaller broadleaf trees facing the painted houses.
+  for(let ix=0;ix<9;ix++)for(let iz=0;iz<9;iz++) {
+    const x=(ix-4)*60,z=(iz-4)*60
+    for(const s of [-1,1]) {
+      signal(x+s*9.2,z+s*9.2,ix,iz,s)
+      if(ix===4&&iz===5)signal(x-s*9.2,z+s*9.2,ix,iz,s,false)
+      if(iz<8) {
+        lamp(x+s*8.83,z+(s===1?39:21),s)
+        const tx=x+s*9.28
+        const tz=z+26+random()*7
+        tree(tx,tz,ix%3===1 && (ix!==4||iz!==4),.87+random()*.18)
+        if(ix===4 || random()>.26){
+          const fz=z+(ix===4?44+random()*2:(s===1?15:45))
+          tree(tx,fz,ix===4,.8+random()*.22)
+          if(ix===4||random()<.23)border(tx,fz,6)
         }
-        if(ix<8) {
-          tree(x+18,z+s*9.7,iz===0)
-          tree(x+42,z+s*9.7,iz===0)
-        }
+        if(ix===4 || (ix+iz)%2===0)hydrant(x+s*8.81,z+(s===1?47.6:12.4))
+        if(ix===4 || ix>5 || iz===0)parking(x+s*8.69,z+(s===1?21:36),s)
       }
-    }
-  }
-  // Leave the central lawns open, framing the bridge with taller trees on the outer edges.
-  for (const side of [-1, 1]) {
-    for (const z of [-30,-90]) {
-      const x = 30*side
-      for (const [dx,dz] of [[13,-12],[14,-5],[14,5],[13,12],[-14,-11],[-13,9]]) {
-        const cx = x + dx*side + random()-.5, cz = z+dz
-        tree(cx,cz,dx===13,dx>0?1.45:.86)
-        for(let i=0; i<9; i++) {
-          const sx = cx + random()*3.5-1.75, sz = cz+random()*5-2.5
-          const radius = .6+random()*.8
-          shrub(sx, height(sx,sz)+radius*.52, sz,radius,i%2 ? 0xa3af68 : 0x72957f)
+      if(ix<8) {
+        const tz=z+s*9.32
+        if(x===0&&z===60&&s===-1){
+          tree(21,tz,false,1.06)
+          border(21,tz,7)
+          hydrant(12.87,tz)
+        }else{
+          const tx=x+16+random()*2
+          tree(tx,tz,iz===0,.82+random()*.24)
         }
-        for(let i=0; i<70; i++) {
-          const a = random()*2*PI, r = 2+random()*2.4
-          const fx = cx+Math.cos(a)*r*.46, fz = cz+Math.sin(a)*r
-          const h = .36+random()*.55
-          poppies(fx,height(fx,fz)+.1+h/2,fz,.92,h,.92,0xffffff,a,.12)
-        }
+        if(x===-60&&z===60&&s===-1)hydrant(-12.74,tz)
+        if(random()>.28||iz===5)tree(x+42+random()*2,tz,iz===0,.79+random()*.23)
       }
     }
   }
-  for(const build of batches) build()
+
+  // Parabolic spans run from porcelain insulators along the hillside.
+  function span(a,b,sag,gauge) {
+    const dx=b[0]-a[0],dz=b[2]-a[2],length=Math.hypot(dx,dz)
+    const n=Math.ceil(length/3)
+    for(let i=0;i<n;i++){
+      const t=(i+.5)/n
+      const dy=(b[1]-a[1]-4*sag*(1-2*t))/n
+      const y=a[1]+(b[1]-a[1])*t-4*sag*t*(1-t)+sag/(n*n)
+      wire(a[0]+dx*t,y,a[2]+dz*t,gauge,Math.hypot(length/n,dy)+.01,gauge,
+        0x282326,Math.atan2(dx,dz),Math.atan2(length/n,dy))
+    }
+  }
+  for(const s of [-1,1]){
+    let previous
+    for(let j=-4;j<=4;j++){
+      const x=9.2*s,z=60*j-9.2
+      const y=height(x,z)+8.76
+      if(s===1&&j!==1){
+        post(x,y-4.45,z,.21,8.93,.21,0x574438)
+        contact(x,z,.98,-.055)
+      } else post(x,y-1.56,z,.127,3.31,.127,steel)
+      box(x,y-.19,z,1.7,.12,.12,0x685343)
+      for(const off of [-.65,.65]){
+        fine(x+off,y-.04,z,.105,.24,.105,0xbeb9a8)
+        const point=[x+off,y,z]
+        if(previous)span([previous[0]+off,previous[1],previous[2]],point,1.21+random()*.32,.034)
+      }
+      previous=[x,y,z]
+      if(s===1&&(j===1||j===-1||j===-3||j===3)){
+        const left=height(-x,z)+8.76
+        for(const off of [-.65,.65]){
+          span([-x+off,left,z],[x+off,y,z],off<0 ? .73 : 1.07,off<0 ? .037 : .022)
+        }
+      }
+    }
+  }
+  install(signs.install(signalPhase))
 }

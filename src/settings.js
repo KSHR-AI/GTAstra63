@@ -1,0 +1,142 @@
+const keys={
+  KeyW:'Forward',KeyS:'Back',KeyA:'Left',KeyD:'Right',ShiftLeft:'Sprint',
+  Space:'Jump / brake',KeyE:'Enter / exit',KeyZ:'Look left',KeyX:'Look right',
+}
+const keyName=code=>code.replace(/^Key|^Digit/,'').replace('ShiftLeft','Shift')
+const pref='astra.controls'
+const defaults=()=>Object.fromEntries(Object.keys(keys).map(code=>[code,code]))
+const clamp=(v,lo,hi,fallback)=>Number.isFinite(v)?Math.max(lo,Math.min(v,hi)):fallback
+
+export function preferences(data={},motion=false){
+  const allowed=/^(Key[A-Z]|Digit[0-9]|ShiftLeft|Space)$/
+  const reserved=['KeyG','KeyH','KeyF','KeyR']
+  const mapping=Object.keys(keys).map(code=>data?.mapping?.[code])
+  const valid=new Set(mapping).size===mapping.length && mapping.every(k=>allowed.test(k)&&!reserved.includes(k))
+  return {
+    volume:clamp(data?.volume,0,1,.65), sensitivity:clamp(data?.sensitivity,.25,2,1),
+    reduced:typeof data?.reduced==='boolean'?data.reduced:motion,
+    mapping:valid?Object.fromEntries(Object.keys(keys).map(code=>[code,data.mapping[code]])):defaults()
+  }
+}
+
+export function setupSettings({onPause,save,load,reset,hasSave,graphics,enabled}){
+  let saved
+  try{saved=JSON.parse(localStorage.getItem(pref))}catch{}
+  const settings=preferences(enabled?saved:null,enabled && matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const $=id=>document.getElementById(id)
+  const menu=$('settings'), message=$('notice')
+  let assign=null
+  const label=code=>keyName(settings.mapping[code]||code)
+  function command(code){
+    if(code==='ShiftRight')code='ShiftLeft'
+    return Object.keys(keys).find(k=>settings.mapping[k]===code)??(Object.hasOwn(keys,code)?null:code)
+  }
+  function persist(){
+    try{localStorage.setItem(pref,JSON.stringify(settings))}catch{
+      message.textContent='Settings apply until you close this tab.'
+    }
+  }
+  function updateBindings(){
+    for(const button of $('bindings').querySelectorAll('button')){
+      const code=button.dataset.code
+      button.querySelector('kbd').textContent=assign===code?'Press a key':label(code)
+    }
+  }
+  function bind(code){
+    if(!assign)return
+    if(code!=='Escape'){
+      if(!/^(Key[A-Z]|Digit[0-9]|ShiftLeft|Space)$/.test(code)||['KeyG','KeyH','KeyF','KeyR'].includes(code)){
+        message.textContent='Choose a letter, number, left Shift or Space. G, H, F and R are reserved.'
+        return
+      }
+      const other=command(code)
+      if(Object.hasOwn(keys,other))settings.mapping[other]=settings.mapping[assign]
+      settings.mapping[assign]=code
+      persist()
+    }
+    assign=null
+    updateBindings()
+    message.textContent=''
+  }
+  function toggle(){
+    if(!enabled)return
+    assign=null
+    if(menu.open){
+      menu.close()
+      document.activeElement?.blur()
+      onPause(false)
+    }else{
+      onPause(true)
+      message.textContent=''
+      $('load').disabled=!hasSave()
+      $('quality').textContent=graphics.querySelector('b').textContent
+      $('where').textContent=$('location').textContent
+      updateBindings()
+      menu.showModal()
+    }
+  }
+  $('pause').onclick=toggle
+  menu.oncancel=e=>{e.preventDefault();toggle()}
+  $('resume').onclick=toggle
+  $('quality').onclick=()=>{
+    graphics.click()
+    $('quality').textContent=graphics.querySelector('b').textContent
+  }
+  $('save').onclick=()=>{
+    const result=save()
+    message.textContent=result===true?'Saved on this device.':result||'Storage unavailable. Check site permissions.'
+    $('load').disabled=!hasSave()
+  }
+  $('load').onclick=()=>{
+    if(load())toggle()
+    else message.textContent='This save could not be restored.'
+  }
+  $('recover').onclick=()=>{reset();toggle()}
+  for(const name of ['volume','sensitivity']){
+    const el=$(name)
+    function update(){
+      el.nextElementSibling.value=Math.round(settings[name]*100)+'%'
+    }
+    el.value=settings[name]
+    update()
+    el.oninput=()=>{settings[name]=el.valueAsNumber;update();persist()}
+  }
+  $('reduced').checked=settings.reduced
+  $('reduced').onchange=()=>{settings.reduced=$('reduced').checked;persist()}
+  for(const [code,name] of Object.entries(keys)){
+    const btn=document.createElement('button')
+    btn.dataset.code=code
+    btn.append(name,document.createElement('kbd'))
+    btn.onclick=()=>{assign=code;updateBindings();message.textContent='Press Escape to cancel.'}
+    $('bindings').append(btn)
+  }
+  $('defaults').onclick=()=>{
+    assign=null
+    settings.mapping=defaults()
+    updateBindings()
+    persist()
+    message.textContent='Default keys restored.'
+  }
+  return {settings,label,command,toggle,bind,get assigning(){return assign!==null}}
+}
+
+// The standard Gamepad mapping is read once per simulation tick. Edge actions
+// fire once even at a different display refresh rate.
+export function createController(){
+  let previous=[]
+  const dead=v=>Math.abs(v)<.15?0:Math.sign(v)*(Math.abs(v)-.15)/.85
+  return function controller(){
+    let pad
+    try{pad=Array.from(navigator.getGamepads?.()??[]).find(p=>p?.mapping==='standard')}catch{}
+    if(!pad){previous=[];return null}
+    const pressed=pad.buttons.map(b=>b.pressed)
+    const edge=i=>pressed[i]&&!previous[i]
+    const controls={
+      x:dead(pad.axes[0]||0),y:dead(pad.axes[1]||0),rx:dead(pad.axes[2]||0),ry:dead(pad.axes[3]||0),
+      throttle:(pad.buttons[7]?.value||0)-(pad.buttons[6]?.value||0),
+      pause:edge(9),jump:edge(0),brake:pressed[0],sprint:pressed[10]||pressed[1],use:edge(3)
+    }
+    previous=pressed
+    return controls
+  }
+}
