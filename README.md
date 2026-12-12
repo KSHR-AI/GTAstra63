@@ -21,3 +21,9 @@ Set the browser content area to 1920 × 1080, leave the tab in the foreground an
 Each run stops after 180 seconds. Read `window.astraReport` in the browser console for actual buffer size, median frame rate, 95th and 99th percentile intervals and the longest frame. Append `&stress=2` for twice the ambient vehicles and pedestrians. Append `&smoke` for an 8-second functional check only.
 
 The paths are scripted camera moves, not recorded player input. Actor timing depends on frame rate. Animation-frame intervals measure browser callbacks, not actual presentation, input latency or GPU time. Record device, browser, cold-load time and memory separately. Compare the same settings and route on reference hardware before making performance claims.
+
+## Cinematic tour
+
+Open `/?tour` for a looping 24-second in-engine preview. It stages the player, coupe and camera in six shots. It uses the same city as free roam, with additional depth shading, lens falloff and a downhill shutter effect. The soundtrack, titles and edit are exclusive to the exported video.
+
+For offline capture use `/?tour&step`. Call `document.querySelector('body > canvas').renderFrame(seconds)` in ascending time order, and read the canvas immediately in the same task. For a 24 fps export sample from 0 through 575 inclusive, dividing each frame number by 24. Capture speed does not measure gameplay performance.

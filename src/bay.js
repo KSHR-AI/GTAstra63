@@ -25,7 +25,7 @@ function windRipples() {
   return map
 }
 
-function ocean() {
+function ocean(scene) {
   const material = new T.ShaderMaterial({
     fog: true,
     uniforms: {
@@ -92,12 +92,12 @@ function ocean() {
   const water = new T.Mesh(new T.PlaneGeometry(3600,3600),material)
   water.position.y = -1
   water.rotation.x = -Math.PI / 2
-  water.onBeforeRender = () => { material.uniforms.clock.value = performance.now() / 1000 }
+  water.onBeforeRender = () => { material.uniforms.clock.value = scene.userData.seconds ?? performance.now() / 1000 }
   return water
 }
 
 export function bay(scene) {
-  scene.add(ocean())
+  scene.add(ocean(scene))
   let seed = 7881
   const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296)
   const boxes = [], up = new T.Vector3(0,1,0)
@@ -330,6 +330,6 @@ function sailboats(scene,random) {
     fleet.instanceMatrix.needsUpdate=true
   }
   bob(0)
-  fleet.onBeforeRender=()=>bob(performance.now()/1000)
+  fleet.onBeforeRender=()=>bob(scene.userData.seconds ?? performance.now()/1000)
   scene.add(fleet)
 }

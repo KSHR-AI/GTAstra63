@@ -1,3 +1,4 @@
+import {createTour} from './tour.js'
 import {atmosphere} from './sky'
 import {replay,stress,replayView} from './replay'
 import * as T from 'three'
@@ -32,6 +33,7 @@ const light=atmosphere(scene)
 world(scene)
 const player=person(),cars=[],crowd=[],keys=new Set()
 scene.add(player)
+const touring=new URLSearchParams(location.search).has('tour')
 const spawn=new URLSearchParams(location.search).get('view')
 const views={pier:[0,-350],wharf:[0,-282],hyde:[0,60],downtown:[120,80]}
 const [startX,startZ]=Object.hasOwn(views,spawn)?views[spawn]:[-1.6,74]
@@ -146,7 +148,7 @@ function shoot(){
 }
 const keyCode=e=>e.code||(/^[a-z]$/i.test(e.key)?'Key'+e.key.toUpperCase():e.key==='Shift'?'ShiftLeft':e.key)
 onkeydown=e=>{
- if(e.repeat||replay)return
+ if(e.repeat||replay||touring)return
  if(keyCode(e)==="KeyH")document.body.classList.toggle("clean")
  sound('unlock');keys.add(keyCode(e))
  if(keyCode(e)==='KeyE')interact()
@@ -158,7 +160,7 @@ onkeyup=e=>keys.delete(keyCode(e))
 onblur=()=>{keys.clear();engine(-1)}
 oncontextmenu=e=>e.preventDefault()
 onmousedown=e=>{
- if(replay)return
+ if(replay||touring)return
  sound('unlock')
  if(e.button===2)keys.add('Aim')
  if(e.button===0){keys.add('Fire');shoot()}
@@ -285,4 +287,19 @@ function frame(now){
  $('#loading')?.remove()
  if(!window.astraReport)requestAnimationFrame(frame)
 }
-requestAnimationFrame(frame)
+if(touring){
+ document.body.classList.add('clean')
+ beam.visible=flash.visible=false
+ const render=createTour({camera,scene,player,cars,crowd,ground,pose,light,renderer})
+ const start=performance.now()
+ function tourFrame(now){
+  render(Math.max(0,now-start)/1000%24)
+  $('#loading')?.remove()
+  requestAnimationFrame(tourFrame)
+ }
+ if(new URLSearchParams(location.search).has('step')){
+  canvas.renderFrame=t=>render(clamp(t,0,23.99999))
+  canvas.renderFrame(0)
+  $('#loading')?.remove()
+ }else requestAnimationFrame(tourFrame)
+}else requestAnimationFrame(frame)

@@ -34,7 +34,7 @@ finish.onBeforeCompile = shader => {
         float feather = min(.08,.012+length(vViewPosition)*.0008);
         float wall = smoothstep(-feather,feather,r.y)*(1.-smoothstep(level-feather,level+feather,r.y));
         vec3 horizon = mix(vec3(.066,.062,.065),sky,smoothstep(-.11,.015,r.y));
-        float glint = pow(max(dot(r,normalize(vec3(-.48,.76,.32))),0.),196.);
+        float glint = pow(max(dot(r,normalize(vec3(-.65,.48,-.65))),0.),196.);
         vec3 city = mix(horizon,vec3(.06,.087,.135),wall) + vec3(2.,1.68,1.25)*glint;
         float coat = min(.88, vFinish * (.31 + .58 * fresnel));
         outgoingLight = mix(outgoingLight, city, coat);

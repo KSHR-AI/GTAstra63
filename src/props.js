@@ -21,7 +21,7 @@ function foliage(map) {
     map, alphaTest: .32, side: T.DoubleSide, alphaToCoverage: true
   })
   const seconds = new T.Uniform(0)
-  material.onBeforeRender = () => { seconds.value = performance.now() / 1000 }
+  material.onBeforeRender = (_,scene) => { seconds.value = scene.userData.seconds ?? performance.now() / 1000 }
   material.onBeforeCompile = shader => {
     shader.uniforms.breezeTime = seconds
     shader.vertexShader = 'uniform float breezeTime;\n' + shader.vertexShader.replace(

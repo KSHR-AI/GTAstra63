@@ -52,10 +52,90 @@ export function wall(x,z,r=0){
   return Math.abs(x-a)<16+r&&Math.abs(z-b)<16+r&&!parks.has(a+','+b)
 }
 
+// Accumulate periodic noise at scales from weather stains down to loose aggregate.
+function weathering(size,random){
+  const field=new Float32Array(size*size)
+  for(const [step,strength] of [[128,17],[32,14],[8,13],[2,16]]){
+    const n=size/step
+    const lattice=Float32Array.from({length:n*n},()=>strength*(random()*2-1))
+    for(let y=0;y<size;y++){
+      const a=Math.floor(y/step)*n,b=(a+n)%lattice.length,t=y%step/step
+      for(let i=0;i<n;i++){
+        const j=(i+1)%n
+        const left=lattice[a+i]*(1-t)+lattice[b+i]*t
+        const right=lattice[a+j]*(1-t)+lattice[b+j]*t
+        const offset=y*size+i*step
+        for(let k=0;k<step;k++)field[offset+k]+=left+(right-left)*k/step
+      }
+    }
+  }
+  return field
+}
+
+// Bake wheel paths and gutter grime into a single city block of road.
+function roadWear(ctx,size,random){
+  const scale=size/60
+  ctx.save()
+  ctx.translate(size/2,size/2)
+  ctx.scale(scale,scale)
+  for(let axis=0;axis<2;axis++){
+    for(const sign of [-1,1]){
+      const gutter=ctx.createLinearGradient(6*sign,0,8*sign,0)
+      gutter.addColorStop(0,'#342f2600')
+      gutter.addColorStop(.72,'#342f2622')
+      gutter.addColorStop(1,'#29252399')
+      ctx.fillStyle=gutter
+      ctx.fillRect(6*sign,-30,2*sign,22)
+      ctx.fillRect(6*sign,8,2*sign,22)
+      for(const track of [2.1,3.75]){
+        const x=track*sign
+        const rubber=ctx.createLinearGradient(x-.88,0,x+.88,0)
+        rubber.addColorStop(0,'#27232400')
+        rubber.addColorStop(.5,'#27232431')
+        rubber.addColorStop(1,'#27232400')
+        ctx.fillStyle=rubber
+        ctx.fillRect(x-.88,-30,1.76,60)
+      }
+    }
+    ctx.rotate(Math.PI/2)
+  }
+  ctx.restore()
+
+  // Forking hairline cracks and occasional wider tar repairs.
+  function fissure(x,y,angle,length,width){
+    ctx.beginPath()
+    ctx.moveTo(x,y)
+    let branch
+    for(let j=0;j<length;j++){
+      angle+=(random()-.5)*.59
+      const direction=angle+(random()-.5)*1.75
+      const step=2+random()*6
+      x+=Math.cos(direction)*step
+      y+=Math.sin(direction)*step
+      ctx.lineTo(x,y)
+      if(j===Math.floor(length*.42))branch=[x,y,angle+(random()<.5?-1:1)]
+    }
+    ctx.strokeStyle='#4d46403d'
+    ctx.lineWidth=width*2.6
+    ctx.stroke()
+    ctx.strokeStyle=width>2?'#292726b5':'#39353299'
+    ctx.lineWidth=width
+    ctx.stroke()
+    if(length>18)fissure(...branch,Math.floor(length*.42),width*.54)
+  }
+  ctx.lineJoin='round'
+  for(let i=0;i<130;i++){
+    const x=128+random()*(size-256),y=128+random()*(size-256)
+    if(Math.min(Math.abs(x-size/2),Math.abs(y-size/2))<size*.16){
+      fissure(x,y,random()*Math.PI*2,12+random()*38,i%5===0?3.1:1.25)
+    }
+  }
+}
+
 // Deterministic, tileable paving maps with embedded seams, repairs and aggregate.
 function paving(kind){
   const canvas=document.createElement('canvas')
-  const size=canvas.width=canvas.height=kind==='asphalt'?1024:512
+  const size=canvas.width=canvas.height=kind==='asphalt'?2048:512
   const ctx=canvas.getContext('2d')
   let state=173
   const random=()=>((state=Math.imul(1664525,state)+1013904223>>>0)/4294967296)
@@ -73,39 +153,21 @@ function paving(kind){
       ctx.fillRect(x+1,y+1,w-2,1.5)
     }
   }
-  if(kind==='asphalt'){
-    for(let i=0;i<6;i++){
-      const x=random()*730+20,y=random()*730+20,w=40+random()*210,h=25+random()*170
-      ctx.fillStyle=i%2?'#d5d5d5':'#c5c5c5'
-      ctx.strokeStyle='#ababab'
-      ctx.lineWidth=2
-      ctx.fillRect(x,y,w,h)
-      ctx.strokeRect(x,y,w,h)
-    }
-    // Tar-filled fractures, with irregular edges at multiple scales.
-    for(let i=0;i<25;i++){
-      let x=random()*size,y=random()*size,a=random()*Math.PI*2
-      ctx.beginPath()
-      ctx.moveTo(x,y)
-      for(let j=0;j<25;j++){
-        a+=(random()-.5)*1.2
-        x+=Math.cos(a)*7;y+=Math.sin(a)*7
-        ctx.lineTo(x,y)
-      }
-      ctx.strokeStyle='#45444255'
-      ctx.lineWidth=.6+random()*2
-      ctx.stroke()
-    }
-    for(let i=0;i<75;i++){
-      const x=random()*size,y=random()*size,r=random()*50+8
-      const g=ctx.createRadialGradient(x,y,0,x,y,r)
-      g.addColorStop(0,'#44372b24');g.addColorStop(1,'#44372b00')
-      ctx.fillStyle=g;ctx.fillRect(x-r,y-r,r*2,r*2)
-    }
+  const road=kind==='asphalt',paint=kind==='paint'
+  if(road){
+    ctx.fillStyle='#c6c6c6'
+    ctx.fillRect(0,0,size,size)
+    roadWear(ctx,size,random)
   }
   const pixels=ctx.getImageData(0,0,size,size)
+  const wear=road||paint?weathering(size,random):null
   for(let i=0;i<pixels.data.length;i+=4){
-    const grain=(random()-.5)*(kind==='asphalt'?95:48)
+    let grain=(random()-.5)*(wear?105:48)
+    if(wear){
+      grain+=wear[i/4]
+      if(paint)grain=grain< -54?-132:grain*.7-8
+      else if(random()<.055)grain-=62
+    }
     for(let j=0;j<3;j++)pixels.data[i+j]+=grain
   }
   ctx.putImageData(pixels,0,0)
@@ -120,7 +182,7 @@ export function world(scene){
   bay(scene)
   pier(scene)
   const plots=[],batches=new Map()
-  const asphalt='#505158',white='#e7e4d6',concrete='#d4cabe',brick='#b95d42'
+  const asphalt='#656568',white='#dedacb',yellow='#e8b454',concrete='#d4cabe',brick='#b95d42'
   function quad(color,p,q,r,s){
     if(!batches.has(color))batches.set(color,[])
     batches.get(color).push(...p,...q,...r,...r,...q,...s)
@@ -193,12 +255,12 @@ export function world(scene){
     }
     for(const sign of [-1,1]){
       if(i<270){
-        rect(i+30+sign*.17,j,.12,35,.024,'#ffbe37')
+        rect(i+30+sign*.17,j,.12,35,.024,yellow)
         rect(i+30+sign*5.8,j,.1,35,.026,white)
         rect(i+30+sign*3,j+sign*17.6,5.5,.32,.026,white)
       }
       if(j<270){
-        rect(i,j+30+sign*.17,35,.12,.024,'#ffbe37')
+        rect(i,j+30+sign*.17,35,.12,.024,yellow)
         rect(i,j+30+sign*5.8,35,.1,.026,white)
         rect(i-sign*17.6,j+30+sign*3,.32,5.5,.026,white)
       }
@@ -208,16 +270,20 @@ export function world(scene){
       }
     }
   }
-  const grain=paving('grain')
+  const grain=paving('grain'),paint=paving('paint')
   for(const [color,vertices] of batches){
     const g=new T.BufferGeometry(),uv=[]
     g.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
-    const tile=color===asphalt?24:color===brick?2:8
+    const tile=color===asphalt?60:color===brick?2:8
     for(let i=0;i<vertices.length;i+=3)uv.push(vertices[i]/tile,vertices[i+2]/tile)
     g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
     g.computeVertexNormals()
     const map=color===asphalt?paving('asphalt'):color===concrete?paving('sidewalk'):color===brick?paving('brick'):grain
-    const mesh=new T.Mesh(g,new T.MeshStandardMaterial({color,map,roughness:.91,side:T.DoubleSide}))
+    if(color===asphalt)map.offset.set(.5,.5)
+    const marking=color===white||color===yellow
+    const mesh=new T.Mesh(g,new T.MeshStandardMaterial({
+      color,map:marking?paint:map,roughness:color===asphalt?.84:.91,side:T.DoubleSide
+    }))
     mesh.receiveShadow=true
     scene.add(mesh)
   }
