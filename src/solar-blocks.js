@@ -1,3 +1,5 @@
+import {depth,offset,lightUV} from './light-grid.js'
+
 // The moving shadow camera still covers the first block. Farther out,
 // march through a two-metre roof field in the sky texture's first mip.
 // RG stores height in half metres and occupancy. Bilinear filtering thus
@@ -6,7 +8,6 @@
 export function solarBlocks(walls,mask){
   const width=mask.width/2,height=mask.height/2
   const data=new Uint8Array(4*width*height)
-  const half=mask.width/2
   function cover(k,roof,area){
     const coverage=Math.round(area*255)
     if(coverage<data[k+1])return
@@ -16,15 +17,15 @@ export function solarBlocks(walls,mask){
   }
   for(const {min,max} of walls){
     const roof=Math.min(255,Math.max(0,2*max.y))
-    const left=Math.max(0,Math.floor((min.x+half-2)/2))
-    const right=Math.min(width,Math.ceil((max.x+half+2)/2))
-    const bottom=Math.max(0,Math.floor((min.z+half-2)/2))
-    const top=Math.min(width,Math.ceil((max.z+half+2)/2))
+    const left=Math.max(0,Math.floor((min.x+offset-2)/2))
+    const right=Math.min(width,Math.ceil((max.x+offset+2)/2))
+    const bottom=Math.max(0,Math.floor((min.z+offset-2)/2))
+    const top=Math.min(depth/2,Math.ceil((max.z+offset+2)/2))
     for(let j=bottom;j<top;j++){
-      const z=2*j-half
+      const z=2*j-offset
       const dz=Math.min(z+2,max.z)-Math.max(z,min.z)
       for(let i=left;i<right;i++){
-        const x=2*i-half,k=4*(j*width+i)
+        const x=2*i-offset,k=4*(j*width+i)
         const dx=Math.min(x+2,max.x)-Math.max(x,min.x)
         if(dx>0&&dz>0)cover(k,roof,dx*dz*.25)
         cover(k+2,roof,Math.min(2,dx+2)*Math.min(2,dz+2)*.25)
@@ -35,6 +36,7 @@ export function solarBlocks(walls,mask){
 }
 
 export const solarShadow=`
+${lightUV}
 float blockSun(vec3 surface){
   // Bias off the receiving facade. Unit-distance steps keep more samples
   // close to the wall at noon and stretch along the street at low angles.
@@ -45,7 +47,7 @@ float blockSun(vec3 surface){
     float stride=3.9+1.1*float(probe);
     float y=districtPoint.y+.48+lightBearing.y*(travel-.35*stride);
     if(y>127.5||shade>=.64)break;
-    vec2 uv=(origin+lightBearing.xz*travel)/640.+.5;
+    vec2 uv=lightGridUV(origin+lightBearing.xz*travel);
     vec4 block=textureLod(skyMask,uv*vec2(1.,.8),1.);
     vec2 roof=mix(block.rg,block.ba,smoothstep(26.,89.,travel));
     float over=roof.x*127.5-roof.y*y;
