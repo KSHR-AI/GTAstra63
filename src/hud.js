@@ -13,10 +13,10 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks){
  $('#cross').style.display=aim?'block':'none'
  const prompt=ride?'':reload?'Reloading':near?'<kbd>E</kbd> Steal car':''
  if(previous!==prompt){$('#prompt').innerHTML=prompt;previous=prompt}
- $('#location').textContent=p.z<-155?'Fisherman’s Wharf':p.x>125?'Financial District':p.x<-105?'Pacific Heights':p.z>125?'Nob Hill':'Russian Hill'
+ $('#location').textContent=p.z<-300?'Hyde Street Pier':p.z<-205?'Fisherman’s Wharf':p.x>125?'Financial District':p.x<-105?'Pacific Heights':p.z>125?'Nob Hill':'Russian Hill'
  const c=ctx;c.resetTransform();c.fillStyle='#517886';c.fillRect(0,0,360,360)
  c.translate(180,180);c.rotate(-yaw);c.scale(2,2);c.translate(-p.x,-p.z)
- c.fillStyle='#e6e4dc';c.fillRect(-300,-300,600,600)
+ c.fillStyle='#e6e4dc';c.fillRect(-300,-300,600,600);c.fillRect(-8,-370,16,70)
  for(let x=-270;x<=270;x+=60)for(let z=-270;z<=270;z+=60){
  c.fillStyle=parks.has(x+','+z)?'#769679':'#384450'
  c.fillRect(x-25,z-25,50,50)

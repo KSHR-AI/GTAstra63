@@ -1,78 +1,226 @@
 import * as T from 'three'
-import {buildings} from './buildings'
-import {props} from './props'
-import {bay} from './bay'
+import {buildings} from './buildings.js'
+import {props} from './props.js'
+import {bay} from './bay.js'
+import {pier} from './pier.js'
 
 export const clamp=T.MathUtils.clamp
-export function height(x,z){
- const t=clamp((z+270)/360,0,1)
- return 42*t*t*(3-2*t)-20*clamp((z-120)/165,0,1)
-}
 export const parks=new Set(['-30,-30','30,-30','-30,-90','30,-90','150,90','-150,150'])
 export const block=v=>Math.floor(v/60)*60+30
-export function wall(x,z,r=0){
- const a=block(x),b=block(z)
- return Math.abs(x)>294-r||Math.abs(z)>294-r||
- (!parks.has(a+','+b)&&Math.abs(x-a)<16+r&&Math.abs(z-b)<16+r)
+
+// Keep intersections almost level. Steeper grades fall between the cross streets.
+const grades=[
+  [-300,0],[-285,0],[-250,1.5],[-230,2],[-190,7],[-170,8],
+  [-130,15],[-110,16],[-70,25],[-50,26],[-10,37],[10,38],
+  [50,50],[70,51.4],[110,50],[130,49],[170,42],[190,41],
+  [230,36],[250,35],[300,27]
+]
+const ridge=[.58,.68,.75,.88,.98,1,.94,.8,.65,.55,.46]
+export function height(x,z){
+  if(z<=-285)return 0
+  let i=1
+  while(i<grades.length-1 && z>grades[i][0])i++
+  const [a,start]=grades[i-1], [b,end]=grades[i]
+  const t=clamp((x+300)/60,0,10)
+  const k=Math.min(9,Math.floor(t))
+  return T.MathUtils.lerp(start,end,(z-a)/(b-a))*T.MathUtils.lerp(ridge[k],ridge[k+1],t-k)
 }
+
+const pathCenter=(x,z)=>x+8*Math.sin(z*Math.PI/9)
+export function ground(x,z){
+  if(z<=-286)return .15
+  const a=block(x),b=block(z)
+  const span=Math.max(Math.abs(x-a),Math.abs(z-b))
+  let h=height(x,z)
+  if(span<=22)h+=.15
+  if(span<=18 && parks.has(a+','+b)){
+    h+=.01
+    if(Math.abs(a)===30 && Math.abs(x-pathCenter(a,z-b))<2)h+=.036
+  }
+  return h
+}
+
+export function wall(x,z,r=0){
+  if(Math.abs(x)>294-r||z>294-r)return true
+  if(z< -286){
+    if(r>1)return true
+    return z< -369+r || (z< -297.5+r && Math.abs(x)>6.1-r)
+  }
+  const a=block(x),b=block(z)
+  // The seaward row faces onto the promenade, with an open pedestrian arcade behind it.
+  if(b===-270 && z< -275.2-r)return false
+  return Math.abs(x-a)<16+r&&Math.abs(z-b)<16+r&&!parks.has(a+','+b)
+}
+
+// Deterministic, tileable paving maps with embedded seams, repairs and aggregate.
+function paving(kind){
+  const canvas=document.createElement('canvas')
+  const size=canvas.width=canvas.height=kind==='asphalt'?1024:512
+  const ctx=canvas.getContext('2d')
+  let state=173
+  const random=()=>((state=Math.imul(1664525,state)+1013904223>>>0)/4294967296)
+  ctx.fillStyle='#e8e8e8'
+  ctx.fillRect(0,0,size,size)
+  if(kind==='sidewalk'||kind==='brick'){
+    const brick=kind==='brick',w=brick?64:128,h=brick?32:128
+    ctx.fillStyle=brick?'#998472':'#afa9a4'
+    ctx.fillRect(0,0,size,size)
+    for(let y=0;y<size;y+=h)for(let x=-(y/h%2)*(brick?w/2:0);x<size;x+=w){
+      const gray=210+Math.floor(43*random())
+      ctx.fillStyle='rgb('+gray+','+gray+','+gray+')'
+      ctx.fillRect(x+1,y+1,w-2,h-2)
+      ctx.fillStyle='#ffffff59'
+      ctx.fillRect(x+1,y+1,w-2,1.5)
+    }
+  }
+  if(kind==='asphalt'){
+    for(let i=0;i<6;i++){
+      const x=random()*730+20,y=random()*730+20,w=40+random()*210,h=25+random()*170
+      ctx.fillStyle=i%2?'#d5d5d5':'#c5c5c5'
+      ctx.strokeStyle='#ababab'
+      ctx.lineWidth=2
+      ctx.fillRect(x,y,w,h)
+      ctx.strokeRect(x,y,w,h)
+    }
+    // Tar-filled fractures, with irregular edges at multiple scales.
+    for(let i=0;i<25;i++){
+      let x=random()*size,y=random()*size,a=random()*Math.PI*2
+      ctx.beginPath()
+      ctx.moveTo(x,y)
+      for(let j=0;j<25;j++){
+        a+=(random()-.5)*1.2
+        x+=Math.cos(a)*7;y+=Math.sin(a)*7
+        ctx.lineTo(x,y)
+      }
+      ctx.strokeStyle='#45444255'
+      ctx.lineWidth=.6+random()*2
+      ctx.stroke()
+    }
+    for(let i=0;i<75;i++){
+      const x=random()*size,y=random()*size,r=random()*50+8
+      const g=ctx.createRadialGradient(x,y,0,x,y,r)
+      g.addColorStop(0,'#44372b24');g.addColorStop(1,'#44372b00')
+      ctx.fillStyle=g;ctx.fillRect(x-r,y-r,r*2,r*2)
+    }
+  }
+  const pixels=ctx.getImageData(0,0,size,size)
+  for(let i=0;i<pixels.data.length;i+=4){
+    const grain=(random()-.5)*(kind==='asphalt'?95:48)
+    for(let j=0;j<3;j++)pixels.data[i+j]+=grain
+  }
+  ctx.putImageData(pixels,0,0)
+  const map=new T.CanvasTexture(canvas)
+  map.wrapS=map.wrapT=T.RepeatWrapping
+  map.colorSpace=T.SRGBColorSpace
+  map.anisotropy=4
+  return map
+}
+
 export function world(scene){
- bay(scene)
- const plots=[],batches={}
- function rect(x,z,w,d,h,color){
- const arr=batches[color]??=[]
- const n=Math.ceil(d/4)
- for(let i=0;i<n;i++){
- const l=x-w/2,r=x+w/2,a=z-d/2+i*d/n,b=a+d/n
- const p=[l,height(l,a)+h,a],q=[r,height(r,a)+h,a],s=[l,height(l,b)+h,b],t=[r,height(r,b)+h,b]
- arr.push(...p,...s,...q,...q,...s,...t)
- }
- }
- rect(0,0,600,600,0,'#505158')
- const white='#e7e4d6'
- for(let i=-270;i<=270;i+=60){
- for(let j=-270;j<=270;j+=60){
- const park=parks.has(i+','+j)
- rect(i,j,44,44,.14,'#c7beb2')
- rect(i,j,36,36,.16,park?'#82a655':'#a29b90')
- if(!park){
- for(const side of [-1,1]){
- for(const dx of [-10.4,0,10.4])plot(i+dx,j+side*10.4,side===1?0:Math.PI)
- plot(i+side*10.4,j,side*Math.PI/2)
- }
- }
- function plot(x,z,angle){
- plots.push({x,z,y:height(x,z)+.15,angle,downtown:i>=90&&j>=-30,shop:j===90||i===-90||i>=150})
- }
- if(i<270)for(const dx of [-.17,.17]){
- rect(i+30+dx,j,.12,42,.027,'#ffbe37')
- rect(i+30+dx*34,j,.1,42,.03,white)
- }
- if(j<270)for(const dz of [-.17,.17]){
- rect(i,j+30+dz,42,.12,.03,'#ffbe37')
- rect(i,j+30+dz*34,42,.1,.03,white)
- }
- if(i<270&&j<270)for(const sign of [-1,1])for(let k=-6;k<=6;k++){
- rect(i+30+k,j+30+sign*10,.48,2.6,.035,white)
- rect(i+30+sign*10,j+30+k,2.6,.48,.035,white)
- }
- }
- }
- // Fine aggregate stays fixed in world space across all asphalt strips.
- const c=document.createElement('canvas');c.width=c.height=512
- const ctx=c.getContext('2d'),data=ctx.createImageData(512,512)
- for(let i=0;i<data.data.length;i+=4){
- const gray=175+Math.random()*80
- data.data.set([gray,gray,gray,255],i)
- }
- ctx.putImageData(data,0,0)
- const texture=new T.CanvasTexture(c);texture.wrapS=texture.wrapT=T.RepeatWrapping;texture.anisotropy=4
- for(const [color,vertices] of Object.entries(batches)){
- const g=new T.BufferGeometry(),uv=[]
- g.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
- for(let i=0;i<vertices.length;i+=3)uv.push(vertices[i]/8,vertices[i+2]/8)
- g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.computeVertexNormals()
- const mesh=new T.Mesh(g,new T.MeshStandardMaterial({color,map:texture}))
- mesh.receiveShadow=true;scene.add(mesh)
- }
- buildings(scene,plots);props(scene,height)
+  bay(scene)
+  pier(scene)
+  const plots=[],batches=new Map()
+  const asphalt='#505158',white='#e7e4d6',concrete='#d4cabe',brick='#b95d42'
+  function quad(color,p,q,r,s){
+    if(!batches.has(color))batches.set(color,[])
+    batches.get(color).push(...p,...q,...r,...r,...q,...s)
+  }
+  function point(x,z,offset){return [x,height(x,z)+offset,z]}
+  const rows=grades.map(([z])=>z)
+  const cols=ridge.map((_,k)=>k*60-300)
+  // Split markings and pavement at every grade change so parallel surfaces never intersect.
+  function rect(x,z,w,d,h,color){
+    const xs=[x-w/2,...cols.filter(v=>v>x-w/2&&v<x+w/2),x+w/2]
+    const zs=[z-d/2,...rows.filter(v=>v>z-d/2&&v<z+d/2),z+d/2]
+    for(let i=1;i<xs.length;i++)for(let j=1;j<zs.length;j++){
+      const l=xs[i-1],r=xs[i],a=zs[j-1],b=zs[j]
+      quad(color,point(l,a,h),point(l,b,h),point(r,a,h),point(r,b,h))
+    }
+  }
+  // The grades vary in both axes. Subdivide the large road triangles for tyre contact.
+  for(let x=-297;x<300;x+=6)for(let z=-297;z<300;z+=6)rect(x,z,6,6,0,asphalt)
+  function curb(x1,z1,x2,z2){
+    const n=Math.ceil(Math.hypot(x2-x1,z2-z1)/2)
+    for(let k=0;k<n;k++){
+      const l=T.MathUtils.lerp(x1,x2,k/n),r=T.MathUtils.lerp(x1,x2,(k+1)/n)
+      const a=T.MathUtils.lerp(z1,z2,k/n),b=T.MathUtils.lerp(z1,z2,(k+1)/n)
+      quad('#908779',point(l,a,-.03),point(l,a,.15),point(r,b,-.03),point(r,b,.15))
+    }
+  }
+  function garden(x,z){
+    // Two full bends and four low, terraced retaining walls on either side.
+    for(let k=-18;k<18;k+=.25){
+      const l=pathCenter(x,k),r=pathCenter(x,k+.25)
+      for(const [a,b,c] of [[-2.18,-2,white],[-2,2,brick],[2,2.18,white]]){
+        quad(c,point(l+a,z+k,.196),point(r+a,z+k+.25,.196),
+          point(l+b,z+k,.196),point(r+b,z+k+.25,.196))
+      }
+    }
+    for(let k=-13.5;k<18;k+=9){
+      // A terrace starts at the inside of each bend and runs out to the lawn.
+      const sign=Math.sign(pathCenter(x,k)-x)
+      const start=x-sign*16
+      for(let m=0;m<20;m++){
+        const a=start+m*sign,b=a+sign
+        const h=.45+.16*Math.sin(m/20*Math.PI)
+        quad('#9e8770',point(a,z+k,.14),point(a,z+k,h),point(b,z+k,.14),point(b,z+k,h))
+        quad('#e2ccb0',point(a,z+k,h),point(a,z+k+.3,h),point(b,z+k,h),point(b,z+k+.3,h))
+        quad('#9e8770',point(a,z+k+.3,.14),point(a,z+k+.3,h),point(b,z+k+.3,.14),point(b,z+k+.3,h))
+      }
+    }
+  }
+  for(let i=-270;i<=270;i+=60)for(let j=-270;j<=270;j+=60){
+    const park=parks.has(i+','+j)
+    const front=Math.max(-286,j-22),back=j+22
+    rect(i,(front+back)/2,44,back-front,.15,concrete)
+    for(const s of [-1,1]){
+      curb(i+s*22,front,i+s*22,back)
+      if(s===1||j>-270)curb(i-22,j+s*22,i+22,j+s*22)
+      rect(i+s*21.88,(front+back)/2,.24,back-front,.16,'#e6dfd3')
+      if(s===1||j>-270)rect(i,j+s*21.88,44,.24,.16,'#e6dfd3')
+    }
+    if(park){
+      rect(i,j,36,36,.16,'#82a655')
+      if(Math.abs(i)===30)garden(i,j)
+    }else for(const side of [-1,1]){
+      if(j>-270||side===1){
+        for(const dx of [-10.4,0,10.4])plot(i+dx,j+side*10.4,side===1?0:Math.PI)
+      }
+      plot(i+side*10.4,j,side*Math.PI/2)
+    }
+    function plot(x,z,angle){
+      plots.push({x,z,y:height(x,z)+.15,angle,downtown:i>=90&&j>=-30,shop:j===90||i===-90||i>=150||j===-270})
+    }
+    for(const sign of [-1,1]){
+      if(i<270){
+        rect(i+30+sign*.17,j,.12,35,.024,'#ffbe37')
+        rect(i+30+sign*5.8,j,.1,35,.026,white)
+        rect(i+30+sign*3,j+sign*17.6,5.5,.32,.026,white)
+      }
+      if(j<270){
+        rect(i,j+30+sign*.17,35,.12,.024,'#ffbe37')
+        rect(i,j+30+sign*5.8,35,.1,.026,white)
+        rect(i-sign*17.6,j+30+sign*3,.32,5.5,.026,white)
+      }
+      if(i<270&&j<270)for(let k=-6;k<=6;k++){
+        rect(i+30+k,j+30+sign*10,.48,2.6,.025,white)
+        rect(i+30+sign*10,j+30+k,2.6,.48,.025,white)
+      }
+    }
+  }
+  const grain=paving('grain')
+  for(const [color,vertices] of batches){
+    const g=new T.BufferGeometry(),uv=[]
+    g.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
+    const tile=color===asphalt?24:color===brick?2:8
+    for(let i=0;i<vertices.length;i+=3)uv.push(vertices[i]/tile,vertices[i+2]/tile)
+    g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+    g.computeVertexNormals()
+    const map=color===asphalt?paving('asphalt'):color===concrete?paving('sidewalk'):color===brick?paving('brick'):grain
+    const mesh=new T.Mesh(g,new T.MeshStandardMaterial({color,map,roughness:.91,side:T.DoubleSide}))
+    mesh.receiveShadow=true
+    scene.add(mesh)
+  }
+  buildings(scene,plots,height)
+  props(scene,height)
 }

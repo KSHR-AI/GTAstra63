@@ -1,8 +1,8 @@
 import * as THREE from 'three'
 
 const colors = [
-  ['#9ab8b0', '#faf0ce', '#335563'], ['#cf8770', '#ffedc8', '#71423f'],
-  ['#e9bf78', '#fff5d6', '#576b58'], ['#95acc1', '#fff2d8', '#384965'],
+  ['#77b7b4', '#fff1ce', '#254e63'], ['#df8468', '#ffefd4', '#733e42'],
+  ['#ecb85c', '#fff5d6', '#446658'], ['#7f9fc0', '#fff2d8', '#30435e'],
   ['#c19498', '#ffe4bd', '#624352'], ['#d7d3ba', '#fff7df', '#567f7b'],
   ['#c77656', '#ffdcac', '#654438'], ['#ccc6b2', '#eee7d8', '#445765']
 ]
@@ -30,17 +30,30 @@ function facade(index, shop, downtown, random) {
     rect(x + 2, y + 3, w, h + 4, '#17273444')
     rect(x, y, w, h, trim)
     rect(x + 3, y + 3, w - 6, h - 6, accent)
-    const lit = random() < .1
+    const lit = random() < .13
     fade(x + 5, y + 5, w - 10, h - 10,
-      lit ? '#7c543c' : '#203040', lit ? '#ffe0a1' : '#849faf')
+      lit ? '#88563a' : '#132433', lit ? '#ffe0a1' : '#92b6cf')
+    // A mottled, broken reflection of sky and neighboring rooftops.
+    if (!lit) {
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(x + 5, y + 5, w - 10, h - 10)
+      ctx.clip()
+      ctx.translate(x + w * .4, y)
+      ctx.rotate(.41)
+      rect(0, 0, w*.29, h*1.2, '#d2eef620')
+      rect(w*.38, 0, 3, h*1.2, '#d2eef619')
+      ctx.restore()
+    }
     for (let i = 0; i < w - 12; i += 9) {
       rect(x + 5 + i, y + h - 5, Math.min(9, w - 10 - i), -h * (.1 + random() * .3), '#1625374d')
     }
     if (random() < .5) {
-      const blind = Math.floor(random() * 15 + 4)
+      const blind = Math.floor(random() * 29 + 4)
       rect(x + 5, y + 5, w - 10, blind, '#dbd3bd99')
       for (let i = 0; i < blind; i += 3) rect(x + 5, y + 5 + i, w - 10, 1, '#221b2438')
     }
+    fade(x+4,y+4,w-8,14,'#13172099','#13172000')
     rect(x + 4, y + h * .38, w - 8, 2, trim)
     rect(x + w / 2 - 1, y + 4, 2, h - 8, trim)
     rect(x - 4, y - 6, w + 8, 5, trim)
@@ -101,7 +114,14 @@ function facade(index, shop, downtown, random) {
     } else if (type === 3) {
       for (const x of [69, 184, 358]) windowPane(x, 40, 46, 86)
     } else {
-      for (let y = 0; y < 200; y += 21) rect(0, y, 512, 2, '#31283036')
+      rect(0, 0, 512, 200, '#a99c8c')
+      for (let y = 0; y < 200; y += 14) {
+        rect(0, y, 512, 1.5, '#31283070')
+        for (let x=(y%28)*1.5; x<512; x+=43) {
+          rect(x,y,1.4,14,'#362a2e55')
+          rect(x+1,y+2,41,12,random()<.5 ? '#211b2710' : '#eee1c11b')
+        }
+      }
       fade(0, 0, 512, 200, '#28252e27', '#211c295e')
     }
     fade(0, 0, 512, 29, '#17182561', '#17182500')
@@ -124,7 +144,7 @@ function facade(index, shop, downtown, random) {
 // draw covers a whole family of houses, including trim, windows and roof.
 function model(index, shop, downtown, random) {
   const [, trim, accent] = colors[index]
-  const vertices = [], indices = [], uvs = [], rgb = []
+  let vertices = [], indices = [], uvs = [], rgb = []
   const color = new THREE.Color()
   function face(a, b, c, d, paint, tile = -1, end = 510) {
     const start = vertices.length / 3
@@ -134,7 +154,8 @@ function model(index, shop, downtown, random) {
     for (let i = 0; i < 4; i++) rgb.push(color.r, color.g, color.b)
     const top = tile < 0 ? 12 / 1024 : 1 - (tile * 200 + 2) / 1024
     const bottom = tile < 0 ? top : top - 196 / 1024
-    uvs.push(2/512, bottom, end/512, bottom, end/512, top, 2/512, top)
+    if (tile < 0) uvs.push(.5,top,.5,top,.5,top,.5,top)
+    else uvs.push(2/512, bottom, end/512, bottom, end/512, top, 2/512, top)
   }
   function wall(x, z, x2, z2, y, h, paint, tile, end) {
     face([x,y,z],[x2,y,z2],[x2,y+h,z2],[x,y+h,z],paint,tile,end)
@@ -208,7 +229,7 @@ function model(index, shop, downtown, random) {
       face([l,y-.41,5.5],[r,y-.41,5.5],[r,y,front],[l,y,front],paint)
       wall(l,5.5,r,5.5,y-.6,.19,paint)
     }
-    box(0,plinth-.18,4.83,9.75,.18,.8,'#cdc4ae')
+    box(0,plinth-1.4,4.83,9.75,1.4,.8,'#b9aca1',false)
   } else {
     for (let i=0; i<4; i++) box(-.68,plinth-1.55,4.58+i*.24,2.56,1.55-i*.14,.25,'#b6a898',false)
     for (const x of [-2.01,.65]) box(x,plinth-1.55,4.92,.15,1.99,.96,accent,false)
@@ -226,37 +247,247 @@ function model(index, shop, downtown, random) {
     box(-1,roof+2.93,-.9,4.75,.16,3.3,iron)
     box(2.63,roof+.39,1.5,1.88,1.14,2.13,'#adafa9',false)
   }
-  const mesh = new THREE.BufferGeometry()
-  mesh.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3))
-  mesh.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
-  mesh.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3))
-  mesh.setIndex(indices)
-  mesh.computeVertexNormals()
+  // A silhouette that stays legible even across the street. Each gable
+  // has a recessed panel, two rake boards and a shaded return.
+  const paint = colors[index][0]
+  function gable(cx, half, peak) {
+    const base = roof+.39
+    const top = base+peak
+    const left = cx-half, right = cx+half
+    const slate = '#4e5764'
+    face([cx,base,5.19],[right,base,5.19],[cx,top,5.19],[left,base,5.19],paint)
+    face([left,base,5.23],[cx,top,5.23],[cx,top,1.4],[left,base,1.4],slate)
+    face([cx,top,5.23],[right,base,5.23],[right,base,1.4],[cx,top,1.4],slate)
+    for (const [x,y,x2,y2] of [[left,base,cx,top],[cx,top,right,base]]) {
+      face([x,y,5.35],[x2,y2,5.35],[x2,y2+.18,5.35],[x,y+.18,5.35],trim)
+      face([x,y-.14,5.24],[x2,y2-.14,5.24],[x2,y2,5.24],[x,y,5.24],accent)
+    }
+    box(cx,base,5.38,half*2,.09,.14,accent)
+    box(cx,top,5.29,.1,.65,.12,trim)
+    box(cx,top+.48,5.29,.18,.18,.17,accent)
+    const cy = base + peak*.42
+    for (const [r,z,tint] of [[.42,5.22,trim],[.32,5.24,accent],[.23,5.26,'#3a4956']]) {
+      const point = a => [cx+Math.cos(a)*r,cy+Math.sin(a)*r,z]
+      for (let i=0;i<6;i++) {
+        const a = i*Math.PI/3
+        face([cx,cy,z], point(a),point(a+Math.PI/6),point(a+Math.PI/3),tint)
+      }
+    }
+    wall(cx-.035,5.27,cx+.035,5.27,cy-.27,.54,trim)
+    wall(cx-.27,5.27,cx+.27,5.27,cy-.035,.07,trim)
+  }
+  if (bays) {
+    if (index === 0 || index === 5) gable(0,4.81,2.86)
+    else if (index === 1) gable(2.42,2.37,2.21)
+    else if (index === 3) {
+      gable(-2.42,2.38,2.1)
+      gable(2.42,2.38,2.1)
+    }
+  }
+
+  function finishGeometry() {
+    const mesh = new THREE.BufferGeometry()
+    mesh.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3))
+    mesh.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+    mesh.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3))
+    mesh.setIndex(indices)
+    mesh.computeVertexNormals()
+    vertices = []; indices = []; uvs = []; rgb = []
+    return mesh
+  }
+  const mesh = finishGeometry()
   const map = facade(index, shop, downtown, random)
-  return {mesh, material: new THREE.MeshLambertMaterial({map, vertexColors:true})}
+  // Raised stops wrap around the textured glazing, which remains at the
+  // back of the reveal. Coordinates below follow the actual wall direction.
+  function sash(x,z,x2,z2,y,h) {
+    const width = Math.hypot(x2-x,z2-z)
+    const ux = (x2-x)/width, uz = (z2-z)/width
+    const point = (u,v,d) => [x+ux*u-uz*d,y+v,z+uz*u+ux*d]
+    function rail(l,b,r,t,d,c) {
+      face(point(l,b,d),point(r,b,d),point(r,t,d),point(l,t,d),c)
+      face(point(l,b,0),point(r,b,0),point(r,b,d),point(l,b,d),accent)
+      face(point(l,t,d),point(r,t,d),point(r,t,0),point(l,t,0),c)
+    }
+    function stile(u,sign) {
+      const a = u-.054, b = u+.054
+      face(point(a,0,.097),point(b,0,.097),point(b,h,.097),point(a,h,.097),trim)
+      face(point(a,0,0),point(a,0,.097),point(a,h,.097),point(a,h,0),accent)
+      face(point(b,0,.097),point(b,0,0),point(b,h,0),point(b,h,.097),accent)
+      const l = u+.075*sign
+      face(point(l,0,.103),point(l+.019,0,.103),point(l+.019,h,.103),point(l,h,.103),accent)
+    }
+    stile(0,-1)
+    stile(width,1)
+    rail(-.14,-.104,width+.14,.018,.17,trim)
+    rail(-.092,h-.015,width+.092,h+.08,.114,trim)
+    rail(-.164,h+.08,width+.164,h+.151,.169,accent)
+    rail(-.18,h+.15,width+.18,h+.21,.21,trim)
+    rail(0,h*.6,width,h*.64,.043,trim)
+    const mid = width*.5
+    face(point(mid-.017,0,.035),point(mid+.017,0,.035),
+      point(mid+.017,h,.035),point(mid-.017,h,.035),trim)
+  }
+  if (!shop) {
+    for (const u of [42,340,414]) {
+      const x = -w + 2*w*u/512
+      sash(x,front,x+2*w*56/512,front,plinth+rise*.27,rise*.51)
+    }
+    // Layered timber portico, brass handles and gaslight housings.
+    for (const x of [-1.86,.53]) {
+      box(x,plinth,4.61,.21,2.99,.31,trim)
+      box(x,plinth,4.62,.32,.56,.35,accent)
+      box(x,plinth+.56,4.62,.38,.11,.41,trim)
+      box(x,plinth+2.78,4.65,.4,.22,.43,trim)
+      box(x,plinth+.75,4.78,.077,1.91,.035,accent)
+      const lamp = x < 0 ? x-.54 : x+.58
+      box(lamp,plinth+1.65,4.58,.13,.48,.27,iron)
+      box(lamp,plinth+1.73,4.78,.17,.29,.17,'#ffd49b')
+      box(lamp,plinth+2,4.78,.26,.081,.26,iron)
+      box(lamp,plinth+1.68,4.78,.24,.05,.24,iron)
+      box(x,plinth-.6,5.33,.21,1.33,.2,trim)
+      box(x,plinth+.7,5.33,.26,.1,.24,accent)
+      box(x,plinth+.8,5.33,.14,.11,.14,trim)
+      box(x,plinth+.63,5,.096,.084,.71,accent)
+      for (let i=0; i<4; i++) box(x,plinth-.37,4.8+i*.14,.056,1,.06,iron)
+    }
+    box(-.663,plinth+2.97,4.72,2.99,.17,.63,accent)
+    box(-.663,plinth+3.14,4.75,3.23,.115,.74,trim)
+    for (const x of [-.78,-.55]) box(x,plinth+.99,4.49,.048,.27,.077,'#eead56')
+    for (let step=0;step<4;step++) {
+      box(-.68,plinth-.04-step*.14,4.58+.24*step,2.49,.05,.31,'#e0d7c7',false)
+    }
+  } else {
+    for (let i=0;i<6;i++) {
+      const x = -4.78 + i*1.914
+      box(x,plinth,4.51,.105,rise*.73,.18,trim)
+      box(x,plinth,4.55,.21,rise*.15,.22,accent)
+    }
+    // Recessed paneled shop door, pull handle and a projecting sign.
+    for (const x of [-.73,.73]) box(x,plinth,4.59,.104,2.31,.14,accent)
+    box(0,plinth+2.25,4.592,1.55,.12,.14,accent)
+    box(.5,plinth+.87,4.65,.054,.52,.084,'#d5ac79')
+    box(-4.44,plinth+3.34,4.97,.08,.07,1.16,iron)
+    box(-4.44,plinth+2.47,5.09,.17,.81,.81,accent)
+    box(-4.44,plinth+2.55,5.09,.18,.65,.65,trim)
+    box(-4.44,plinth+2.66,5.09,.19,.43,.43,awnings[index])
+  }
+
+  for (let i=1;i<stories;i++) {
+    const y = plinth + i * rise
+    if (bays) {
+      for (const mid of [-2.42,2.42]) {
+        const base = y+rise*.301
+        sash(mid-1.76,4.551,mid-1.005,5.185,base,rise*.57)
+        sash(mid-.66,5.29,mid+.66,5.29,base,rise*.57)
+        sash(mid+1.005,5.185,mid+1.76,4.551,base,rise*.57)
+        for (const x of [mid-.885,mid+.885]) {
+          box(x,y+.09,5.29,.115,rise-.29,.156,trim)
+          box(x,y+.13,5.32,.168,.26,.192,accent)
+          box(x,y+rise-.59,5.31,.178,.21,.18,accent)
+          box(x,y+rise-.41,5.31,.21,.094,.21,trim)
+        }
+        box(mid,y+.167,5.33,1.53,.093,.104,trim)
+        // Floral medallion and corbels above the angled bays.
+        const cy = y+.56
+        face([mid,cy-.24,5.336],[mid+.31,cy,5.336],[mid,cy+.24,5.336],[mid-.31,cy,5.336],trim)
+        face([mid,cy-.137,5.343],[mid+.19,cy,5.343],[mid,cy+.137,5.343],[mid-.19,cy,5.343],accent)
+        for (const x of [mid-.71,mid+.71]) {
+          box(x,y-.61,4.99,.21,.47,.69,accent)
+          box(x,y-.49,5.04,.28,.24,.75,trim)
+        }
+      }
+    } else {
+      const count = downtown ? 5 : 4
+      for (let j=0; j<count; j++) {
+        const x = -w + (j+.5)*2*w/count
+        sash(x-.61,front,x+.61,front,y+rise*.25,rise*.6)
+      }
+    }
+  }
+  // Windows wrap around the block corners, which are visible at intersections.
+  for (const sign of [-1,1]) {
+    for (let i=0;i<stories;i++) {
+      const y = plinth + i*rise
+      const centers = downtown ? [.1,.3,.5,.7,.9] : [.18,.405,.745]
+      for (const u of centers) {
+        const z = sign > 0 ? front - (front-back)*u : back + (front-back)*u
+        const span = downtown ? .61 : .441
+        sash(sign*w,z+span*sign,sign*w,z-span*sign,y+(downtown ? .25 : .37)*rise,(downtown ? .6 : .43)*rise)
+      }
+    }
+  }
+  const detail = finishGeometry()
+  return {mesh, detail, material: new THREE.MeshLambertMaterial({map, vertexColors:true})}
 }
 
-export function buildings(scene, plots) {
+export function buildings(scene, plots, height) {
   let state = 301
   const random = () => (state = Math.imul(1664525, state) + 1013904223 >>> 0) / 4294967296
   const sets = new Map()
+  const hero = new Map([[-40,3],[-30,2],[-20,0],[20,1],[30,5],[40,3]])
   for (const plot of plots) {
     const downtown = !!plot.downtown, shop = !!plot.shop
-    const index = downtown && !shop ? 6 + Math.floor(random()*2) : Math.floor(random()*6)
+    const {x,z,angle} = plot
+    const facadeColor = Math.round(z) === 40 || Math.round(z) === 50 ? hero.get(Math.round(x)) : undefined
+    const index = facadeColor ?? (downtown && !shop ? 6 + Math.floor(random()*2) : Math.floor(random()*6))
     const key = index + 10 * Number(shop) + 20 * Number(downtown)
     if (!sets.has(key)) sets.set(key, {index, downtown, shop, items:[]})
-    sets.get(key).items.push(plot)
+    // Anchor each level building at the bottom step, not the middle of
+    // its footprint. A stone skirt extends down to meet sloped sidewalks.
+    const door = shop ? 0 : -.68
+    const sin = Math.sin(angle), cos = Math.cos(angle)
+    const sx = x + sin*5.38 + cos*door
+    const sz = z + cos*5.38 - sin*door
+    const y = height ? height(sx,sz)+.16 : plot.y
+    const matrix = new THREE.Matrix4().makeRotationY(angle).setPosition(x,y,z)
+    sets.get(key).items.push(matrix)
   }
-  const matrix = new THREE.Matrix4()
-  for (const {index, downtown, shop, items} of sets.values()) {
-    const {mesh, material} = model(index, shop, downtown, random)
-    const group = new THREE.InstancedMesh(mesh, material, items.length)
-    items.forEach(({x,y,z,angle}, i) => {
-      matrix.makeRotationY(angle).setPosition(x,y,z)
-      group.setMatrixAt(i,matrix)
-    })
+  const batches = []
+  function add(geometry, material, count) {
+    const group = new THREE.InstancedMesh(geometry,material,count)
     group.castShadow = true
     group.receiveShadow = true
+    group.frustumCulled = false
+    group.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     scene.add(group)
+    return group
+  }
+  for (const {index, downtown, shop, items} of sets.values()) {
+    const {mesh, detail, material} = model(index, shop, downtown, random)
+    const group = add(mesh,material,items.length)
+    const near = add(detail,material,items.length)
+    mesh.computeBoundingSphere()
+    batches.push({near,group,items})
+  }
+
+  // The full city shares a small number of geometry batches, so Three's
+  // per-mesh culling would otherwise submit every block, even behind the
+  // camera. Preserve off-screen buildings in the nearby shadow volume.
+  const frustum = new THREE.Frustum(), view = new THREE.Matrix4()
+  const sphere = new THREE.Sphere()
+  const previous = scene.onBeforeRender
+  scene.onBeforeRender = function(renderer, scene, camera, ...rest) {
+    previous.call(this, renderer, scene, camera, ...rest)
+    const {x,z} = camera.position
+    frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+    for (const {near,group,items} of batches) {
+      let count = 0, detailCount = 0
+      for (const matrix of items) {
+        const e = matrix.elements
+        const distanceSq = (x-e[12])**2 + (z-e[14])**2
+        if (distanceSq > 100**2) {
+          sphere.copy(group.geometry.boundingSphere).applyMatrix4(matrix)
+          if (!frustum.intersectsSphere(sphere)) continue
+        }
+        group.setMatrixAt(count++,matrix)
+        if (distanceSq < 50**2) near.setMatrixAt(detailCount++,matrix)
+      }
+      group.count = count
+      group.visible = count > 0
+      group.instanceMatrix.needsUpdate = true
+      near.count = detailCount
+      near.visible = detailCount > 0
+      near.instanceMatrix.needsUpdate = true
+    }
   }
 }

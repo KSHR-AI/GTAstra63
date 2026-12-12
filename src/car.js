@@ -1,21 +1,44 @@
 import * as T from 'three'
 
-// Each car uses a single opaque draw. Finish is the weight of the sky
+// One body draw and one instanced wheel draw. Finish is the weight of the sky
 // reflection on paint or glass. Negative weights mark lit lenses.
 const finish = new T.MeshPhongMaterial({
   vertexColors: true, side: T.DoubleSide, shininess: 56, specular: 0x484848,
 })
 finish.onBeforeCompile = shader => {
-  shader.vertexShader = 'attribute float finishWeight; varying float vFinish;\n' +
-    shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvFinish = finishWeight;')
-  shader.fragmentShader = 'varying float vFinish;\n' +
-    shader.fragmentShader.replace('#include <opaque_fragment>', `
-      vec3 viewDir = normalize(vViewPosition);
-      vec3 reflected = inverseTransformDirection(reflect(-viewDir, normal), viewMatrix);
-      float horizon = smoothstep(0.0, 0.19, reflected.y);
-      float grazing = pow(1.0 - clamp(dot(normal, viewDir), 0., 1.), 3.0);
-      vec3 sky = mix(vec3(.96,.82,.69), vec3(.25,.52,.9), smoothstep(.1,.9,reflected.y));
-      outgoingLight += sky * horizon * max(vFinish, 0.) * (.3 + .66 * grazing);
+  const varying = 'varying float vFinish; varying vec3 vSurface; varying vec2 vOrigin;\n'
+  shader.vertexShader = 'attribute float finishWeight; ' + varying +
+    shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      vFinish = finishWeight;
+      vOrigin = modelMatrix[3].xz;
+      vSurface = mat3(modelMatrix) * ((position - vec3(0.,.57,0.)) * vec3(1.,1.,.31));
+    `)
+  shader.fragmentShader = varying + shader.fragmentShader.replace('#include <opaque_fragment>', `
+      // Approximate the crown of the sheet metal and curved windshield.
+      // Reflect an analytic skyline so traffic needs no extra render passes.
+      if (vFinish > .0) {
+        vec3 viewDir = normalize(vViewPosition);
+        vec3 n = transformDirectionByInverseViewMatrix(normal, viewMatrix);
+        vec3 incident = transformDirectionByInverseViewMatrix(-viewDir, viewMatrix);
+        vec3 p = vSurface;
+        float curve = vFinish > 1. ? .23 : .078;
+        vec3 bent = normalize(n + curve * p);
+        vec3 r = reflect(incident, bent);
+        float fresnel = pow(1. - clamp(dot(bent,-incident),0.,1.), 4.);
+        vec3 sky = mix(vec3(1.,.84,.69),vec3(.075,.36,.73),pow(clamp(r.y*1.8,0.,1.),.63));
+        vec2 projected = r.xz + .2*sin(.13*vOrigin);
+        float azimuth = atan(projected.y,projected.x)*4.13803;
+        float tile = floor(azimuth);
+        float level = .1 + .32 * fract(sin(tile*82.45)*2983.);
+        float feather = min(.08,.012+length(vViewPosition)*.0008);
+        float wall = smoothstep(-feather,feather,r.y)*(1.-smoothstep(level-feather,level+feather,r.y));
+        vec3 horizon = mix(vec3(.066,.062,.065),sky,smoothstep(-.11,.015,r.y));
+        float glint = pow(max(dot(r,normalize(vec3(-.48,.76,.32))),0.),196.);
+        vec3 city = mix(horizon,vec3(.06,.087,.135),wall) + vec3(2.,1.68,1.25)*glint;
+        float coat = min(.88, vFinish * (.31 + .58 * fresnel));
+        outgoingLight = mix(outgoingLight, city, coat);
+      }
       outgoingLight += diffuseColor.rgb * max(-vFinish, 0.);
       #include <opaque_fragment>
     `)
@@ -37,6 +60,52 @@ const shadow = new T.ShaderMaterial({
 })
 
 const models = new Map()
+const radius = .342, track = .829, axle = 1.38
+const pose = new T.Object3D()
+let wheel
+
+function suspension(shell, wheels) {
+  let rotation = 0, steering = 0, pitch = 0, roll = 0
+  let pitchRate = 0, rollRate = 0
+  const limit = T.MathUtils.clamp
+  function update(dt, speed, steer, acceleration) {
+    rotation = (rotation - dt*speed/radius) % (2*Math.PI)
+    const lock = limit(steer,-1,1)*.5 / (1 + Math.abs(speed)*.06)
+    steering = T.MathUtils.damp(steering,lock,14,dt)
+
+    // Damped body springs. Short substeps keep the suspension stable at low FPS.
+    const fore = limit(acceleration*.00155,-.021,.019)
+    const lateral = limit(Math.tan(steering)*speed*speed*.0013,-.028,.028)
+    for (let t=dt; t>0; t-=.016) {
+      const h = Math.min(t,.016)
+      pitchRate += ((fore-pitch)*218-pitchRate*19)*h
+      rollRate += ((lateral-roll)*175-rollRate*16)*h
+      pitch += pitchRate*h
+      roll += rollRate*h
+    }
+    shell.rotation.set(pitch,0,roll)
+    shell.position.set(.42*Math.sin(roll),0,-.42*Math.sin(pitch))
+
+    // Inside front wheel turns more tightly. Flip the left wheels to put
+    // their polished faces outwards and compensate for the reversed axle.
+    for (let i=0; i<4; i++) {
+      const side = i%2 ? 1 : -1
+      const front = i<2
+      const turn = front ? Math.atan2(Math.sin(steering),Math.cos(steering)-side*.30*Math.sin(steering)) : 0
+      pose.position.set(side*track, radius, front ? -axle : axle)
+      pose.rotation.set(side*rotation, (side<0 ? Math.PI : 0) - turn, 0, 'YXZ')
+      pose.updateMatrix()
+      wheels.setMatrixAt(i,pose.matrix)
+    }
+    wheels.instanceMatrix.needsUpdate = true
+  }
+  update(0,0,0,0)
+  return (dt, speed=0, steer=0, acceleration=0) => {
+    if (speed || steer || acceleration || Math.abs(steering)+Math.abs(pitch)+Math.abs(roll)+Math.abs(pitchRate)+Math.abs(rollRate)>.0001) {
+      update(dt,speed,steer,acceleration)
+    }
+  }
+}
 export function car(color = 0xcb3524, variant = 0) {
   const group = new T.Group()
   const paint = new T.Color(color)
@@ -46,7 +115,11 @@ export function car(color = 0xcb3524, variant = 0) {
   mesh.castShadow = mesh.receiveShadow = true
   const blob = new T.Mesh(plane, shadow)
   blob.position.y = .026
-  group.add(mesh, blob)
+  const wheels = new T.InstancedMesh(wheel, finish, 4)
+  wheels.castShadow = wheels.receiveShadow = true
+  wheels.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  group.userData.drive = suspension(mesh,wheels)
+  group.add(mesh, blob, wheels)
   return group
 }
 
@@ -88,25 +161,26 @@ function bodywork(paint, variant) {
       }
       for(let k=1; k<profile.length;k++) {
         const a=profile[k-1], b=profile[k]
-        face(b[2],point(a,i),point(b,i),point(b,i+1),point(a,i+1))
+        if(!a[1]) face(b[2],point(a,i),point(b,i),point(b,i+1))
+        else if(!b[1]) face(b[2],point(a,i),point(b,i),point(a,i+1))
+        else face(b[2],point(a,i),point(b,i),point(b,i+1),point(a,i+1))
       }
     }
   }
 
   const belt = coupe ? .86 : .95
-  const axle = 1.38
   box(black,0,.33,0,1.41,.32,4.13)
-  box(black,0,.757,0,1.76,.055,4.26)
+  box(black,0,.731,0,1.67,.055,4.05)
   // Body sections contour the four wheel arches, with a pinched nose and tail.
   for(const s of [-1,1]) {
     const cuts = [[-2.19,.26,.834,belt-.096],[-1.96,.215,.926,belt-.045]]
     for(const z of [-axle,axle]) {
-      cuts.push([z-.39,.20,.935,belt])
+      cuts.push([z-.405,.20,.935,belt])
       for(let j=0;j<=10;j++) {
         const angle=Math.PI*j/10
-        cuts.push([z-.39*Math.cos(angle),.34+.39*Math.sin(angle),.935,belt])
+        cuts.push([z-.405*Math.cos(angle),.34+.405*Math.sin(angle),.935,belt])
       }
-      cuts.push([z+.39,.20,.935,belt])
+      cuts.push([z+.405,.20,.935,belt])
     }
     cuts.push([1.98,.238,.925,belt+.018],[2.18,.28,.865,belt+.016])
     let last
@@ -120,19 +194,21 @@ function bodywork(paint, variant) {
     box(chrome,s*.95,.255,0,.008,.018,1.97)
     box(amber,s*.94,.59,-1.84,.012,.057,.12)
     box(red,s*.94,.59,1.84,.012,.055,.12)
-    for(const z of [-axle,axle]) {
-      lathe(0,.342,z,[
-        [.705*s,0],[.705*s,.31,tire],[.744*s,.342,tire],[.913*s,.342,tire],
-        [.953*s,.307,tire],[.953*s,.234,tire],[.958*s,.221,chrome],[.937*s,.201,rim],[.937*s,0,black]
-      ],false,20)
-      for(let i=0;i<5;i++) {
-        function spoke(r,offset){
-          const a=i*Math.PI*.4+offset
-          return [s*.96,.342+Math.sin(a)*r,z+Math.cos(a)*r]
-        }
-        face(chrome,spoke(.045,-.48),spoke(.224,-.05),spoke(.224,.154),spoke(.045,.48))
+    // Recessed door shut lines, cill vents, and hood creases.
+    for(const z of (coupe ? [-.79,.756] : [-.933,.191,.912])) {
+      face(black,[s*.924,.251,z],[s*.924,.251,z+.008],[s*.938,belt-.094,z+.008],[s*.938,belt-.094,z])
+      face(black,[s*.938,belt-.094,z],[s*.938,belt-.094,z+.008],[s*.878,belt-.013,z+.008],[s*.878,belt-.013,z])
+    }
+    if (coupe) {
+      for(let i=0;i<3;i++) {
+        const z=-.946+i*.041
+        face(black,[s*.938,.704,z],[s*.938,.704,z+.022],[s*.938,.531,z+.069],[s*.938,.531,z+.054])
       }
-      lathe(0,.342,z,[[.961*s,.068],[.965*s,.046,rim],[.965*s,0,chrome]],false,10)
+      for (const dir of [-1,1]) {
+        const x=s*.42
+        face(enamel,[x,.916,-1.02],[x,.897,-1.72],[x+dir*.114,.868,-1.735],[x+dir*.124,.871,-1.02])
+      }
+      box(black,s*.42,.891,-1.018,.20,.042,.01)
     }
   }
 
@@ -168,6 +244,13 @@ function bodywork(paint, variant) {
       face(glass, [0,low,z0],[s*.795,low,z0],[s*.65,high,z1],[0,high,z1])
       face(enamel,[0,high,z1],[s*.65,high,z1],[s*.56,roof,z1],[0,roof,z1])
     }
+  }
+  box(black,0,low+.008,front,1.55,.022,.044)
+  box(chrome,0,low+.006,rear,1.56,.024,.025)
+  for(let j=1;j<=7;j++) {
+    const t=j*.1
+    const z=rear+(end-rear)*t
+    box([0x394348,.47],0,low+(high-low)*t+.002,z,1.57-.29*t,.003,.005)
   }
   box(enamel,0,roof-.022,(start+end)/2,1.12,.044,end-start)
   if(taxi) {
@@ -209,6 +292,10 @@ function bodywork(paint, variant) {
     }
     lathe(s*.67,.292,2.19,[[0,.071],[.058,.071,rim],[.058,.053,chrome],[.054,0,black]],true,12)
   }
+  // Split-wing deck badge.
+  for(const side of [-1,1]){
+    face(chrome,[0,.773,2.188],[side*.144,.831,2.188],[side*.037,.815,2.188],[0,.791,2.188])
+  }
   box(chrome,0,.613,2.213,.479,.239,.02)
   box(white,0,.613,2.225,.446,.211,.012)
   box(red,0,.688,2.234,.203,.015,.006)
@@ -220,10 +307,39 @@ function bodywork(paint, variant) {
       face(blue,[x,y,2.236],[x+.019,y,2.236],[x+.019,y+.024,2.236],[x,y+.024,2.236])
     }
   })))
-  const geometry = new T.BufferGeometry()
-  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3))
-  geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3))
-  geometry.setAttribute('finishWeight',new T.Float32BufferAttribute(weights,1))
-  geometry.computeVertexNormals()
-  return geometry
+  const shell = build()
+  if(!wheel) {
+    positions.length = colors.length = weights.length = 0
+    lathe(0,0,0,[
+      [-.122,0],[-.122,.31,tire],[-.101,radius,tire],[-.047,radius,tire],
+      [-.034,.335,black],[-.027,radius,tire],[.041,radius,tire],[.05,.335,black],
+      [.063,radius,tire],[.091,radius,tire],[.122,.315,tire],[.125,.273,tire],
+      [.125,.262,black],[.125,.234,tire],[.13,.224,chrome],[.111,.21,rim],
+      [.084,.21,black],[.084,0,black]
+    ],false,20)
+    lathe(0,0,0,[[.085,.177],[.086,.164,rim],[.086,.082,[0x484c56,.15]],[.087,0,black]],false,20)
+    for(let i=0;i<5;i++) {
+      const a=i*Math.PI*.4
+      function spoke(r,offset,depth=.131) {
+        return [depth,Math.sin(a+offset)*r,Math.cos(a+offset)*r]
+      }
+      for(const d of [-1,1]) {
+        face(chrome,spoke(.045,d*.38,.116),spoke(.216,d*.233),spoke(.216,d*.145),spoke(.045,d*.04,.116))
+        face(rim,spoke(.045,d*.38,.116),spoke(.216,d*.233),spoke(.208,d*.233,.098),spoke(.045,d*.38,.098))
+      }
+      lathe(0,.046*Math.sin(a),.046*Math.cos(a),[[.117,.009],[.125,.007,rim],[.126,0,black]],false,5)
+    }
+    lathe(0,0,0,[[.114,.068],[.117,.031,chrome],[.124,.024,black],[.125,0,chrome]],false,12)
+    wheel=build()
+  }
+  return shell
+
+  function build(){
+    const geometry = new T.BufferGeometry()
+    geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3))
+    geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+    geometry.setAttribute('finishWeight',new T.Float32BufferAttribute(weights,1))
+    geometry.computeVertexNormals()
+    return geometry
+  }
 }
