@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {fingerCount,fingerSides,palmSides,roundHandRows,thumbSides} from './hand-profile.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 
 export function roundedPanel(node,color,x,y,z,w,h,d,r,add,tilt=0){
@@ -233,6 +234,36 @@ export function sneaker(node,side,{add,finish=()=>{}}){
         return [...ramp(u,t,lift),light*(1-.32*u*u)]
       }))
   }
+}
+
+// The last row of the palm disappears into the sleeve. Individual digits
+// fan from the knuckles and turn back in toward the palm as they relax.
+export function heroHand(fore,side,skin,{loft,shade}){
+  const s=side
+  loft(fore,skin,[
+    [-.35,.041,.075,-.004,.008*s,0,.78],[-.34,.057,.092,-.004,.008*s],
+    [-.314,.061,.086,-.005,.003*s],[-.291,.06,.072,-.003,0,0,.8],
+    [-.268,.063,.071,0,0,0,.62],[-.249,.072,.078,0,0,0,.53]
+  ],palmSides)
+  for(let i=0;i<fingerCount;i++){
+    const z=.027-i*.021
+    const tip=-.344-[.057,.071,.076,.069][i]
+    const curl=s*(.031-.003*i)
+    const size=i===0?.019:.022
+    loft(fore,shade(skin,.86+.05*i),roundHandRows([
+      [tip,.003,.004,z-.004,-curl,0,.75],
+      [tip+.005,.015,size*.81,z-.003,-curl+.003*s,0,.98],
+      [tip+.018,.019,size*.85,z-.001,-.012*s,0,1],
+      [-.369,.021,size,z,.008*s,0,1],
+      [-.351,.024,size,z,.015*s,0,1.16],
+      [-.332,.024,size,z,.012*s,0,1]
+    ]),fingerSides)
+  }
+  loft(fore,skin,roundHandRows([
+    [-.36,.004,.006,-.052,-.041*s],[-.351,.021,.023,-.056,-.045*s],
+    [-.337,.024,.027,-.055,-.041*s],[-.316,.034,.035,-.043,-.027*s],
+    [-.29,.032,.036,-.024,-.014*s]
+  ]),thumbSides)
 }
 
 // The last row of the palm disappears into the sleeve. Individual digits

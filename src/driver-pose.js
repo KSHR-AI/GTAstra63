@@ -109,18 +109,24 @@ export function driverPose(hips,chest,limbs,side,contact,wheel){
         // wrist. A direct blend back to rest cuts through the door skin.
         const lift=smoothstep(t,.239,.262)
         const sweep=smoothstep(t,.258,.326)
-        target.set(side*(lerp(wagon?.9796:.961,.434,sweep)-hinge),
+        const curl=leg.hero?smoothstep(t,.04,.085)*(1-smoothstep(t,.25,.29)):0
+        // Keep the cuff outside the grip. The fingers still curl around
+        // the latch while the wrist stops short of the panel.
+        const wrist=.051*curl
+        target.set(side*(lerp(wagon?.9796:.961,.434,sweep)-hinge+wrist),
           lerp(wagon?.783:.766,.919,lift),.58+.27*smoothstep(t,.239,.286)-.154*sweep-doorFront)
         contact.panel.localToWorld(target)
         grip(chest,leg,pull,.44,1.15)
-        if(leg.hero)curlHand(leg,contact.panel,smoothstep(t,.04,.085)*(1-smoothstep(t,.25,.29)))
+        curlHand(leg,contact.panel,curl,null,false,wrist)
       }
       const close=smoothstep(t,.446,.521)*(1-smoothstep(t,side>0?.804:.917,side>0?.882:.954))
       if(close){
-        target.set(side*(.734-hinge),.746,-.29-doorFront)
+        const curl=leg.hero?smoothstep(close,.65,.93):0
+        const wrist=.030*curl
+        target.set(side*(.734-hinge-wrist),.746,-.29-doorFront)
         contact.panel.localToWorld(target)
         grip(chest,leg,close,.09)
-        if(leg.hero)curlHand(leg,contact.panel,smoothstep(close,.65,.93),null,true)
+        curlHand(leg,contact.panel,curl,null,true,wrist)
       }
     }
     // Regrip for tight turns. The palms slide along the inclined rim
@@ -131,11 +137,13 @@ export function driverPose(hips,chest,limbs,side,contact,wheel){
     if(wheel && hold){
       const angle=clamp(wheel.rotation.z,-.69,.69)
       const y=.167*leg.s*Math.sin(angle)
-      target.set(.167*leg.s*Math.cos(angle),y*Math.cos(wheel.rotation.x),y*Math.sin(wheel.rotation.x))
+      const wrist=leg.hero?.035*hold:0
+      const c=Math.cos(wheel.rotation.x), s=Math.sin(wheel.rotation.x)
+      target.set(.167*leg.s*Math.cos(angle),y*c-wrist*s,y*s+wrist*c)
       target.add(wheel.position)
       wheel.parent.localToWorld(target)
       grip(chest,leg,hold)
-      if(leg.hero)curlHand(leg,wheel,hold,angle)
+      if(leg.hero)curlHand(leg,wheel,hold,angle,false,wrist)
     }
   }
 }
