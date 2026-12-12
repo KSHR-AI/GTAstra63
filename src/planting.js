@@ -291,8 +291,8 @@ export function planting({batch,paint,random,height,contact,onSlope}) {
     limb(x+dx*.5,y+dy*.5,z+dz*.5,w,Math.hypot(dx,dy,dz)+w*.39,w,0xf2e5d3,
       Math.atan2(dx,dz),Math.atan2(Math.hypot(dx,dz),dy),0,detail)
   }
-  function shadeTree(x,y,z,size) {
-    const h=(4.27+random()*.62)*size
+  function shadeTree(x,y,z,size,spread,stature) {
+    const h=(4.27+random()*.62)*size*stature
     const lean=(random()-.5)*size*.56
     const phase=x*.54+z*.83
     const fork=[x+lean,y+(.53+.04*Math.sin(phase))*h,z+(random()-.5)*size*.36]
@@ -306,7 +306,7 @@ export function planting({batch,paint,random,height,contact,onSlope}) {
     const color=[0xd5dcb5,0xeee2a1,0xdfe6c4,0xc2d8ae][Math.floor(random()*4)]
     for(let i=0;i<5;i++){
       const a=i*2.4+h+.32*Math.sin(phase+i)
-      const radius=(1.26+random()*.58)*size
+      const radius=(1.26+random()*.58)*size*spread
       const dx=radius*Math.sin(a), dz=radius*Math.cos(a)
       // Stagger scaffold branches up the trunk. A slight sideways bend
       // opens each fork and prevents a straight radial fan of limbs.
@@ -333,13 +333,13 @@ export function planting({batch,paint,random,height,contact,onSlope}) {
     }
     shrub(tip[0]+lean,tip[1]+size*.87,tip[2],1.34*size,color)
   }
-  function tree(x,z,palm,size=1,park=false,crownHeight) {
-    record(x,z,(palm ? .36 : .28)*size)
+  function tree(x,z,palm,size=1,park=false,crownHeight,omit=false,spread=1,stature=1) {
+    if(!omit)record(x,z,(palm ? .36 : .28)*size)
     const y=height(x,z)+.15
     contact(x,z,park?3.4:2.65,park ? .018 : 0)
     if(!park)onSlope(well,x,z,1.32,.012)
     if(palm)palmTree(x,y,z,size,crownHeight??(7.23+random()*1.96)*size)
-    else shadeTree(x,y,z,size)
+    else shadeTree(x,y,z,size,spread,stature)
   }
 
   function border(x,z,count) {

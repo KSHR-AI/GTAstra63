@@ -635,6 +635,8 @@ export function buildings(scene, plots, height) {
     if(downtown && shop && index===5 && nearby(sets.get(family+5)?.items,x,z,83))
       index=nearby(sets.get(family+2)?.items,x,z,22)?1:2
     if(downtown && !shop && index===7 && nearby(sets.get(family+7)?.items,x,z,19))index=6
+    const authored=plot.authored
+    if(authored)index=authored.index
     const key=index+family
     if (!sets.has(key)) sets.set(key, {index, downtown, shop, items:[]})
     // Anchor each level building at the bottom step, not the middle of
@@ -647,6 +649,11 @@ export function buildings(scene, plots, height) {
     const matrix = new THREE.Matrix4().makeRotationY(angle).setPosition(x,y,z)
     // Slightly different floor heights on adjacent lots sharing one mesh.
     // The light, probe and occlusion boxes all use this same transform.
+    if(authored){
+      matrix.makeRotationY(authored.angle)
+      matrix.scale(new THREE.Vector3(authored.scale,1,1))
+      matrix.setPosition(authored.x,authored.y,authored.z)
+    }
     if(downtown)matrix.elements[5]=1+.054*Math.sin(1.417*x+.517*z)
     sets.get(key).items.push(matrix)
   }
