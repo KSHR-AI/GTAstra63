@@ -127,14 +127,15 @@ export function terraces(submit){
     const bays=id===undefined?0:columns??Math.max(1,Math.round(Math.hypot(x-u,z-v)/2.95))
     quad([x,y,z],[u,y,v],[u,y+h,v],[x,y+h,z],color,bays?.26:.76,bays,Math.round(h/3.18),id)
   }
-  function block(x,z,w,d,y,h,color,id,back=false,plainFront=false){
+  function block(x,z,w,d,y,h,color,id,back=false,detailedHouse=false){
     const l=x-w/2,r=x+w/2,f=z-d/2,b=z+d/2,t=y+h
-    face(r,f,l,f,y,h,color,plainFront?undefined:id)
+    face(r,f,l,f,y,h,color,detailedHouse?undefined:id)
     face(l,f,l,b,y,h,color,id)
     face(r,b,r,f,y,h,color,id)
     if(back)face(l,b,r,b,y,h,color,id)
-    // Roof planes above the highest playable sightline always face away.
-    if(t<65)quad([l,t,b],[r,t,b],[r,t,f],[l,t,f],id===undefined?color:zinc)
+    // Detailed houses have a wider cornice covering the entire roof.
+    // Above the highest playable sightline, roof planes face away.
+    if(!detailedHouse && t<65)quad([l,t,b],[r,t,b],[r,t,f],[l,t,f],id===undefined?color:zinc)
   }
 
   // A coarser grid under the roofs funds the extra silhouette geometry.

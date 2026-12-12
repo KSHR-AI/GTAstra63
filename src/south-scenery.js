@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
+import {mergeGeometries,mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js'
 import {juniperTree} from './juniper-trees.js'
 import {bakeryBeds,waterworksBeds,planter} from './juniper-planters.js'
 import {juniperShadows} from './juniper-shadows.js'
@@ -57,17 +57,14 @@ export function southScenery(scene,materials){
     geometry.deleteAttribute('uv')
     parts.push(geometry.translate(x,y,z))
   }
-  // Every box uses the same normals and winding. Omit the rear face
-  // of trim and panes embedded in a wall, keeping the visible edges.
+  // The coping overhangs the wall and overlaps its top by 25 mm. Strip
+  // the enclosed face and its four vertices once, before batching.
   const unitBox=new T.BoxGeometry()
-  const boxPositions=unitBox.attributes.position.array
-  const fullIndex=unitBox.index.array
-  const cutIndices=Array.from({length:6},(_,face)=>{
-    const index=fullIndex.slice()
-    index.copyWithin(face*6,(face+1)*6)
-    return new T.BufferAttribute(index.subarray(0,index.length-6),1)
-  })
-  function box(color,x,y,z,w,h,d,rear){
+  const openBox=unitBox.clone()
+  openBox.setIndex(Array.from(unitBox.index.array).filter(i=>unitBox.attributes.normal.getY(i)!==1))
+  const wallBox=mergeVertices(openBox)
+  function box(color,x,y,z,w,h,d,base=unitBox){
+    const boxPositions=base.attributes.position.array
     const position=new Float32Array(boxPositions.length)
     for(let i=0;i<position.length;i+=3){
       position[i]=boxPositions[i]*w
@@ -76,8 +73,8 @@ export function southScenery(scene,materials){
     }
     const geometry=new T.BufferGeometry()
     geometry.setAttribute('position',new T.BufferAttribute(position,3))
-    geometry.setAttribute('normal',unitBox.attributes.normal)
-    geometry.setIndex(cutIndices[rear]??unitBox.index)
+    geometry.setAttribute('normal',base.attributes.normal)
+    geometry.setIndex(base.index)
     shape(geometry,color,x,y,z)
   }
   const cylinder=(color,x,y,z,top,bottom,h,n=8)=>shape(new T.CylinderGeometry(top,bottom,h,n),color,x,y,z)
@@ -162,7 +159,7 @@ export function southScenery(scene,materials){
   // terminal avenue can turn into any of five northbound streets.
   function coping(x,z,w,d){
     const y=height(x,z)
-    box(0x8d7b63,x,y+.27,z,w,.83,d)
+    box(0x8d7b63,x,y+.27,z,w,.83,d,wallBox)
     box(stone,x,y+.73,z,w+.08,.14,d+.08)
   }
   for(let z=297;z<492;z+=6)for(const side of [-1,1])coping(side*southWidth,z,.64,6.05)
