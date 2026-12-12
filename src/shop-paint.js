@@ -26,7 +26,7 @@ function shopMap(){
   const canvas=document.createElement('canvas')
   canvas.width=1024
   canvas.height=2048
-  const c=canvas.getContext('2d')
+  const c=canvas.getContext('2d',{willReadFrequently:true})
   let seed=894
   const rnd=()=> (seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296
   function rect(x,y,w,h,ink){c.fillStyle=ink;c.fillRect(x,y,w,h)}

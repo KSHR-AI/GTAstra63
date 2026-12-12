@@ -26,7 +26,7 @@ function facade(index, shop, downtown, random) {
   const canvas = document.createElement('canvas')
   canvas.width = 512
   canvas.height = 1024
-  const ctx = canvas.getContext('2d')
+  const ctx = canvas.getContext('2d',{willReadFrequently:true})
   function rect(x, y, w, h, c) {
     ctx.fillStyle = c
     ctx.fillRect(x, y, w, h)

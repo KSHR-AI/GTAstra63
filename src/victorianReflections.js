@@ -13,7 +13,7 @@ export function streetElevations(batches,sun) {
     if(maps.has(map)) return maps.get(map)
     const canvas=document.createElement('canvas')
     canvas.width=canvas.height=128
-    const ctx=canvas.getContext('2d')
+    const ctx=canvas.getContext('2d',{willReadFrequently:true})
     ctx.drawImage(map.image,0,0,128,128)
     const sample=ctx.getImageData(0,0,128,128).data
     maps.set(map,sample)

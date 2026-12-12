@@ -172,7 +172,7 @@ function pavingMask(pixels,size){
 function paving(kind){
   const canvas=document.createElement('canvas')
   const size=canvas.width=canvas.height=kind==='asphalt'?2048:kind==='paint'?1024:512
-  const ctx=canvas.getContext('2d')
+  const ctx=canvas.getContext('2d',{willReadFrequently:true})
   let state=173
   const random=()=>((state=Math.imul(1664525,state)+1013904223>>>0)/4294967296)
   ctx.fillStyle='#e8e8e8'
@@ -339,7 +339,7 @@ function wornPaint(material,road) {
 function detailMap(kind) {
   const canvas=document.createElement('canvas')
   canvas.width=canvas.height=512
-  const c=canvas.getContext('2d')
+  const c=canvas.getContext('2d',{willReadFrequently:true})
   let seed=638
   const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
   function fill(color,x=0,y=0,w=512,h=512) {

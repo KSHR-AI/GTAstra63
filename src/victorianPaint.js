@@ -16,7 +16,7 @@ export const entry = i => [i * 256 + 6, 1542, 244, 500]
 export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null)) {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 2048
-  const c = canvas.getContext('2d')
+  const c = canvas.getContext('2d',{willReadFrequently:true})
   let seed = 321841
   const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   function rect(x,y,w,h,col) {
