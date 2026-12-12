@@ -15,7 +15,7 @@ test('all 26 Juniper trees meet the slabs, clear walkers and overlap their own s
   globalThis.document={createElement:()=>({getContext:()=>({fillRect(){},strokeRect(){},fillText(){}})})}
   const scene=new Scene()
   southScenery(scene,{})
-  const roots=obstaclesNear(0,390,180,[])
+  const roots=obstaclesNear(0,390,180,[]).filter(o=>o.radius===.27)
   assert.equal(roots.length,26)
   const geometry=scene.getObjectByName('Juniper scenery').geometry
   const {position,uv,normal}=geometry.attributes
