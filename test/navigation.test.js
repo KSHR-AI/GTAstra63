@@ -86,6 +86,40 @@ test('straight travel keeps the next turn through Francisco in either lane, driv
   }
 })
 
+test('Hyde drivers near either curb keep Juniper through Greenwich and still detect a real turn',()=>{
+  const guide=directions(sights.find(s=>s.name==='Juniper Waterworks'),true)
+  for(const x of [-7,-6.6,-6,-5.5,-5.1,5.1,5.5,6.6,7]){
+    for(const crossing of [60,120]){
+      let remaining=Infinity
+      for(let z=crossing-9;z<=crossing+9;z++){
+        const route=guide({x,z},{x,z:z-1})
+        const cue=instruction(route,Math.PI)
+        assert.equal(route.segments[0].name,'Hyde St')
+        assert.equal(cue.text,'Juniper Street')
+        assert.ok(cue.meters<remaining)
+        remaining=cue.meters
+      }
+    }
+    const side=guide({x,z:120},{x:x-Math.sign(x),z:120})
+    assert.equal(side.segments[0].name,'Greenwich St')
+    assert.equal(instruction(side,Math.sign(x)*Math.PI/2).text,'Turn around')
+    assert.equal(instruction(guide({x,z:419},{x,z:418}),Math.PI).text,'Juniper Street')
+    assert.equal(instruction(guide({x,z:421},{x,z:420}),Math.PI).text,'Turn around')
+  }
+})
+
+test('curb guidance keeps the distance to a pin and still rejoins from off the road',()=>{
+  const p={x:-6.6,z:74}
+  const pin=directions(waypoint(crest),true)(p,{x:p.x,z:73})
+  assert.equal(atDestination(pin,p),false)
+  assert.ok(pin.distance>=6.6)
+  const destination=sights.find(s=>s.name==='Juniper Waterworks')
+  for(const [x,driving] of [[-8.5,true],[-6.6,false]]){
+    const route=directions(destination,driving)({x,z:102},{x,z:101})
+    assert.equal(route.segments[0].name,'Join route')
+  }
+})
+
 test('an eastbound trip stays on Chestnut, but turning off course or missing a turn reroutes immediately',()=>{
   const east=directions(downtown,true)
   for(let x=-65;x<=-55;x++){

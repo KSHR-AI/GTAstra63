@@ -110,9 +110,8 @@ function nearest(p,inCar,edges=links){
 
 // In the middle of a junction the cross street can be nearer than the
 // centre of our own lane. Use actual travel (independent of camera yaw)
-// only within the same 5 m tolerance used to rejoin the road below.
-const laneRadius=5
-function streetStart(p,inCar,previous){
+// only within the same tolerance used to rejoin the road below.
+function streetStart(p,inCar,previous,laneRadius){
   const start=nearest(p,inCar)
   if(!previous||start.edge.walk)return start
   const node=start.t<.5?start.edge.a:start.edge.b
@@ -146,6 +145,9 @@ function sameSidewalk(p,q){
 // In a car prefer the last legal parking point before a pedestrian path.
 function streetDirections(destination,inCar){
   const goal=nearest(destination,false)
+  // A car can track the curb 7 m from centre (8 m of road minus its
+  // half-width). Measure across the street in plan, independent of grade.
+  const rejoin=5, laneRadius=inCar?7:rejoin
   const costs=new Float64Array(nodes.length).fill(Infinity)
   const next=[],queue=[]
   const weight=e=>inCar&&e.walk?5:1
@@ -166,7 +168,7 @@ function streetDirections(destination,inCar){
     }
   }
   return function guide(p,previous){
-    const start=streetStart(p,inCar,previous)
+    const start=streetStart(p,inCar,previous,laneRadius)
     const {a,b,d}=start.edge
     const price=d*weight(start.edge)
     const towardsA=costs[a.id]+start.t*price<=costs[b.id]+(1-start.t)*price
@@ -185,8 +187,10 @@ function streetDirections(destination,inCar){
       step=next[cursor.id]
     }
     const gap=length(p,start)
-    // When a player is crossing a square or garden, reconnect to the street.
-    if(gap>laneRadius){
+    // Ignore lane offset on the way to a turn. On the destination street
+    // keep the last lateral distance to the pin, even when level with it.
+    const onLane=inCar && start.edge.name!==goal.edge.name && Math.hypot(p.x-start.x,p.z-start.z)<=laneRadius
+    if(gap>rejoin && !onLane){
       segments.unshift({from:p,to:start,name:'Join route',walk:false,meters:gap})
       distance+=gap
     }
