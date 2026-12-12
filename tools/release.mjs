@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { unzipSync, zipSync } from 'three/addons/libs/fflate.module.js'
-import { macCheckPage, portablePage } from './portable.mjs'
+import { macCheckPage, portablePage, readPackAsset } from './portable.mjs'
 import { integrity, packVersion } from '../build/offline.js'
 
 const offline = 'Grand-Theft-Astra-6.3.zip'
@@ -30,7 +30,7 @@ export async function releaseArtifacts(read) {
   // benchmarks, the portable copies and any files left over in dist.
   const site = {'sw.js':worker}
   for (const name of Object.keys(files)) {
-    if (name !== 'index.html' && !/^assets\/[\w-]+\.(js|css)$/.test(name)) throw Error('Unexpected file ' + name)
+    if (name !== 'index.html' && !/^assets\/[\w-]+\.(js|css|mp3)$/.test(name)) throw Error('Unexpected file ' + name)
     site[name] = read(name)
   }
   const portable = portablePage(name => site[name])
@@ -59,7 +59,7 @@ export function verifyRelease(files,read) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const read = name => readFileSync('dist/' + name)
-  const {version,files} = await releaseArtifacts(name => read(name).toString('utf8'))
+  const {version,files} = await releaseArtifacts(readPackAsset)
   if (!process.argv.includes('--check')) {
     for (const [name,data] of Object.entries(files)) writeFileSync('dist/' + name,data)
   }

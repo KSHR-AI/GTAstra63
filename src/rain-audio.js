@@ -102,7 +102,7 @@ export function createRainAudio(context,output,{texture,gain,lowpass,pan,target}
     if(rain<=.001&&(!ride||wet<=.001))return silence(false)
     rendered=false
     const time=weather.time.value
-    const enclosed=ride&&inside
+    const enclosed=ride&&inside&&ride.variant!==3
     const soft=surface==='grass', wood=surface==='timber'||surface==='plank'
     const shelter=enclosed ? .33 : aboard ? .62 : (.7+.3*street)*(1-.73*room)
     const gust=.94+.08*Math.sin(time*.77)+.055*Math.cos(time*1.68)
@@ -123,7 +123,7 @@ export function createRainAudio(context,output,{texture,gain,lowpass,pan,target}
 
     // Match the rendered blades even after a pause, a seek or a camera
     // switch. Rubber flexes at the ends of travel and hisses mid-stroke.
-    if(enclosed&&fall){
+    if(ride&&inside&&fall){
       const phase=windscreenPhase(time,rain)*2*Math.PI
       const velocity=Math.sin(phase)
       const motion=Math.abs(velocity), reversal=(1-motion)**5

@@ -83,8 +83,8 @@ function upgrade(data,count,initial){
   if(validSave(data,count))return data
   const size=data?.cars?.length
   // Double traffic inserts one more 54-car district before the added bays.
-  const extra=count===132?54:0
-  if(![59,60,78].includes(count-extra)||![55,59,60].includes(size-extra)||size>=count||
+  const extra=count===132||count===133?54:0
+  if(![59,60,78,79].includes(count-extra)||![55,59,60,78].includes(size-extra)||size>=count||
     !validSave(data,size)||initial?.cars?.length!==count)return null
   for(let i=size;i<count;i++){
     const spot=initial.cars[i]

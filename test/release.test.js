@@ -30,13 +30,13 @@ test('archives round trip the same web and local game and exclude files outside 
   for(const [name,expected] of [[offline,[benchmark,localGame]],[web,webFiles]]){
     const files=unzipSync(release.files[name])
     assert.deepEqual(Object.keys(files).sort(),expected)
-    for(const key of expected)assert.equal(Buffer.from(files[key]).toString(),read(key))
+    for(const key of expected)assert.ok(Buffer.from(files[key]).equals(Buffer.from(read(key))),key)
   }
   const second=await releaseArtifacts(read)
   verifyRelease(release.files,key=>second.files[key])
   second.files[web][30]^=1
   assert.throws(()=>verifyRelease(release.files,key=>second.files[key]),/differs at .*web.zip/)
   for(const [key,message] of [['sw.js',/Worker build ID/],[localGame,/Stale portable/],[benchmark,/Stale performance/]]){
-    await assert.rejects(releaseArtifacts(name=>read(name)+(name===key?' ':'')),message)
+    await assert.rejects(releaseArtifacts(name=>name===key?read(name)+' ':read(name)),message)
   }
 })

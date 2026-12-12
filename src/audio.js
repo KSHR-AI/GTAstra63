@@ -1,8 +1,8 @@
-// All samples are synthesized locally. No AudioContext exists before a gesture.
+// Sound effects are synthesized locally. No AudioContext exists before a gesture.
 import { parks } from './world.js'
 import { exposure, bayExposure, streetExposure, seeded } from './acoustics.js'
 import { createCableAudio } from './cable-audio.js'
-import { createVehicleAudio } from './vehicle-audio.js'
+import { createVehicleAudio, engineRPM } from './vehicle-audio.js'
 import { createImpactAudio } from './impact-audio.js'
 import { createRainAudio } from './rain-audio.js'
 import { createCafeAudio } from './cafe-audio.js'
@@ -198,6 +198,11 @@ export function clipAudio(){
   }}
 }
 
+export function radioBus(){
+  sound('unlock')
+  if(context)return output
+}
+
 export function sound(event,hit) {
   if(event==='unlock'){
     const Context=globalThis.AudioContext || globalThis.webkitAudioContext
@@ -293,12 +298,12 @@ function traffic(p,yaw,ride,cars,now,wet) {
     target(v.gain,attenuation*(.19+.81*clear))
     target(v.pan,.88*(x*rightX+z*rightZ)/d,.04)
     target(v.hz,280+clear*(1670-d*20))
-    const variant=car.variant===1||car.variant===2?car.variant:0
+    const variant=car.variant===1||car.variant===2||car.variant===3?car.variant:0
     if(variant!==v.variant){
       v.source.setPeriodicWave(variant?vehicle.waves[variant]:trafficWave)
       v.variant=variant
     }
-    const pitch=variant===2?17+speed*2.4:variant===1?16+speed*5:40+speed*5
+    const pitch=variant===3?engineRPM(3,speed)/120:variant===2?17+speed*2.4:variant===1?16+speed*5:40+speed*5
     const detune=(v.id%7)*(variant ? .55:2)
     target(v.source.frequency,(pitch+detune)*(1+Math.max(-.13,Math.min(.13,closing/343))))
     if(wet||v.wet){
@@ -391,7 +396,7 @@ function localSounds(p,yaw,time,boats,dark) {
   fieldTime=time
 }
 
-function ambience(p,yaw,time,boats,weather) {
+function ambience(p,yaw,time,boats,weather,airflow) {
   const coast=unit((-p.z-105)/192), hill=unit(p.y/51)
   // Probe buildings at 10 Hz. Smooth the result with the audio clock.
   if(fieldTime<0||time<fieldTime||time-fieldTime>=.099){
@@ -416,8 +421,11 @@ function ambience(p,yaw,time,boats,weather) {
   const wash=edge*Math.sign(p.x)*Math.cos(yaw)
   for(let i=0;i<2;i++){
     const swell=.63+.27*Math.sin(time*1.15+i*.76)+.1*Math.sin(time*2.57-i)
-    target(wind[i].gain,(.026+.048*hill+.04*coast)*gust*(.68+.32*street),.4)
-    target(wind[i].hz,230+390*gust+i*50,.4)
+    // Air spilling over the roadster's windshield buffets each ear a
+    // little differently. Reuse the two independent outdoor wind loops.
+    const rush=airflow?airflow*(.9+.1*Math.sin(time*(5+i)+i)):0
+    target(wind[i].gain,(.026+.048*hill+.04*coast)*gust*(.68+.32*street)+.14*rush,.4)
+    target(wind[i].hz,230+390*gust+i*50+910*rush,.4)
     target(surf[i].gain,.117*coast**1.5*swell*(1+.16*edge+.28*(2*i-1)*wash),.2)
     target(surf[i].hz,650+1100*swell,.3)
   }
@@ -458,7 +466,8 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,ins
   }
   traffic(p,yaw,ride,cars,now,wet)
   cableAudio(tram,p,yaw,time)
-  ambience(p,yaw,time,boats,weather)
+  const airflow=ride?.variant===3&&inside?unit((pace-2)/40)**1.5:0
+  ambience(p,yaw,time,boats,weather,airflow)
   rainAudio(weather,ride,inside,tram?.riding,pace,surface,street,room)
   waterfront(p,yaw,time)
 }

@@ -30,7 +30,7 @@ Open the same production build in a foreground tab on both machines. Add one of 
 | `?replay=drive&smoke` | Eight seconds through entry, reverse, steering and braking |
 | `?replay=drive&step` | Accelerated simulation for checking the route |
 
-Append `&stress=2` for a separate run with a second layer of ambient traffic and walkers. The regular district has 78 vehicles and 86 pedestrians. The stress district has 132 vehicles and 158 pedestrians. The `&smoke` option also works with live recording and all three camera paths. Keep profiled, smoke and accelerated runs out of performance comparisons. The cinematic tour stages its own scene.
+Append `&stress=2` for a separate run with a second layer of ambient traffic and walkers. The regular district has 79 vehicles and 86 pedestrians. The stress district has 133 vehicles and 158 pedestrians. The `&smoke` option also works with live recording and all three camera paths. Keep profiled, smoke and accelerated runs out of performance comparisons. The cinematic tour stages its own scene.
 
 Performance recordings and replays start on a clear afternoon and ignore your saved free-roam weather and time of day. Add `&weather=fog` or `&weather=rain` to hold that weather for the whole run. Add `&light=noon` for midday lighting, `&light=sunset` for the low sun or `&light=night` for moonlight and streetlamps. Only the clear afternoon hill drive can earn a reference grade, even when other runs use the same fixed buffer.
 

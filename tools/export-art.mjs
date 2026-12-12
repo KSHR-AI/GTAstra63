@@ -196,6 +196,7 @@ const manifest = {}
 const assets = {
   coupe: () => vehicle('coupe', 0xf0a222, 0, 0),
   estate: () => vehicle('estate', 0x245552, 2, 59),
+  cabrillo: () => vehicle('cabrillo', 0x119896, 3, 78),
   victorian825: house
 }
 for (const [name, make] of Object.entries(assets)) {

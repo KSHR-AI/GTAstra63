@@ -10,6 +10,7 @@ import {world,height,ground,wall,freePosition,clamp,parks,windingCenter} from '.
 import {person} from './person'
 import {car,cullCars} from './car'
 import {sound,mix} from './audio'
+import {radioPanel} from './radio-panel.js'
 import {drive,recording,trafficSeed,createRecorder} from './recording.js'
 import {registerOffline,applyUpdate,BUILD_ID} from './offline.js'
 import {snapshot,loadSave,writeSave,stageRestart,resumeRestart} from './saves.js'
@@ -123,7 +124,8 @@ const views={
  cinema:[11.85,54.6,2.84,-.035],bakery:[-2.3,-131.3,-1.34,-.01],books:[11.8,-241.9,2.78,-.03],
  market:[0,-300.8,Math.PI,.034],turns:[-30,3],garden:[30,-11],curb:[-4.69,36.9,Math.PI],cable:[-1.28,74.8],
  traffic:[-.9,134,1.4,.07],arcade:[14.75,47.87,1.831,.017],plaza:[120,60,2.36,-.046],
- wagon:[-4.32,-281.7,-2.68,.132],wharf:[0,-282],bay:[30,-240],hyde:[0,60],downtown:[120,80]}
+ roadster:[4.45,85.25,.76,.14],wagon:[-4.32,-281.7,-2.68,.132],
+ wharf:[0,-282],bay:[30,-240],hyde:[0,60],downtown:[120,80]}
 const [startX,startZ,startYaw=0,startPitch=.155]=corner
  ? [cornerSpawn.x,cornerSpawn.z,cornerSpawn.yaw,cornerSpawn.pitch]
  : Object.hasOwn(views,spawn)?views[spawn]:[-1.6,74]
@@ -326,6 +328,7 @@ const menu=setupSettings({
  reset:()=>restore(initial)
 })
 const {settings}=menu
+const radio=scripted?null:radioPanel(menu)
 const clips=scripted||recording?null:clipPanel(canvas,menu,graphicsButton)
 let launchPhoto=params.has('photo')&&!scripted&&!recording
 const probe=new V()
@@ -414,6 +417,7 @@ const session=createRecorder({renderer,camera,scene,cars,player,build:BUILD_ID,s
  }:undefined
 })
 function updateAudio(focus=document.hasFocus()&&!paused&&!lost&&!document.hidden){
+ radio?.update(!!ride&&!transfer,focus,inside,!!pad)
  mix({p:ride?.p??player.position,yaw:scope.active?scope.yaw:yaw,ride,inside,cars,tram,boats:scene.userData.boats,
   baristaTime:scene.userData.baristaTime,speed,time,focus,weather,slide,volume:settings.volume})
 }
@@ -541,6 +545,7 @@ onkeydown=e=>{
  if(command==='KeyV')return weather.cycle?.()
  if(command==='KeyP'){e.preventDefault();return openPhoto()}
  if(command==='KeyB'){e.preventDefault();return clips?.toggle()}
+ if(command==='KeyL'||command==='KeyK')return radio?.tune(command==='KeyK')
  if(command.startsWith('Arrow')||command==='Space')e.preventDefault()
  session?.input(command,true)
  if(command==='KeyG')return graphicsButton.click()
@@ -643,6 +648,7 @@ function update(dt){
   }
  }
  if(pad?.camera)changeCamera()
+ if(pad?.up||pad?.right)radio?.tune(pad.right)
  if(pad?.cable)cableAction()
  if(pad?.jump)leap()
  if(pad?.rx||pad?.ry){
@@ -724,6 +730,7 @@ function update(dt){
   player.rotation.set(0,-yaw,0)
  }
  drivingView.follow({dt,tram,inside,steering,time,ride,transfer,yaw,pitch,speed,aiming,reduced:settings.reduced,
+  spectrum:inside&&ride?.variant===3?radio?.spectrum(settings.reduced):null,
   turning:lookDelay>0||held('KeyX','KeyZ')})
  }
  showAim=aiming

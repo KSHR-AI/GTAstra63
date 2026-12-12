@@ -169,7 +169,7 @@ function trafficSpill(capacity) {
         const cutoff=1.-T.MathUtils.smoothstep(h-.59,-.025*t,.023*t+.13)
         const light=rear ? .22+.78*brake.value : cutoff
         position.setXYZ(n,X,Y+.024,Z)
-        coord.setXYZW(n,x,t,variant===1?1:0,power*light)
+        coord.setXYZW(n,x,t,variant===1||variant===3?1:0,power*light)
         walker.setXY(n++,side,fwd)
       }
     }
@@ -213,7 +213,7 @@ export function headlights(scene,cars,player,ground=height) {
       const {steer}=obj.userData.lamps
       obj.userData.cabin.updateWorldMatrix(true,false)
       projector.value.copy(obj.userData.cabin.matrixWorld).invert()
-      beam.value.set(active*light,steer*.38,variant===1?1:0)
+      beam.value.set(active*light,steer*.38,variant===1||variant===3?1:0)
       person.value.set(0,0,0)
       blocker.value.set(0,0,0)
       if(walker){

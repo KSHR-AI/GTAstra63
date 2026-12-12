@@ -47,6 +47,7 @@ export function createTrace({ player, camera, cars, seconds, scripted, circuit=f
   const trace = {
     steps: 0, stepHz: 60, inputs, events, poses, collisions, droppedEvents: 0,
     start: vector(player.position),
+    ...(route==='wharf'?{vehicleCount:cars.length}:{}),
     vehicles: cars.map(({p, a, auto, variant}, id) => ({ id, position: vector(p), heading: a,
       auto: auto ?? 0, ...(route === 'wharf' ? {variant} : {}) }))
   }

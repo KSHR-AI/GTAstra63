@@ -2,7 +2,7 @@ const keys={
   KeyW:'Forward',KeyS:'Back',KeyA:'Left',KeyD:'Right',ShiftLeft:'Sprint / handbrake',
   Space:'Jump / brake',KeyE:'Enter / exit',KeyZ:'Look left',KeyX:'Look right',
   KeyM:'City map',KeyC:'Camera',KeyT:'Cable car',KeyV:'Weather',KeyP:'Photo mode',KeyN:'Time of day',
-  KeyB:'Record clip',KeyQ:'Walk',
+  KeyB:'Record clip',KeyQ:'Walk',KeyL:'Car radio',KeyK:'Next track',
 }
 const keyName=code=>code.replace(/^Key|^Digit/,'').replace('ShiftLeft','Shift')
 const pref='astra.controls'
@@ -15,7 +15,7 @@ export function preferences(data={},motion=false){
   const mapping=Object.keys(keys).map(code=>data?.mapping?.[code])
   // A saved layout can already use a new binding for movement. In that case
   // give the new shortcuts unclaimed keys instead of resetting the layout.
-  for(const code of ['KeyM','KeyC','KeyT','KeyV','KeyP','KeyN','KeyB','KeyQ']){
+  for(const code of ['KeyM','KeyC','KeyT','KeyV','KeyP','KeyN','KeyB','KeyQ','KeyL','KeyK']){
     const i=Object.keys(keys).indexOf(code)
     if(mapping[i]===undefined){
       mapping[i]=[code,'KeyV','KeyB','KeyN','KeyP',...Object.keys(keys)]
@@ -25,6 +25,7 @@ export function preferences(data={},motion=false){
   const valid=new Set(mapping).size===mapping.length && mapping.every(k=>allowed.test(k)&&!reserved.includes(k))
   return {
     volume:clamp(data?.volume,0,1,.65), sensitivity:clamp(data?.sensitivity,.25,2,1),
+    music:clamp(data?.music,0,1,.6),
     reduced:typeof data?.reduced==='boolean'?data.reduced:motion,
     mapping:valid?Object.fromEntries(Object.keys(keys).map((code,i)=>[code,mapping[i]])):defaults()
   }
@@ -118,7 +119,7 @@ export function setupSettings({workshop,onPause,save,load,reset,hasSave,graphics
     else message.textContent='This save could not be restored.'
   }
   $('recover').onclick=()=>{reset();toggle()}
-  for(const name of ['volume','sensitivity']){
+  for(const name of ['volume','music','sensitivity']){
     const el=$(name)
     function update(){
       el.nextElementSibling.value=Math.round(settings[name]*100)+'%'

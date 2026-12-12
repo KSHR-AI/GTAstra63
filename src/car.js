@@ -945,7 +945,7 @@ export function car(color=0xcb3524,variant=0,id=variant,weather) {
     const pivot=panel(model.doors.get(side))
     pivot.name=side<0?'Left door':'Right door'
     pivot.position.set(side*hinge,0,doorFront)
-    pivot.add(panel(model.windows.get(side),windowGlass))
+    if(model.windows.has(side))pivot.add(panel(model.windows.get(side),windowGlass))
     hinges.set(side,pivot)
     cabin.add(pivot)
   }
@@ -960,7 +960,7 @@ export function car(color=0xcb3524,variant=0,id=variant,weather) {
   const wheels=new T.InstancedMesh(model.wheel,wheelFinish,4)
   wheels.castShadow=wheels.receiveShadow=true
   wheels.instanceMatrix.setUsage(T.DynamicDrawUsage)
-  const detailedContact=hero || (variant===2 && id===59)
+  const detailedContact=hero || variant===3 || (variant===2 && id===59)
   const tireSink={value:new Float32Array(4)}
   const frontAxes=detailedContact?new Float32Array(4):null
   wheelFinish.userData.tireSink=tireSink

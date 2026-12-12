@@ -1,5 +1,10 @@
 import * as T from 'three'
 import {wagonDetail} from './wagon-detail.js'
+import {roadsterLine} from './roadster-line.js'
+import {roadsterFascia} from './roadster-fascia.js'
+import {roadsterDeck} from './roadster-deck.js'
+import {roadsterCabin} from './roadster-cabin.js'
+import {roadsterWheel} from './roadster-wheel.js'
 
 // Metres, with the car facing -Z. The same hard points drive both detail
 // levels, the suspension and the opening sequence.
@@ -90,6 +95,17 @@ class Part {
       prev=row
     }
   }
+  roundEnds(){
+    const p=this.positions
+    for(let i=0;i<p.length;i+=3){
+      const x=Math.abs(p[i]),z=Math.abs(p[i+2])
+      if(z<1.82)continue
+      const turn=T.MathUtils.smoothstep(z,1.82,2.17)
+      const side=T.MathUtils.smoothstep(x,.51,.95)
+      p[i+2]-=Math.sign(p[i+2])*.048*side*turn
+      p[i+1]-=.014*turn*side
+    }
+  }
   geometry() {
     const g=new T.BufferGeometry()
     g.setAttribute('position',new T.Float32BufferAttribute(this.positions,3))
@@ -120,15 +136,7 @@ class Exterior extends Part {
     super.patch(mat,rows,reverse)
   }
   geometry(){
-    const p=this.positions
-    for(let i=0;i<p.length;i+=3){
-      const x=Math.abs(p[i]),z=Math.abs(p[i+2])
-      if(z<1.82)continue
-      const turn=T.MathUtils.smoothstep(z,1.82,2.17)
-      const side=T.MathUtils.smoothstep(x,.51,.95)
-      p[i+2]-=Math.sign(p[i+2])*.048*side*turn
-      p[i+1]-=.014*turn*side
-    }
+    this.roundEnds()
     return super.geometry()
   }
   box(mat,x,y,z,w,h,d,bevel=0){
@@ -153,6 +161,7 @@ class Exterior extends Part {
 }
 
 function wheel(part,x,y,z,s,detail,variant) {
+  if(detail && variant===3)return roadsterWheel(roadsterKit,part,x,y,z,s)
   if(detail && variant===2)return estate.wheel(part,x,y,z,s,detail)
   const lathe=(profile,n=40) => part.lathe(x,y,z,profile.map(([d,r,m])=>[d*s,r,m]),n)
   if(!detail) {
@@ -225,6 +234,10 @@ export function wheelGeometry(variant=0) {
 // Matching offsets on both sides of each shut line keep the door flush.
 const nose = -2.185, tail = 2.18, rocker = .268
 const arch = .399, bottom = .183
+const roadsterKit={finish,enamel,shadowPaint,chrome,alloy,graphite,rubber,black,trim,tint,
+  led,grille,glass,steps,mix,clamp,seat,axle,hinge,doorFront,doorRear,radius,nose,tail,
+  red,ruby,reflector,amber,lamp,white,blue,running,tire,tread,rimFace}
+const cabrillo=roadsterLine(axle,arch,radius)
 const estate = wagonDetail({finish,chrome,alloy,graphite,trim,black,rubber,tire,tread,
   amber,reflector,led,lamp,radius,axle,arch})
 function width(z) {
@@ -234,6 +247,7 @@ function width(z) {
 // The wheel centres and cabin hard points stay fixed. Derive every panel
 // meeting the beltline from one continuous profile for each body style.
 function profile(variant) {
+  if(variant===3)return cabrillo
   const coupe=variant===0,wagon=variant===2
   const [rear,roofStart,roofEnd,top,post,taper] = coupe
     ? [1.53,-.174,.623,1.316,.511,.135]
@@ -272,7 +286,7 @@ function sidePanel(part,s,cuts,detail,shape) {
   })
   part.patch(enamel,rows,s<0)
   if(shape.wagon)estate.siding(part,s,cuts,shape,detail)
-  if(detail && shape.coupe) {
+  if(detail && (shape.coupe||shape.roadster)) {
     // A folded hem along each door edge turns the reflection down into
     // the narrow rubber seal. The door's half stays on its hinge.
     for(const edge of [rows[0],rows.at(-1)]) {
@@ -327,7 +341,7 @@ function sides(part,s,detail,shape) {
   part.patch(shadowPaint,sill.map(z=>[
     [s*sideX(z,bottom),bottom,z],[s*sideX(z,rocker),rocker,z],[s*.702,rocker,z]
   ]))
-  part.box(coupe||wagon?trim:enamel,s*.907,coupe ? .202 : .216,0,.075,wagon ? .107 : .075,1.97)
+  part.box(coupe||wagon||shape.roadster?trim:enamel,s*.907,coupe ? .202 : .216,0,.075,wagon ? .107 : .075,1.97)
   part.box(wagon?graphite:alloy,s*.946,.231,0,.01,wagon ? .047 : .012,1.963)
   if(detail) {
     // Recessed cooling slots aft of the front arch.
@@ -509,7 +523,7 @@ export function mirrorPose(variant,s=-1) {
 }
 
 function mirrorHousing(door,s,detail,shape) {
-  const {x,y,z,yaw}=mirrorPose(shape.coupe?0:shape.wagon?2:1,s)
+  const {x,y,z,yaw}=mirrorPose(shape.coupe?0:shape.wagon?2:shape.roadster?3:1,s)
   const point=(u,v,d)=>[x+Math.cos(yaw)*u+Math.sin(yaw)*d,y+v,z+Math.cos(yaw)*d-Math.sin(yaw)*u]
   const cap=shape.coupe||shape.wagon?trim:enamel
   if(!detail){
@@ -550,6 +564,11 @@ function doorPanel(door,s,detail,shape) {
   const {sideX,shoulder,wagon,coupe}=shape
   const cuts=steps(detail?8:2,t=>[mix(doorFront+.004,doorRear-.004,t),rocker+.009])
   sidePanel(door,s,cuts,detail,shape)
+  if(shape.roadster){
+    mirrorHousing(door,s,detail,shape)
+    roadsterDoor(door,s,cuts,detail,shape)
+    return
+  }
   const handle=s*.949
   if(coupe)door.box(black,handle,.754,.58,.019,.068,.201)
   if(wagon)estate.pull(door,s,.58,detail,shape)
@@ -909,7 +928,72 @@ function fascia(body,shape,detail) {
   }
 }
 
+function roadsterDoor(door,s,cuts,detail,{sideX,shoulder}){
+  // The pull sits on the same hard point as the fingers in the entry pose.
+  door.box(chrome,s*.961,.766,.58,.029,.031,.178,detail?.011:0)
+  if(!detail)return
+  door.box(trim,s*.943,.755,.58,.026,.071,.201,.012)
+  door.patch(shadowPaint,cuts.map(([z,y])=>[[s*sideX(z,y),y,z],[s*.778,y,z]]))
+  for(const z of [cuts[0][0],cuts.at(-1)[0]]){
+    const h=shoulder(z),w=sideX(z,h)
+    const outline=steps(6,t=>{
+      const y=mix(rocker+.009,h,t)
+      return [s*sideX(z,y),y,z]
+    })
+    outline.push([s*(w-.012),h+.033,z],[s*(w-.053),h+.06,z],[s*.804,h+.075,z])
+    door.patch(shadowPaint,outline.map(([x,y,v])=>[[x,y,v],[s*.778,y,v]]))
+  }
+  // Carve a tapered dark intake in the reflected sweep below the door
+  // crease. The raised rim and both vanes move with the door skin.
+  const lip=(t,u,d)=>{
+    const y=.329+.265*t
+    const z=.692-.067*t-u*(.016+.242*t**.65)
+    return [s*(sideX(z,y)+d),y,z]
+  }
+  door.patch(grille,steps(9,t=>steps(5,u=>lip(t,u,.015))),s<0)
+  for(const u of [0,1])door.patch(shadowPaint,steps(9,t=>[
+    lip(t,u,.016),lip(t,u+(u?.04:-.08),.028),lip(t,u+(u?.10:-.14),.002)
+  ]),s<0)
+  for(const v of [.50,.77,.98])door.patch(graphite,steps(2,t=>
+    steps(6,u=>lip(v+.016*t,.06+u*.9,.022+.006*t))),s<0)
+}
+
+function roadster(detail,horizon=false){
+  const body=new Part(),panes=detail?new Part():body,steering=new Part(),doors=new Map()
+  const shape=cabrillo
+  for(const s of [-1,1]){
+    const door=detail?new Part():body
+    doors.set(s,door)
+    if(horizon){
+      body.patch(enamel,[nose,-1.79,-axle,doorFront,0,doorRear,axle,1.80,tail].map(z=>{
+        const h=shape.shoulder(z)
+        const low=Math.abs(z)>2?.26:bottom
+        return [[s*shape.sideX(z,low),low,z],[s*shape.sideX(z,h),h,z],
+          [s*(Math.abs(z)>2?.744:.804),h+.075,z]]
+      }),s<0)
+    }else{
+      sides(body,s,detail,shape)
+      doorPanel(door,s,detail,shape)
+    }
+    if(!detail)for(const z of [-axle,axle]){
+      if(horizon){
+        body.lathe(s*track,radius,z,[[-.11*s,0],[-.11*s,radius,tire],[.17*s,radius,tread],[.17*s,0,rimFace]],10)
+      }else wheel(body,s*track,radius,z,s,false,3)
+    }
+  }
+  for(const z of [-1.47,1.47])body.box(black,0,.414,z,1.369,.45,1.32)
+  const parts={body,panes,doors,steering,shape,detail,horizon}
+  roadsterDeck(roadsterKit,parts)
+  roadsterFascia(roadsterKit,parts)
+  roadsterCabin(roadsterKit,parts)
+  body.roundEnds()
+  if(!detail)return body.geometry()
+  for(const [s,door] of doors)doors.set(s,door.geometry().translate(-s*hinge,0,-doorFront))
+  return {body:body.geometry(),panes:panes.geometry(),doors,windows:new Map(),steering:steering.geometry()}
+}
+
 export function bodywork(variant,detail) {
+  if(variant===3)return roadster(detail)
   const body=detail?new Part():new Exterior(),panes=detail?new Part():body
   const doors=new Map(),windows=new Map(),steering=new Part()
   const shape=profile(variant)
@@ -940,6 +1024,7 @@ export function bodywork(variant,detail) {
 // contacts and illuminated faces carry most of the silhouette. Keep those
 // dimensions and material tags in the same frame as the articulated car.
 export function distantBody(variant){
+  if(variant===3)return roadster(false,true)
   const part=new Exterior(true)
   const {coupe,wagon,rear,roofStart,roofEnd,top,post,taper,shoulder}=profile(variant)
   const timber=finish(0x81482b,.37,.04,-6)

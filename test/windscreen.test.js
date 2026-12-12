@@ -9,9 +9,9 @@ function storm(){
   return {rain:{value:1},time:{value:0}}
 }
 
-test('bead clearing matches both strokes of the curved wiper on all three windscreens',()=>{
+test('bead clearing matches both strokes of the curved wiper on all four windscreens',()=>{
   const weather=storm()
-  for(const variant of [0,1,2]){
+  for(const variant of [0,1,2,3]){
     const parts=car(undefined,variant).userData
     const {object,update}=createWindscreen(parts,weather)
     const arms=object.getObjectByName('Wiper arms')

@@ -2,8 +2,11 @@ import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
-// Only accept the complete single-chunk build. If art moves to external assets,
-// fail packaging until those files have an offline representation as well.
+export function readPackAsset(name){
+  return readFileSync('dist/'+name,name.endsWith('.mp3')?null:'utf8')
+}
+
+// Every file in the worker manifest must have a verified offline representation.
 export function portablePage(read) {
   const header = read('sw.js').split('\n', 1)[0]
   const { version, files } = JSON.parse(header.slice('const pack = '.length))
@@ -17,6 +20,8 @@ export function portablePage(read) {
   }
   let page = take('index.html')
   if (!page.includes(`name="astra-build" content="${version}"`)) throw Error('Build ID mismatch')
+  page = page.replace(/(<audio\b[^>]*\bsrc=")\.\/(assets\/[\w-]+\.mp3)"/g, (_, prefix, name) =>
+    prefix + 'data:audio/mpeg;base64,' + Buffer.from(take(name)).toString('base64') + '"')
   page = page.replace(/<script type="module" crossorigin src="\.\/([^"]+)"><\/script>/, (_, name) => {
     const js = take(name)
     if (/<\/script/i.test(js)) throw Error('Cannot inline script')
@@ -33,7 +38,7 @@ export function portablePage(read) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const page = portablePage(name => readFileSync('dist/' + name, 'utf8'))
+  const page = portablePage(readPackAsset)
   const target = 'dist/Grand Theft Astra 6.3.html'
   // Validate both artifacts before replacing either file in the release folder.
   const version = page.match(/name="astra-build" content="([a-f0-9]{16})"/)[1]

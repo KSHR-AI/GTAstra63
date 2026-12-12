@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { Box3, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
-function vehicleSpec(recipe, extra=[]) {
+function vehicleSpec(recipe, extra=[], triangles=25000) {
   return {
     sources: ['src/car.js', 'src/car-model.js', 'src/driving.js', 'src/vehicle-motion.js',
       'tools/export-art.mjs', ...extra],
@@ -15,13 +15,17 @@ function vehicleSpec(recipe, extra=[]) {
     pivots: ['Cabin', 'Left_door', 'Right_door', 'Steering_wheel',
       'Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'],
     clips: {Left_door:1.35, Right_door:1.35, Pull_away:4},
-    budget: {bytes: 1500000, triangles: 25000, materials: 24}
+    budget: {bytes: 1500000, triangles, materials: 24}
   }
 }
 
 export const specifications = {
   coupe: vehicleSpec('car(0xf0a222, 0, 0) near level'),
   estate: vehicleSpec('car(0x245552, 2, 59) near level', ['src/wagon-detail.js']),
+  cabrillo: vehicleSpec('car(0x119896, 3, 78) near level', [
+    'src/roadster-line.js', 'src/roadster-cabin.js', 'src/roadster-deck.js',
+    'src/roadster-fascia.js', 'src/roadster-wheel.js'
+  ],27000),
   victorian825: {
     sources: ['src/victorians.js', 'src/victorianPaint.js'],
     recipe: 'victorian(0) shell and close detail',

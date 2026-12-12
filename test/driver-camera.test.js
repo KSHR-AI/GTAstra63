@@ -13,7 +13,7 @@ test('the eye follows the sprung cabin, then hands the camera back on exit or a 
   const view=driverCamera(camera,player,{reset(){resets++},follow(state){assert.equal(state.player,player);followed++}})
   const state={inside:true,time:3,speed:6,steering:0,yaw:.7,pitch:.03}
   let previous,cockpit
-  for(const variant of [0,1,2]){
+  for(const variant of [0,1,2,3]){
     const obj=car(undefined,variant)
     const ride={obj,variant,a:.7}
     obj.position.set(-6,11,42)
@@ -42,7 +42,7 @@ test('the eye follows the sprung cabin, then hands the camera back on exit or a 
   }
   assert.equal(followed,0)
   view.follow({...state,transfer:{enter:false}})
-  assert.equal(resets,3)
+  assert.equal(resets,4)
   assert.equal(followed,1)
   assert.equal(head.visible,true)
   assert.equal(previous.windowGlass.visible,true)

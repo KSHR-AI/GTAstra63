@@ -1,6 +1,6 @@
 # Grand Theft Astra 6.3
 
-An original desktop WebGL 2 game set in a condensed, fictionalized San Francisco. All geometry, textures, animation and sound are generated locally. There are no missions. The bridge and distant skyline are scenery.
+An original desktop WebGL 2 game set in a condensed, fictionalized San Francisco. The game generates its geometry, textures, animation and sound effects locally. Three original instrumental tracks ship with the game. There are no missions. The bridge and distant skyline are scenery.
 
 Use Node 22.12 or newer. Run `npm ci`, then `npm run dev` for live editing. For the production version run `npm run build`, then `npm run serve` and open [the local game](http://127.0.0.1:4173/). Use `npm test` for the simulation, graphics, recording, packaging and asset checks.
 
@@ -14,6 +14,10 @@ Move or drive with WASD or the arrows. Hold **Q** to walk, release it to jog or 
 
 Walk along the [wet cable car tracks](http://127.0.0.1:4173/?weather=rain) or cross to the sidewalk. Listen for changes in the footfalls on rails, stone, grass and the timber pier. On wet pavement, each planted shoe leaves a brief print and throws spray. Reduced camera motion disables the spray and keeps the camera closer to street level while jumping.
 
+[Start beside the Cabrillo Roadster](http://127.0.0.1:4173/?view=roadster&light=afternoon) outside Paloma Cinema on Russian Hill. Press **E** to climb in, steer left around the parked coupe, then head straight down Hyde toward the pier. Use **C** for the cockpit. Listen for the rising six-cylinder engine note and wind over the open cabin.
+
+In any car, press **L** to turn 97.3 FM on or off and **K** for the next track. The two radio buttons also work with a mouse. Use D-pad up and right on a controller. **Headlands**, **Glass Arcade** and **After Hours** play in order. Pause or step out to hold your place in the song. Adjust **Car radio** in the pause menu to balance music with the engine. The main volume controls both.
+
 While driving, hold **Shift** as you steer to pull the handbrake. Release it and steer back toward the road to regain grip. Space remains the foot brake. The rear tires leave tracks on the street. Reduced camera motion also turns off tire smoke.
 
 If you clip a wall at a shallow angle, the car slides along it. A harder hit can dent both cars and shift a parked car out of its bay. Bodywork damage is cosmetic. Pause with **Esc** in the car or beside it and choose **Repair bodywork**. The plate identifies the car you are repairing. Use **Save game** to keep dents or repairs when you reload. Reduced camera motion also suppresses impact debris and the extra suspension jolt.
@@ -24,7 +28,7 @@ Press **M** or click the minimap to pause and plan a route. Choose a destination
 
 Some drivers signal and turn right, slowing for people in the crosswalk and traffic in the next street. You can watch one turn from Hyde onto Lombard near the starting point. When you take a car in traffic, its driver gets out and heads for the sidewalk. If only one door can open, your character waits by the fender for the driver to step clear. If both sides are blocked, try again when there's space.
 
-On **Cars**, choose a model by paint, plate and route distance. The list includes the original coupe, a sedan and the wharf wagon when parked. Vehicles you leave behind appear first, most recent first. The marker follows the parking spot, even when you change cars. Taking that vehicle clears its waypoint. A save keeps the car list and your camera choice. Older 55- and 59-car saves keep the existing vehicles and add the new ones in free bays.
+On **Cars**, choose a model by paint, plate and route distance. The list includes the gold coupe, a sedan, the wharf wagon and the turquoise roadster when parked. Vehicles you leave behind appear first, most recent first. The marker follows the parking spot, even when you change cars. Taking that vehicle clears its waypoint. A save keeps the car list and your camera choice. Older saves with 55, 59, 60 or 78 cars keep the existing vehicles and add the new ones in free bays.
 
 For a return trip, start [beside the wood-paneled Marina Estate](http://127.0.0.1:4173/?view=wagon) or walk back through the market from the pier. Drive uphill and switch to the cockpit to see the signed road grade. The estate has slower steering, longer coasting and a different engine sound from the Alta Coupe and Pacific Sedan. Add `&camera=driver` to the wagon link to start in the driver's view after entry. Use `?view=traffic` to see a passing driver near Hyde.
 
@@ -40,7 +44,7 @@ Look for a red **H** at a Hyde Street stop. Press **T** beside the tracks to boa
 
 On board, **C** switches between the open platform and the outside camera. **T** requests the next stop or steps off a stationary car. You can also press **M**, pick a station on **Hyde line** and select **Get off here**. The car serves seven stops between the Wharf and Union, then reverses. Press **T** to cancel a request. On foot, use the same map layer to find the car and set a waypoint to a stop. Saving mid-ride restores the passenger at the nearest clear station with the same view and destination.
 
-There are 42 parked cars in free roam. Saves from earlier versions keep the cars you moved. If a car is already in a new parking spot, the new arrival uses a nearby vacancy.
+There are 43 parked cars in free roam. Saves from earlier versions keep the cars you moved. If a car is already in a new parking spot, the new arrival uses a nearby vacancy.
 
 Start at Russian Hill, take the gold coupe and drive over the crest. Turn left at Chestnut and follow the gold line on the map for the winding garden street. Return to Hyde for the fast descent. Leave the car at the seawall and walk under the Hyde Street Pier sign. The market faces inland and toward the bay. For a quick visit add `?view=garden`, `?view=curb`, `?view=bay`, `?view=turns`, `?view=market`, `?view=wharf`, `?view=pier`, `?view=hyde` or `?view=downtown` to the game address. Use `?light=noon` for midday light.
 
@@ -52,7 +56,7 @@ On a standard gamepad use the left stick to move and steer, the right stick to l
 
 Press **P** or choose **Photo mode** from the pause menu when on foot, in a car or partway through opening a car door. The city freezes while you compose the picture. The driver stays visible in exterior photos from the cockpit. **Esc** or the photo shortcut returns to the original camera and resumes the action. You can also [start in Photo Mode](http://127.0.0.1:4173/?photo).
 
-Press **C** or click **Angle** to cycle through portrait, full-length, street, stride and overhead views on foot. Try **Stride** during a jump to see the runner in profile, or **Overhead** as a shoe touches a puddle. In a car, try the front wheel, driver, rear, rear wheel and front views. During entry or exit the first angle frames the open side of the car. The portrait and driver views focus on the face. The wheel views follow the left hubs, including changes in suspension height. In tight parking spaces or on steep slopes the camera moves closer or changes angle to avoid obstacles.
+Press **C** or click **Angle** to cycle through portrait, full-length, street, stride and overhead views on foot. Try **Stride** during a jump to see the runner in profile, or **Overhead** as a shoe touches a puddle. In a car, try the front wheel, driver, rear, rear wheel and front views. The Cabrillo adds an **Open top** view of the driver and interior. During entry or exit the first angle frames the open side of the car. The portrait and driver views focus on the face. The wheel views follow the left hubs, including changes in suspension height. In tight parking spaces or on steep slopes the camera moves closer or changes angle to avoid obstacles.
 
 Drag or use the arrow keys to orbit. Shift-drag or use WASD to pan, scroll or press + and − to zoom, and press R to reset. On a touchscreen, use two fingers to pan and pinch. Toggle **Grid** for thirds and **Depth** to soften the background. The depth effect uses an additional rendering pass on stills in Air. It has no effect on the simulation.
 
@@ -129,4 +133,4 @@ For offline capture use `/?tour&step`. Call `document.querySelector('body > canv
 
 Run `npm run release` to produce an offline ZIP, a static-host ZIP and `SHA256SUMS` in `dist/`. Run `npm run check-release` to check the existing files without replacing them. The [release instructions](docs/offline.md#release-packages) cover both formats and the separate browser and hardware checks.
 
-The [art exchange](docs/art.md) exports a coupe, wagon and Victorian house for inspection with named pivots, source fingerprints and geometry budgets. Both cars include door and driving animation clips. The [experimental Unreal pilot](unreal/AstraPilot/README.md) is a separate C++ and WebGPU comparison. The pilot compiles the coupe and house into the Wasm build, with vertex colors, articulated doors and four rotating wheels. Its street, driver, lighting and materials remain simplified. No engine or SDK is bundled in the repository.
+The [art exchange](docs/art.md) exports a coupe, wagon, roadster and Victorian house for inspection with named pivots, source fingerprints and geometry budgets. Each car includes door and driving animation clips. The [experimental Unreal pilot](unreal/AstraPilot/README.md) is a separate C++ and WebGPU comparison. The pilot compiles the coupe and house into the Wasm build, with vertex colors, articulated doors and four rotating wheels. Its street, driver, lighting and materials remain simplified. No engine or SDK is bundled in the repository.

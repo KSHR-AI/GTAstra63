@@ -31,7 +31,7 @@ function vehicle(variant=0){
 }
 
 test('handbrake holds each rear phase through contact updates and releases without catching up',()=>{
-  for(const variant of [0,1,2]){
+  for(const variant of [0,1,2,3]){
     const {step,contact,pose}=vehicle(variant)
     step(15,.4,{yawRate:.8})
     const before=pose()

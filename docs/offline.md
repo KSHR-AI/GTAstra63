@@ -2,7 +2,7 @@
 
 Open the production game over HTTPS or on localhost in a regular browser tab. Open **Pause** and wait for **Ready for offline play** before disconnecting. The equivalent developer console check is `window.astraOffline === "ready"`. You can then close the tab and reopen the same address in the same browser profile. The directory URL, `index.html`, and options such as `?quality=air` and `?view=pier` share one local copy. Use an ordinary navigation or reload. A forced reload can bypass the service worker.
 
-The game starts while the pack downloads. A status of `installing` means the check is still running. With `failed` or `unsupported`, online play can continue. Check site storage permissions, available space and network access, then reload online. Browsers can evict stored files or clear them when leaving private browsing. Reopen online to restore the pack.
+The game starts while the pack downloads. The three radio tracks are separate, versioned MP3s in the web pack. The standalone HTML file embeds them so it can play them without a connection. A status of `installing` means the check is still running. With `failed` or `unsupported`, online play can continue. Check site storage permissions, available space and network access, then reload online. Browsers can evict stored files or clear them when leaving private browsing. Reopen online to restore the pack.
 
 If a first visit is interrupted before the game script loads, reconnect and choose **Try again** on the launch screen. This reloads the same address and leaves manual saves in place.
 

@@ -8,12 +8,30 @@ addEventListener('error', event => {
 </script>
 <link rel="stylesheet" href="/src/style.css"></head>
 <body>
+<template id="radioTracks">
+  <audio title="Headlands" src="/src/radio/headlands.mp3"></audio>
+  <audio title="Glass Arcade" src="/src/radio/glass.mp3"></audio>
+  <audio title="After Hours" src="/src/radio/after-hours.mp3"></audio>
+</template>
 <header>
   <strong><i></i>Grand Theft Astra <em>6.3</em></strong>
   <span>San Francisco</span>
 </header>
 <button id="pause" title="Pause and settings (Esc)" aria-label="Pause and settings" aria-keyshortcuts="Escape"><svg width="18" height="18" viewBox="0 0 18 18"><path stroke="currentColor" stroke-width="3" d="M5 2v14M13 2v14"/></svg></button>
 <div id="status"><span id="vehicle" hidden><span></span><small></small></span><svg viewBox="0 0 64 32"><path fill="currentColor" d="M3 4h56v9H35l-3 8H21l-3 10H5l5-18H3zM22 13l-1 6h9l2-6z" fill-rule="evenodd"/></svg><b id="ammo">12</b><small id="unit">/ ∞</small></div>
+<div id="stereo" role="group" aria-label="Car radio" hidden>
+  <button id="tune" type="button" aria-label="Car radio" title="Turn car radio on or off" aria-pressed="false">
+    <svg width="19" height="20" viewBox="0 0 19 20" aria-hidden="true">
+      <path d="M1 7v6M5 3v14M9 6v8M13 1v18M17 6v8" stroke="currentColor" stroke-width="2"/>
+    </svg>
+    <span><small>97.3 FM</small><output aria-live="polite">Radio off</output></span>
+    <kbd>L</kbd>
+  </button>
+  <button type="button" id="skip" aria-label="Next track" title="Next track" hidden>
+    <svg width="14" height="15" viewBox="0 0 14 15" aria-hidden="true"><path fill="currentColor" d="M0 1l10 6.5L0 14ZM11 1h2v13h-2z"/></svg>
+    <kbd>K</kbd>
+  </button>
+</div>
 <section>
   <button id="openAtlas" aria-label="Open city map" title="City map (M)" aria-keyshortcuts="M">
     <canvas id="map" aria-hidden="true" width="360" height="360"></canvas>
@@ -109,13 +127,14 @@ addEventListener('error', event => {
       </span>
     </div>
     <label>Volume<input id="volume" type="range" min="0" max="1" step=".05"><output></output></label>
+    <label>Car radio<input id="music" type="range" min="0" max="1" step=".05"><output></output></label>
     <label>Camera sensitivity<input id="sensitivity" type="range" min=".25" max="2" step=".05"><output></output></label>
     <label>Reduced camera motion<input id="reduced" type="checkbox"></label>
   </div>
   <details><summary>Keyboard and controller</summary>
     <div id="bindings"></div>
     <button id="defaults">Reset keys</button>
-    <p>Use the left stick to move and steer, right stick to look, triggers to drive or reverse, LB to walk, A to jump or brake, B to sprint or pull the handbrake, Y to enter or exit and X to switch the car camera. At a cable car stop press RB to board. Press RB again to get off or request the next stop. Press Menu to pause. Select opens the map. Choose a place with the directional pad and press A to follow the route or B to go back.</p>
+    <p>Use the left stick to move and steer, right stick to look, triggers to drive or reverse, LB to walk, A to jump or brake, B to sprint or pull the handbrake, Y to enter or exit and X to switch the car camera. While driving, press up on the directional pad for the radio and right for the next song. At a cable car stop press RB to board. Press RB again to get off or request the next stop. Press Menu to pause. Select opens the map. Choose a place with the directional pad and press A to follow the route or B to go back.</p>
   </details>
 </dialog>
 <div id="loading" class="splash" role="status">

@@ -22,7 +22,16 @@ test('portable release embeds the actual game and rejects mixed builds', async (
   const linked = page.match(/<(?:script|link)\b[^>]*\b(?:src|href)=[^>]*>/gi)
   assert.equal(linked?.length, 1)
   assert.match(linked[0], /^<link rel="icon" href="data:image\/svg\+xml,%3Csvg [^"]*%3C\/svg%3E">$/)
-  assert.throws(() => portablePage(name => files[name] + (name.endsWith('.css') ? ' ' : '')), /Inconsistent build/)
+  const songs=[...files['index.html'].matchAll(/<audio [^>]*src="\.\/(assets\/[\w-]+\.mp3)"/g)]
+  assert.equal(songs.length,3)
+  const data=[...page.matchAll(/<audio [^>]*src="data:audio\/mpeg;base64,([^"]+)"/g)]
+  assert.equal(data.length,songs.length)
+  for(const [i,[,name]] of songs.entries()){
+    assert.ok(Buffer.from(data[i][1],'base64').equals(Buffer.from(files[name])))
+  }
+  for(const ext of ['.css','.mp3']){
+    assert.throws(() => portablePage(name => name.endsWith(ext)?'corrupt':files[name]), /Inconsistent build/)
+  }
 })
 
 async function fixture(t) {

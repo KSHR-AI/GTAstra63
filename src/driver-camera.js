@@ -18,7 +18,7 @@ export function driverCamera(camera,player,chase,weather) {
     current=null
     chase.reset()
   }
-  function follow({ride,transfer,yaw,pitch,steering,speed,time,inside,...other}) {
+  function follow({ride,transfer,yaw,pitch,steering,speed,time,inside,spectrum,...other}) {
     if(!inside||!ride||transfer) {
       detach()
       return chase.follow({ride,transfer,yaw,pitch,speed,player,...other})
@@ -46,7 +46,7 @@ export function driverCamera(camera,player,chase,weather) {
       screen=null
     }
     // The grade gauge reads the axle plane, without the cabin's spring motion.
-    cockpit.update(speed,steering,ride.variant,time,ride.obj.rotation.x)
+    cockpit.update(speed,steering,ride.variant,time,ride.obj.rotation.x,spectrum)
     parts.cabin.localToWorld(camera.position.set(-.4,1.16,.15))
     const relative=Math.atan2(Math.sin(yaw-ride.a),Math.cos(yaw-ride.a))
     turn.set(-MathUtils.clamp(pitch-.03,-.36,.56),-MathUtils.clamp(relative,-1.24,1.24),0)

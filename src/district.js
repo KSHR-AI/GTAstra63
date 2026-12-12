@@ -25,7 +25,10 @@ const parking=[
   [-66.58,-95.5,Math.PI,0,0x8aa9ba],
   [113.46,86.4,Math.PI,1,0x343942],
   [113.41,94.1,Math.PI,0,0x9e3229],
-  [126.55,83.2,0,2,0xced8d7]
+  [126.55,83.2,0,2,0xced8d7],
+
+  // The roadster on Hyde keeps a lane clear past the starting coupe.
+  [6.55,84,0,3,0x119896]
 ]
 
 // Keep IDs stable for saved vehicles and deterministic replay comparisons.

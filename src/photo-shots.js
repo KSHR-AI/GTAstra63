@@ -15,12 +15,16 @@ export function photoShots(player,ride,door){
   ]
   const hub=ride.obj.localToWorld(new Vector3(-track,radius+ride.obj.userData.wheelHeights[0],-axle))
   const wheel={name:'Front wheel',yaw:-1.13,pitch:-.021,scale:.495,point:hub,sharp:.39}
-  const rear={name:'Rear',yaw:Math.PI-.77,pitch:-.036,scale:.95}
+  const rear=ride.variant===3?
+    {name:'Rear',yaw:-Math.PI+.71,pitch:.048,scale:.94}:
+    {name:'Rear',yaw:Math.PI-.77,pitch:-.036,scale:.95}
   if(door)return [
     {name:'Door',yaw:door*1.88,pitch:.056,scale:.86,up:.12},wheel,rear
   ]
   const back=ride.obj.localToWorld(new Vector3(-track,radius+ride.obj.userData.wheelHeights[2],axle))
-  return [wheel,{name:'Driver',yaw:-1.22,pitch:.04,scale:.323,point:face,sharp:.28},rear,
+  const views=[wheel,{name:'Driver',yaw:-1.22,pitch:.04,scale:.323,point:face,sharp:.28},rear,
     {name:'Rear wheel',yaw:-1.17,pitch:.018,scale:.62,point:back,sharp:.46},
     {name:'Front',yaw:-.64,pitch:.073+Math.max(-.16,Math.min(.16,ride.obj.rotation.x*.48)),scale:1.02,up:-.05}]
+  if(ride.variant===3)views.push({name:'Open top',yaw:-1.98,pitch:.79,scale:1.06,up:.06})
+  return views
 }

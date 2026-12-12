@@ -20,7 +20,7 @@ test('art exchange preserves the coupe rig, house datum and source fingerprints'
   t.after(() => rm(dir, {recursive: true, force: true}))
   await tool('export', dir)
   await tool('validate', dir)
-  const {coupe, estate, victorian825} = JSON.parse(await readFile(join(dir, 'art.json'), 'utf8'))
+  const {coupe, estate, cabrillo, victorian825} = JSON.parse(await readFile(join(dir, 'art.json'), 'utf8'))
   assert.equal(coupe.units, 'metres')
   assert.ok(Math.abs(coupe.bounds.min[1]) < 1e-5)
   assert.deepEqual(coupe.pivots.Left_door, [-hinge, 0, doorFront])
@@ -37,6 +37,9 @@ test('art exchange preserves the coupe rig, house datum and source fingerprints'
   assert.deepEqual(estate.pivots,coupe.pivots)
   assert.ok(estate.sourceSHA256['src/wagon-detail.js'])
   assert.notEqual(estate.sha256,coupe.sha256)
+  assert.deepEqual(cabrillo.pivots,coupe.pivots)
+  assert.ok(cabrillo.sourceSHA256['src/roadster-cabin.js'])
+  assert.ok(cabrillo.bounds.max[1]<coupe.bounds.max[1])
 
   const path = join(dir, 'coupe.glb')
   const data = await readFile(path)
@@ -50,7 +53,7 @@ test('each GLB vehicle plays independent hinged doors and a continuous pull-away
   t.after(() => rm(dir, {recursive:true, force:true}))
   await tool('export',dir)
   const distance=[]
-  for(const name of ['coupe','estate']){
+  for(const name of ['coupe','estate','cabrillo']){
     const data=await readFile(join(dir,name+'.glb'))
     const {scene,animations}=await new GLTFLoader().parseAsync(
       data.buffer.slice(data.byteOffset,data.byteOffset+data.length),'')
@@ -86,6 +89,7 @@ test('each GLB vehicle plays independent hinged doors and a continuous pull-away
     distance.push(metres)
   }
   assert.ok(distance[0]>distance[1])
+  assert.ok(distance[2]>distance[0])
 })
 
 test('art exchange rejects oversize geometry before loading it', async () => {

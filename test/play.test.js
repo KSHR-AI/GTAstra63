@@ -219,7 +219,7 @@ test('adding the map, cockpit, cable, weather, photo and clip shortcuts preserve
  old.KeyE='KeyT'
  const settings=preferences({mapping:old})
  for(const [key,value] of Object.entries(old))assert.equal(settings.mapping[key],value)
- assert.equal(new Set(Object.values(settings.mapping)).size,17)
+ assert.equal(new Set(Object.values(settings.mapping)).size,19)
  assert.deepEqual(preferences(settings),settings)
 })
 
@@ -230,5 +230,20 @@ test('a layout that already uses B to move gets an independent clip shortcut',()
  const {mapping}=preferences({mapping:old})
  assert.equal(mapping.KeyW,'KeyB')
  assert.equal(mapping.KeyB,'KeyW')
- assert.equal(new Set(Object.values(mapping)).size,17)
+ assert.equal(new Set(Object.values(mapping)).size,19)
+})
+
+test('radio bindings coexist with earlier layouts and have an independent volume',()=>{
+ const old=preferences().mapping
+ delete old.KeyK
+ delete old.KeyL
+ old.KeyQ='KeyK'
+ old.KeyW='KeyL'
+ const {mapping,music}=preferences({mapping:old,volume:.8,music:.35})
+ assert.equal(music,.35)
+ assert.equal(mapping.KeyQ,'KeyK')
+ assert.equal(mapping.KeyW,'KeyL')
+ assert.deepEqual(new Set([mapping.KeyK,mapping.KeyL]),new Set(['KeyW','KeyQ']))
+ assert.equal(preferences({music:-1}).music,0)
+ assert.equal(preferences({music:1.2}).music,1)
 })

@@ -181,3 +181,35 @@ test('all three body styles retain their profiles and material batches within th
     assert.ok(Math.abs(rear-[1.50,1.66,2][variant])<.035)
   }
 })
+
+test('the Cabrillo has open windows, working doors and a consistent windshield profile at distance',()=>{
+  const vehicle=car(0x55bbbb,3,78)
+  const {door,seat,cabin,plate}=vehicle.userData
+  assert.equal(plate,'MDN335')
+  const budgets=[27000,2500,650]
+  for(const [i,{object}] of vehicle.levels.entries()){
+    let draws=0,triangles=0
+    object.traverse(mesh=>{
+      if(!mesh.isMesh)return
+      draws++
+      triangles+=mesh.geometry.index.count/3*(mesh.isInstancedMesh?mesh.count:1)
+    })
+    assert.ok(triangles<budgets[i])
+    assert.ok(draws<=(i===0?8:1))
+    assert.ok(Math.abs(new T.Box3().setFromObject(object,true).max.y-1.33)<.01)
+  }
+  for(const side of [-1,1]){
+    const panel=y=>{
+      vehicle.updateMatrixWorld()
+      const ray=new T.Raycaster(new T.Vector3(side*1.1,y,seat(side).z),new T.Vector3(-side,0,0),0,.411)
+      return ray.intersectObject(cabin)[0]?.object
+    }
+    const shut=panel(.49)
+    assert.equal(shut.name,side<0?'Left door':'Right door')
+    assert.equal(panel(1.13),undefined)
+    door(side,1)
+    assert.equal(panel(.49),undefined)
+    door(side,0)
+    assert.equal(panel(.49),shut)
+  }
+})

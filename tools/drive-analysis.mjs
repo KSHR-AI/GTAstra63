@@ -262,7 +262,7 @@ function checkLoops(report, result) {
   return maxGap
 }
 
-function checkWharf({ poses, vehicles, actors, start }, result, expected, changes) {
+function checkWharf({ poses, vehicles, vehicleCount, actors, start }, result, expected, changes) {
   const { failures, missing } = result
   const wagon = actors === 2 ? 113 : 59
   const near = (v,x,z,r) => array(v,3) && Math.hypot(v[0]-x,v[2]-z) <= r
@@ -270,8 +270,10 @@ function checkWharf({ poses, vehicles, actors, start }, result, expected, change
     const car = vehicles[id]
     return car?.id === id && car.variant === variant && car.auto === 0 && near(car.position,x,z,.1)
   }
-  // Earlier recordings predate the eighteen appended parking spaces.
-  if (![1,2].includes(actors) || !Array.isArray(vehicles) || ![wagon+1,wagon+19].includes(vehicles.length) ||
+  // Keep recordings from before the extra curb spaces and roadster readable.
+  if (![1,2].includes(actors) || !Array.isArray(vehicles) || ![wagon+1,wagon+19,wagon+20].includes(vehicles.length) ||
+      (vehicleCount!==undefined && vehicleCount!==vehicles.length) ||
+      (vehicles.length===wagon+20 && !parked(wagon+19,3,6.55,84)) ||
       !parked(0,0,1.1,71.7) || !parked(wagon,2,-6.6,-279)) missing.push('incorrect wharf vehicle roster')
   if (!near(start,-1.6,74,.1) || !near(poses[0].position,-1.6,74,.2)) failures.push('incorrect Russian Hill start')
 

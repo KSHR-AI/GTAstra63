@@ -94,15 +94,17 @@ function vehicleButton(item,place,p,inCar){
   const window=[
     'M33 16L44 7H62L77 16Z',
     'M29 16L41 6H66L78 16Z',
-    'M27 16L38 4H88L92 16Z'
+    'M27 16L38 4H88L92 16Z',
+    'M31 16L45 6L34 16ZM61 16V10Q64 6 67 10V16'
   ][place.variant]
   const roof=[
     'M29 16L43 5H63L82 16',
     'M25 16L40 4H67L82 16',
-    'M23 16L37 2H90L95 16'
+    'M23 16L37 2H90L95 16',
+    'M14 17L29 15L41 8L34 16H57L61 10L67 9L81 15L92 15'
   ][place.variant]
   shape.innerHTML=`<path d="${roof}H95L96 28H4L5 19Z" fill="currentColor" stroke="#f4f9fd" stroke-opacity=".6"/>
-    <path d="${window} M54 4V16" fill="#152836" stroke="#a4b8c5" stroke-width="1.6"/>
+    <path d="${window}${place.variant===3?'':' M54 4V16'}" fill="#152836" stroke="#a4b8c5" stroke-width="1.6"/>
     <path d="M8 23H93" stroke="${place.variant===2?'#bd8959':'#fff8'}" stroke-width="${place.variant===2?5:1}"/>
     <path d="M6 21h6" stroke="#fff3b0" stroke-width="3"/>
     <path d="M90 20h5" stroke="#fa6c46" stroke-width="3"/>
