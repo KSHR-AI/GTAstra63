@@ -322,10 +322,13 @@ function restore(data,restartTrip=false){
  cars.forEach((c,i)=>{
   const {a,auto,velocity}=data.cars[i]
   // A trip starts at the exact seed positions. Saves may need migration.
-  const {x,z}=restartTrip?data.cars[i]:freePosition(data.cars[i],2.2,a,(x,z)=>cars.some((other,j)=>{
-   const p=j<i?other.p:data.cars[j]
-   return i!==j&&Math.hypot(p.x-x,p.z-z)<4.6
-  }))
+  const {x,z}=restartTrip?data.cars[i]:freePosition(data.cars[i],2.2,a,(x,z)=>{
+   if(data.ride===-1&&Math.hypot(data.player.x-x,data.player.z-z)<3)return true
+   return cars.some((other,j)=>{
+    const p=j<i?other.p:data.cars[j]
+    return i!==j&&Math.hypot(p.x-x,p.z-z)<4.6
+   })
+  })
   c.p.set(x,0,z)
   Object.assign(c,{a,auto,velocity:restartTrip?undefined:velocity})
   setDamage(c,copyDamage(data.cars[i].damage??[]))

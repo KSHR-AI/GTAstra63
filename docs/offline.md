@@ -20,6 +20,16 @@ Save on foot in first person while looking down at your shoes. Look up before ch
 
 New saves keep the original angle separately when it exceeds the range accepted by older releases. Opening a save never rewrites it. If you made a steep-angle save with an early first-person build, load it and save again in the current release before rolling back. Saving manually in an older release replaces the slot with the camera information that release supports.
 
+### Check Juniper Ridge saves
+
+1. Save near Russian Hill and try the same check at Juniper Waterworks. Use the procedure under **Rehearse an update and rollback** to switch to the 83-car release (`a8e6329`). Check the live restart in the original tab and **Load save** in a second tab on the same site.
+2. The earlier game keeps shared locations and vehicle IDs. It uses a nearby sidewalk or a free curb inside its map for positions it cannot reach. If the car exists only in Juniper, you arrive on foot. No other car takes its ID.
+3. Return through **Restart and update** in the original tab within three minutes, without moving or changing the view. Check the precise location, view and car in the current game. Loading the manual slot also restores the full 85-car trip, even after closing the tab. If you move away in the older game, its latest position takes precedence on restart.
+
+The current release writes the old and expanded trips together in one manual slot. **Save game** in the old version replaces that slot with an old-format save. Avoid saving over a Juniper trip there. If you used an earlier preview that only wrote 85 cars, load it and save once on this release before rolling back. A manual save is separate from the short-lived, single-use restart in each tab.
+
+Loading a legacy save leaves the stored file alone. If a new wall, stoop or street fixture covers your old position, the game looks for the closest clear place with room to move. Run `node --test test/juniper-rollback.test.js` to exercise the captured 83-car browser save, the original reader, both traffic settings and the lower Hyde walking and driving checks.
+
 ### Test the offline pack
 
 1. Run `npm run build` and `npm run serve`. Keep this origin separate from Vite development on port 5173. Development reports `development` and skips registration.

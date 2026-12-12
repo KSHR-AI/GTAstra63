@@ -117,16 +117,20 @@ export function wall(x,z,r=0,heading=0,base=-Infinity,hit){
   return blockFace(hit,x-a+16+rx,a+16+rx-x,z-(b===-270?-275.2:b-16)+rz,b+16+rz-z)
 }
 
-// A save made before props were solid may put an actor inside a post.
-// Preserve every other saved pose, including its exact parking position.
+// A new wall, stoop or prop can cover an old save. Search outward with
+// the same footprint used by movement. Don't shift legal parking spots.
 export function freePosition(p,r,heading=0,occupied=()=>false){
-  if(!hitsObstacle(p.x,p.z,r,heading))return p
-  for(let distance=.125;distance<=8;distance+=.125){
-    const steps=Math.max(16,Math.ceil(distance*16))
+  if(!wall(p.x,p.z,r,heading))return p
+  const clear=(x,z)=>!wall(x,z,r,heading)&&!occupied(x,z)
+  // A gap between two props can fit the centre without leaving a way out.
+  const dx=Math.sin(heading)*.5,dz=-Math.cos(heading)*.5
+  for(let distance=.125;distance<=24;distance+=.125){
+    const steps=Math.max(16,4*Math.ceil(distance*8))
     for(let i=0;i<steps;i++){
       const angle=heading+i*2*Math.PI/steps
       const x=p.x+distance*Math.cos(angle), z=p.z+distance*Math.sin(angle)
-      if(!wall(x,z,r,heading)&&!occupied(x,z))return {x,z}
+      if(clear(x,z)&&(clear(x+dx,z+dz)||clear(x-dx,z-dz)||
+         r<=1&&(clear(x+dz,z-dx)||clear(x-dz,z+dx))))return {x,z}
     }
   }
   // A fully occupied neighbourhood is safer left intact than teleported.

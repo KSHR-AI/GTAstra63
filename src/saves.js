@@ -102,6 +102,69 @@ function clearCurb({x,z,a}){
   return true
 }
 
+// Juniper appends two IDs, after both the normal and double-traffic rosters.
+// Older v1 readers require an exact count and use the pre-expansion walls.
+const originalCount=count=>count===85||count===139 ? count-2 : undefined
+
+function outsideOriginal({x,z,a},car=false){
+  const rx=car ? .98+1.22*Math.abs(Math.sin(a)) : .4
+  const rz=car ? .98+1.22*Math.abs(Math.cos(a)) : .4
+  if(z>294-rz)return true
+  // The earlier Hyde blocks were solid rectangles, including today's stoops.
+  return Math.abs(Math.abs(x)-30)<16+rx &&
+    (Math.abs(z+150)<16+rz||Math.abs(z+210)<16+rz)
+}
+
+function originalBay(car,cars,player){
+  // Keep the ID, paint and bodywork. Only move the out-of-bounds vehicle.
+  const street=Math.round(car.x/60)*60
+  for(const offset of [0,-60,60,-120,120]){
+    const x=street+offset+6.6
+    if(Math.abs(x)>247)continue
+    for(const bay of availableBays({...car,x,z:Math.min(276,car.z),a:0,velocity:0})){
+      if(Math.hypot(bay.x-player.x,bay.z-player.z)<3||cars.some(c=>occupied(bay,c)))continue
+      if(clearCurb(bay))return bay
+    }
+  }
+}
+
+function originalSidewalk({x,z},cars){
+  const centre=Math.round(x/60)*60, side=x<centre?-1:1
+  for(const offset of [0,-60,60]){
+    for(const sign of [side,-side]){
+      const u=centre+offset+sign*11
+      if(Math.abs(u)>293)continue
+      for(let v=Math.max(-280,Math.min(z,286));v>=-285;v--){
+        if(!hitsObstacle(u,v,.4)&&cars.every(c=>Math.hypot(c.x-u,c.z-v)>=3))return {x:u,z:v}
+      }
+    }
+  }
+}
+
+function compatibleSave(data){
+  const count=originalCount(data.cars.length)
+  if(!count)return data
+  // The old release ignores unknown fields. Commit the fallback and the
+  // exact trip in ONE storage write so neither can outlive the other.
+  const cars=data.cars.slice(0,count)
+  for(let i=0;i<count;i++){
+    if(!outsideOriginal(cars[i],true))continue
+    cars[i]=originalBay(cars[i],cars,data.player)
+    if(!cars[i])return null
+  }
+  const ride=data.ride<count?data.ride:-1
+  const save={...data,cars,ride,juniper:data}
+  if(data.recent)save.recent=data.recent.filter(id=>id<count)
+  if(ride!==-1){
+    save.player=position(cars[ride])
+    if(cars[ride]!==data.cars[ride])save.yaw=cars[ride].a
+  }else if(data.ride!==-1||outsideOriginal(data.player)){
+    // Never substitute another model for a car unavailable in this release.
+    save.player=originalSidewalk(data.player,cars)
+  }
+  return validSave(save,count)?save:null
+}
+
 // Only append vehicles introduced after this save. Keep existing IDs,
 // positions and the original on-disk snapshot intact until the next save.
 function upgrade(data,count,initial){
@@ -139,10 +202,15 @@ function forStorage(state){
     data.firstPersonPitch=data.pitch
     data.pitch=legacyPitch(data.pitch)
   }
-  return data
+  return compatibleSave(data)
 }
 
 function read(data,count,initial){
+  if(data?.juniper!==undefined && originalCount(count)){
+    if(!validSave(data,originalCount(count))||!validSave(data.juniper,count)||
+       data.juniper.savedAt!==data.savedAt)return null
+    data=data.juniper
+  }
   const save=upgrade(data,count,initial)
   if(save?.firstPersonPitch!==undefined){
     save.pitch=save.firstPersonPitch
@@ -174,12 +242,22 @@ export function stageRestart(state,build){
   if(!save)return false
   try{
     sessionStorage.removeItem(viewKey)
+    // The original reader consumes the restart before validating it and
+    // writes a new one without extensions on return. Keep the exact state
+    // in this tab, tied to the fallback pose and the same short lifetime.
+    if(save.juniper){
+      const {savedAt,player,yaw,pitch,ride,inside,juniper}=save
+      sessionStorage.setItem(viewKey,JSON.stringify({savedAt,player,yaw,pitch,ride,inside,juniper}))
+    }
     sessionStorage.setItem(resumeKey,JSON.stringify({build,save}))
-  }catch{return false}
+  }catch{
+    try{sessionStorage.removeItem(viewKey)}catch{}
+    return false
+  }
   // A rollback can consume the restart, then create a fresh one without
   // first-person fields. Remember just the view for a quick return from
   // the same spot in this tab. The manual slot is never consulted.
-  if(save.firstPerson && save.ride===-1 && !save.cable){
+  if(!save.juniper && save.firstPerson && save.ride===-1 && !save.cable){
     const {savedAt,player,yaw}=save
     try{sessionStorage.setItem(viewKey,JSON.stringify({savedAt,player,yaw,pitch:state.pitch}))}
     catch{} // The trip is already safe even if there's no room for an extra view.
@@ -187,12 +265,24 @@ export function stageRestart(state,build){
   return true
 }
 
-function restoreView(save,view){
-  if(!save || save.firstPerson!==undefined || save.ride!==-1 || save.cable || !view)return
-  const {savedAt,player,yaw,pitch}=JSON.parse(view)
+function restoreView(save,view,count){
+  if(!save || save.firstPerson!==undefined || save.juniper!==undefined || !view)return
+  const {savedAt,player,yaw,pitch,juniper,ride,inside}=JSON.parse(view)
+  // The old chase camera recentres automatically on a stationary car.
+  const recentring=ride>=0 && ride===save.ride &&
+    juniper?.cars?.[ride]?.a===save.cars?.[ride]?.a
   if(!Number.isFinite(savedAt) || savedAt>save.savedAt || Date.now()-savedAt>=lifetime ||
-    !player || player.x!==save.player.x || player.z!==save.player.z || yaw!==save.yaw ||
+    !player || player.x!==save.player.x || player.z!==save.player.z || (!recentring && yaw!==save.yaw) ||
     !eyePitch(pitch) || legacyPitch(pitch)!==save.pitch)return
+  if(juniper){
+    if(ride===save.ride && inside===save.inside && validSave(save,originalCount(count)) &&
+       validSave(juniper,count) && juniper.savedAt===savedAt){
+      save.juniper=juniper
+      save.savedAt=savedAt
+    }
+    return
+  }
+  if(save.ride!==-1 || save.cable)return
   save.firstPerson=true
   save.pitch=pitch
 }
@@ -208,8 +298,7 @@ export function resumeRestart(count,build,initial){
     if(entry.build===build)return null
     const age=Date.now()-entry.save.savedAt
     if(!(age>=0&&age<lifetime))return null
-    const save=read(entry.save,count,initial)
-    try{restoreView(save,view)}catch{} // An unreadable optional view must not cost the trip.
-    return save
+    try{restoreView(entry.save,view,count)}catch{} // A damaged receipt must not cost the trip.
+    return read(entry.save,count,initial)
   }catch{return null}
 }
