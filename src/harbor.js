@@ -1,10 +1,12 @@
 import * as T from 'three'
 import { fishingCutter } from './trawler.js'
+import {night} from './daylight.js'
+import {lightScatter} from './wharf-light.js'
 
 // One instanced batch per rig. All measurements are in metres, with
 // the waterline at y=0 and the bow facing +X. Narrow rods share the hull draw.
 function vessel(type) {
-  const positions=[], colors=[], cloth=[]
+  const positions=[], colors=[], cloth=[], glazing=[]
   const ivory=0xe5dcc7, brass=0xad8851, timber=0x8b5531, steel=0x69757a, glass=0x213743
   const launch=type==='launch', cutter=type==='cutter'
   const paint=launch?0x9d3420:cutter?0x215255:0x243f5c
@@ -15,6 +17,7 @@ function vessel(type) {
     for(let k=0;k<3;k++){
       colors.push(rgb.r,rgb.g,rgb.b)
       cloth.push(shade)
+      glazing.push(color===glass?1:0)
     }
   }
   function panel(a,b,c,d,color,shade){
@@ -148,6 +151,7 @@ function vessel(type) {
   g.setAttribute('position',new T.Float32BufferAttribute(positions,3))
   g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
   g.setAttribute('cloth',new T.Float32BufferAttribute(cloth,1))
+  g.setAttribute('glazing',new T.Float32BufferAttribute(glazing,1))
   g.computeVertexNormals()
   return g
 }
@@ -182,6 +186,46 @@ function sailPlan(b){
   return [.71,.035,.48,.96]
 }
 
+// Local +X is forward, so port is -Z and starboard is +Z. The side
+// sectors meet at the bow and end 22.5 degrees abaft the beam. Keep
+// the point positions on the full rolling hull, including the stowed
+// mast height of each moored boat.
+function runningLights(scene,boats){
+  const {points,lights,positions,facing}=lightScatter(scene,boats.length*4,'Bay running lights')
+  const layouts=boats.map((boat,i)=>{
+    const base=i*4
+    lights.setXYZW(base,2.76,.042,.017,1.16)
+    lights.setXYZW(base+1,.015,1.75,.39,1.16)
+    lights.setXYZW(base+2,1.32,1.19,.88,1.04)
+    lights.setXYZW(base+3,1.21,.94,.57,.92)
+    const launch=boat.type==='launch',cutter=boat.type==='cutter'
+    const [x,y,z]=i===0?[2.89,4.19,1.541]:launch?[-.516,3.558,1.031]:[1.99,2.062,1.18]
+    const mast=2.24+((cutter?14.6:16.4)-2.24)*sailPlan(boat)[3]
+    return [[x,y,-z],[x,y,z],i===0?[-1.567,9.304,0]:launch?[0,5.9,0]:[cutter?1.3:.68,mast,0],
+      i===0?[-7.09,1.84,0]:[-5.88,1.886,0]]
+  })
+  points.frustumCulled=false
+  positions.setUsage(T.DynamicDrawUsage)
+  facing.setUsage(T.DynamicDrawUsage)
+  const point=new T.Vector3()
+  return {
+    points,
+    update(i,pose){
+      const yaw=pose.rotation.y,c=Math.cos(yaw),s=Math.sin(yaw)
+      for(let k=0;k<4;k++){
+        const j=i*4+k
+        point.fromArray(layouts[i][k]).applyMatrix4(pose.matrix)
+        positions.setXYZ(j,point.x,point.y,point.z)
+        if(k<2){
+          const across=k===0?-.83147:.83147
+          facing.setXYZ(j,.55557*c+across*s,-.55557*s+across*c,.55557)
+        }else if(k===3)facing.setXYZ(j,-c,s,.38268)
+      }
+    },
+    commit(){positions.needsUpdate=facing.needsUpdate=true}
+  }
+}
+
 export function harbor(scene,random,waves) {
   const moorings=[[-27,-352],[46,-332],[-81,-385],[110,-391]]
   for(let i=0;i<32;i++){
@@ -197,14 +241,17 @@ export function harbor(scene,random,waves) {
              {type:'launch',start:655,speed:4.6,size:1.16,phase:4.7})
   scene.userData.boats=boats
   const wakes=waterline(scene,boats,waves)
+  const lamps=runningLights(scene,boats)
   const fabric=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
   fabric.onBeforeCompile = shader => {
     shader.uniforms.harborTime=wakes.material.uniforms.clock
+    shader.uniforms.wharfNight=night
     shader.uniforms.bayCloud=scene.userData.weather?.cloud??{value:0}
-    shader.vertexShader='attribute float cloth; attribute vec4 sailPlan; varying float canvasLight; uniform float harborTime;\n'+shader.vertexShader.replace(
+    shader.vertexShader='attribute float cloth,glazing; attribute vec4 sailPlan; varying float canvasLight; varying vec4 cabin; uniform float harborTime;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>', `
         #include <begin_vertex>
         canvasLight=max(0.,cloth);
+        cabin=vec4(position,glazing*(.41+.59*fract(dot(instanceMatrix[3].xz,vec2(.614,.369)))));
         float gust=harborTime*2.4+instanceMatrix[3].x+position.y*.46;
         if(cloth<0.)transformed.z+=position.z*1.36*sin(gust*3.);
         if(cloth>0.) {
@@ -219,10 +266,17 @@ export function harbor(scene,random,waves) {
         }
         transformed.y-=max(0.,transformed.y-2.24)*(1.-sailPlan.w);
       `)
-    shader.fragmentShader='varying float canvasLight; uniform float bayCloud;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', `
+    shader.fragmentShader='varying float canvasLight; varying vec4 cabin; uniform float bayCloud,wharfNight;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', `
       if(canvasLight>0.) {
-        outgoingLight+=diffuseColor.rgb*vec3(1.,.9,.74)*canvasLight*(.85-.71*bayCloud);
+        outgoingLight+=diffuseColor.rgb*vec3(1.,.9,.74)*canvasLight*(.85-.71*bayCloud)*(1.-.975*wharfNight);
         outgoingLight/=1.+.49*outgoingLight;
+      }
+      if(cabin.w>0. && wharfNight>0.){
+        float ceiling=cabin.y>2.?smoothstep(2.38,3.32,cabin.y):smoothstep(1.5,1.93,cabin.y);
+        float pane=fract(cabin.x+.913*cabin.z+3.*cabin.w);
+        float blind=smoothstep(.18,.43,pane)*(1.-smoothstep(.58,.84,pane));
+        float lamp=cabin.w*(.18+ceiling)*(1.-.86*blind*(1.-ceiling));
+        outgoingLight+=lamp*vec3(1.7,.82,.278)*wharfNight;
       }
       #include <opaque_fragment>
     `)
@@ -245,7 +299,9 @@ export function harbor(scene,random,waves) {
   let last
   function bob(){
     const t=scene.userData.skyClock?.value ?? scene.userData.seconds ?? 0
-    if(last===t)return
+    const refresh=lamps.points.visible!==(night.value>0)
+    lamps.points.visible=night.value>0
+    if(last===t&&!refresh)return
     last=t
     wakes.material.uniforms.clock.value=t
     for(const {group,mesh} of hulls) group.forEach((boat,i)=>{
@@ -262,6 +318,7 @@ export function harbor(scene,random,waves) {
       pose.rotation.x=.059*Math.sin(swell)
       pose.rotation.z=.028*Math.cos(swell)
       pose.updateMatrix()
+      if(lamps.points.visible)lamps.update(boat.index,pose)
       if(mesh===cutter){
         cutter.position.copy(pose.position)
         cutter.quaternion.copy(pose.quaternion)
@@ -271,6 +328,7 @@ export function harbor(scene,random,waves) {
     })
     for(const {mesh} of hulls)if(mesh.isInstancedMesh)mesh.instanceMatrix.needsUpdate=true
     wakes.instanceMatrix.needsUpdate=true
+    if(lamps.points.visible)lamps.commit()
   }
   bob()
   for(const {mesh} of hulls){
@@ -296,12 +354,12 @@ function waterline(scene,boats,waves){
     b.index=i
     const [main,jib,,mast]=sailPlan(b)
     const height=b.type==='sloop'?2+14*mast*Math.max(main,jib):b.type==='launch'?3.5:i===0?9.4:14
-    craft.push(height,b.speed/4.6,i===0?1:0)
+    craft.push(height,b.speed/4.6,i===0?1:b.type==='launch'?-1:0)
   })
   g.setAttribute('craft',new T.InstancedBufferAttribute(new Float32Array(craft),3))
   const mat=new T.ShaderMaterial({
     transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,fog:true,
-    uniforms:{wind:{value:waves},clock:scene.userData.skyClock??{value:0},
+    uniforms:{wind:{value:waves},clock:scene.userData.skyClock??{value:0},wharfNight:night,
       ...T.UniformsUtils.clone(T.UniformsLib.fog),
       bayMist:scene.userData.weather?.mist??{value:0},
       waterReflection:scene.userData.waterReflection??={value:0}},
@@ -324,7 +382,7 @@ function waterline(scene,boats,waves){
       }`,
     fragmentShader:`
       #include <fog_pars_fragment>
-      uniform float clock,waterReflection,bayMist;
+      uniform float clock,waterReflection,bayMist,wharfNight;
       uniform sampler2D wind;
       varying vec2 p, water;
       varying vec3 details;
@@ -368,6 +426,27 @@ function waterline(scene,boats,waves){
         vec3 c=mix(image,vec3(.009,.032,.04),shade);
         c=mix(c,vec3(.67,.80,.8),smoothstep(.02,.27,foam));
         float alpha=max(.62*shade+.36*reflection,min(.89,.82*foam));
+        if(wharfNight>0.){
+          // Broken streaks from the wheelhouse, and the running light on
+          // the visible side. Use the same wave slopes as the hull shadow.
+          c*=mix(vec3(1.),vec3(.036,.067,.117),wharfNight);
+          bool launch=details.z<-.5;
+          vec2 lateral=vec2(-ray.y,ray.x);
+          vec2 shimmer=(a+.62*b)*(.52+.14*max(t,0.));
+          float lane=abs(dot(p+shimmer-vec2(fishing?1.32:0.,0.),lateral));
+          float gold=1.-smoothstep(.03,1.84,lane);
+          vec2 nav=fishing?vec2(2.89,1.54):launch?vec2(-.52,1.03):vec2(2.,1.18);
+          nav.y*=sign(eye.z);
+          float side=1.-smoothstep(.04,.46,abs(dot(p+shimmer-nav,lateral)));
+          side*=smoothstep(-.04,.31,abs(ray.y))*(1.-smoothstep(.32,.45,ray.x));
+          float sparkle=smoothstep(.015,.37,a.x+.6*b.x+b.y);
+          float tail=smoothstep(.1,1.,t)*(1.-smoothstep(2.,15.,t));
+          tail*=1.-smoothstep(2.1,6.8,h);
+          float wet=wharfNight*tail*(.06+.94*sparkle);
+          vec3 signal=eye.z<0.?vec3(1.,.021,.006):vec3(.008,.97,.24);
+          c+=wet*(gold*vec3(.81,.364,.079)+side*signal);
+          alpha=max(alpha,wet*max(gold*.72,side));
+        }
         alpha*=1.-smoothstep(15.,26.,length(p));
         #if defined(USE_FOG) && !defined(FOG_EXP2)
           alpha*=1.-smoothstep(0.,.6,bayMist)*smoothstep(fogNear,fogFar,vFogDepth);

@@ -4,7 +4,8 @@ export const vehicleName=car=>models[car.variant]
 // A marker refers to a car, not to its original parking bay. Cars change
 // position only while occupied, at which point they leave the directory.
 export function parkingSpots(cars,recent,ride){
-  const estate=cars.length-1
+  // New curb spaces follow the original Wharf estate in both rosters.
+  const estate=cars.length>113 ? 113 : 59
   const sedan=cars.findIndex(c=>!c.auto && c.variant===1)
   const slots=new Set([...recent,0,estate,sedan])
   const places=[]

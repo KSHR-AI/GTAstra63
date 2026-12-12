@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {weathering} from './street-grit.js'
+import {night} from './daylight.js'
 
 // Two scales of surface hollows. The smaller channel also breaks up
 // reflections in the thin film between puddles. Shared by every finish.
@@ -24,7 +25,7 @@ export function drainageMap(){
 }
 
 const declarations=`
-uniform float pavingWet, pavingRain, pavingTime;
+uniform float pavingWet, pavingRain, pavingTime, pavingNight, pavingAbsorption;
 uniform sampler2D hollows, streetMirror;
 uniform mat4 streetProjection;
 uniform vec4 streetPlane;
@@ -86,7 +87,7 @@ const waterFilm=`
     pool=smoothstep(.786,.896,depth+.302*pavingWet)*pavingWet*(.26+.74*level);
     pool*=1.-.69*smoothstep(29.,98.,pavedRange);
     float saturation=max(pool,film);
-    diffuseColor.rgb*=1.-saturation*PAVING_ABSORPTION-.087*pool;
+    diffuseColor.rgb*=1.-saturation*pavingAbsorption-.087*pool;
     float glaze=clamp(.163+.34*roughnessFactor-.072*tracks,.2,.52);
     roughnessFactor=mix(mix(roughnessFactor,glaze,film),.095+.067*wide.g,pool);
     vec2 waves=(vec2(wide.g,fine.g)-.5)*(.044*film+.013*pool);
@@ -110,6 +111,9 @@ const waterFilm=`
 // Replace only the reflected environment. Direct highlights, shadows and
 // the original aggregate colour continue through the physical lighting.
 const reflection=`
+  // Outside the mirror and on Air, the sky is a dimmed daylight probe.
+  // Reduce its warm horizon in water while preserving direct lamp glints.
+  reflectedLight.indirectSpecular*=mix(vec3(1.),vec3(.45,.58,.74),pavingNight*film);
   if(mirrorStrength>0. && film>0. && pavedRange<50.) {
     vec4 point=vec4(pavedPoint,1.);
     vec4 clip=streetProjection*point;
@@ -123,6 +127,18 @@ const reflection=`
     if(mask>0.) {
       float lod=clamp(material.roughness*9.-.94,0.,4.3);
       vec3 localScene=textureLod(streetMirror,screen,lod).rgb;
+      if(pavingNight>0. && pavingWet>.4){
+        // Rough wet asphalt scatters small light sources into broken
+        // streaks. Follow projected world-up even when the road banks.
+        vec4 vertical=streetProjection[1];
+        vec2 axis=vertical.xy-vertical.w*clip.xy/clip.w;
+        axis/=max(.125,length(axis));
+        vec2 spread=axis*mix(.012,.004,pool);
+        float blur=max(lod,2.35);
+        vec3 spill=.5*(textureLod(streetMirror,screen-spread,blur).rgb+
+                       textureLod(streetMirror,screen+spread,blur).rgb);
+        localScene+=max(spill-.063,vec3(0.))*(.59-.31*pool)*pavingNight;
+      }
       float fresnel=.023+.85*pow(1.-saturate(dot(normal,normalize(vViewPosition))),5.);
       float weight=mirrorStrength*mask*mix(.61*film*film,1.,pool);
       reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,localScene*fresnel,weight);
@@ -148,11 +164,11 @@ export function wetPaving(materials,weather){
     const paving=['asphalt','white','yellow','patch','gutter','sidewalk','brick'].includes(kind)
     const previous=material.onBeforeCompile
     const key=material.customProgramCacheKey()
-    if(paving){
-      if(kind!=='sidewalk' && kind!=='brick')material.defines.STREET_RUNOFF=1
-      const paint=kind==='white'||kind==='yellow'
-      material.defines.PAVING_ABSORPTION=paint ? .26 : kind==='sidewalk' ? .43 : .57
-    }
+    if(paving && kind!=='sidewalk' && kind!=='brick')material.defines.STREET_RUNOFF=1
+    // The pier's concrete clone copies this callback but Three resets its
+    // custom defines. Keep the absorption value with the shader uniforms.
+    const paint=kind==='white'||kind==='yellow'
+    const absorption=paint ? .26 : kind==='sidewalk' ? .43 : .57
     material.customProgramCacheKey=()=>key+(paving?':pools':':wet-trim')
     material.onBeforeCompile=(shader,renderer)=>{
       previous.call(material,shader,renderer)
@@ -163,7 +179,8 @@ export function wetPaving(materials,weather){
       }
       const mirror=weather.pavement
       Object.assign(shader.uniforms,{
-        hollows,pavingRain:weather.rain??defaults,pavingTime:weather.time??defaults,
+        hollows,pavingRain:weather.rain??defaults,pavingTime:weather.time??defaults,pavingNight:night,
+        pavingAbsorption:{value:absorption},
         streetMirror:mirror?.image??{value:null},streetProjection:mirror?.projection??{value:new T.Matrix4()},
         streetPlane:mirror?.plane??{value:new T.Vector4(0,1,0,0)},mirrorStrength:mirror?.strength??defaults
       })

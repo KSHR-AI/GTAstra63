@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {lightPaper} from './cafe-light.js'
 
 // Signwriter's capitals. The cap height is fixed while the side bearings
 // vary, so the four different names can share the same line length.
@@ -394,6 +395,7 @@ export function cafePrints(kit){
   const material=new T.MeshStandardMaterial({map,roughness:.91,emissiveMap:map,
     emissive:0xffefd5,emissiveIntensity:.14})
   const prints=new T.Mesh(geometry,material)
+  material.onBeforeCompile=lightPaper
   prints.name='Sunset Coffee • travel lithographs'
   prints.receiveShadow=true
   kit.root.add(prints)

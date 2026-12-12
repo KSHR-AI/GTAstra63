@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {paintMarket,glass,menu,cloth,wharfDetails} from './wharf-detail.js'
+import {night} from './daylight.js'
 
 // These low buildings have gable ends on the bay and street. The corner
 // addresses also carry the shop name on the long wall facing the pier road.
@@ -156,16 +157,48 @@ export function wharfMaterial() {
   // The market is open even in the shade. Windows use the existing Three
   // lighting environment, with one radiance lookup only on the glass.
   material.onBeforeCompile=shader=>{
-    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+    const stall='varying vec4 marketPoint;\n'
+    if(shader.vertexShader){
+      shader.uniforms.wharfNight=night
+      shader.vertexShader=stall+'uniform float wharfNight;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        float service=1.;
+        #ifdef USE_INSTANCING
+          service=.68+.32*fract(dot(instanceMatrix[3].xz,vec2(.153,.379)));
+        #endif
+        marketPoint=vec4(position,service*wharfNight);
+      `)
+    }
+    shader.fragmentShader=stall+shader.fragmentShader.replace('#include <opaque_fragment>',`
+      vec3 stall=marketPoint.xyz;
+      float evening=marketPoint.w;
+      // Warm shafts from the three pendants carry across the worktop,
+      // preserves and stacked crates. The edge of the canopy cuts them off.
+      vec3 pendant=stall-vec3(clamp(floor(stall.x/2.643+.5),-1.,1.)*2.643,2.69,4.094);
+      float diffusePool=1.68/(.94+dot(pendant,pendant));
+      diffusePool*=1.-smoothstep(-.17,.49,pendant.y);
+      float returnLight=smoothstep(4.3,4.78,abs(stall.x))*(1.-smoothstep(2.83,3.44,stall.y));
+      vec3 warmth=vec3(1.,.535,.207);
       if(vMapUv.y>.087 && vMapUv.y<.25){
         vec3 eye=normalize(vViewPosition);
         float grazing=pow4(1.-saturate(dot(eye,normal)));
         outgoingLight=mix(outgoingLight,diffuseColor.rgb,.57)*(1.-.71*grazing);
+        float high=smoothstep(.74,2.83,stall.y);
+        vec3 interior=mix(vec3(1.24,.77,.46),vec3(2.67,1.45,.58),high);
+        if(vMapUv.x<.336)interior*=vec3(.79,.94,1.43);
+        outgoingLight+=evening*(diffuseColor.rgb*interior+vec3(.034,.011,.002))*(1.-.68*grazing);
         #ifdef USE_ENVMAP
           outgoingLight+=getIBLRadiance(eye,normal,.15)*(.23+1.27*grazing);
         #endif
       }else if(vMapUv.y>.503 && vMapUv.y<.518 && vMapUv.x<.033){
-        outgoingLight+=diffuseColor.rgb*1.56;
+        outgoingLight+=diffuseColor.rgb*(1.56+evening*warmth*4.);
+      }else if(vMapUv.y>.519 || (vMapUv.y<.087 && vMapUv.x>.51 && vMapUv.x<.81)){
+        // The fascia sits above the awning in a separate trough of light.
+        float sweep=abs(fract(vMapUv.x*3.)-.5);
+        float pool=1.-smoothstep(.08,.58,sweep);
+        outgoingLight+=evening*diffuseColor.rgb*vec3(1.,.72,.41)*(.58+.67*pool);
+      }else{
+        outgoingLight+=evening*warmth*diffuseColor.rgb*(diffusePool+.18*returnLight);
       }
       #include <opaque_fragment>`)
   }

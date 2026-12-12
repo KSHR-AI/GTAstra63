@@ -28,6 +28,8 @@ Look for a red **H** at a Hyde Street stop. Press **T** beside the tracks to boa
 
 On board, **C** switches between the open platform and the outside camera. **T** requests the next stop or steps off a stationary car. You can also press **M**, pick a station on **Hyde line** and select **Get off here**. The car serves seven stops between the Wharf and Union, then reverses. Press **T** to cancel a request. On foot, use the same map layer to find the car and set a waypoint to a stop. Saving mid-ride restores the passenger at the nearest clear station with the same view and destination.
 
+There are 42 parked cars in free roam. Saves from earlier versions keep the cars you moved. If a car is already in a new parking spot, the new arrival uses a nearby vacancy.
+
 Start at Russian Hill, take the gold coupe and drive over the crest. Turn left at Chestnut and follow the gold line on the map for the winding garden street. Return to Hyde for the fast descent. Leave the car at the seawall and walk under the Hyde Street Pier sign. The market faces inland and toward the bay. For a quick visit add `?view=garden`, `?view=curb`, `?view=bay`, `?view=turns`, `?view=market`, `?view=wharf`, `?view=pier`, `?view=hyde` or `?view=downtown` to the game address. Use `?light=noon` for midday light.
 
 Press **Esc** or the pause button to save, load, restart, switch graphics, reduce camera motion, adjust sound and look sensitivity or remap movement, interaction, map and car camera keys. Saving uses one slot per browser origin. Loading restores your location, view, selected car and the district’s vehicle positions. Your vehicle resumes stopped and pedestrians restart their routines. Restarting on foot preserves the last manual save. Clearing site data deletes it.
@@ -42,7 +44,11 @@ Drag or use the arrow keys to orbit. Shift-drag or use WASD to pan, scroll or pr
 
 **Space** or **Save PNG** downloads the rendered picture without controls or grid lines, at the current drawing resolution. If the browser blocks the automatic download, use **Download again**. The shortcut to start Photo Mode can be reassigned in the keyboard settings. The framing keys inside Photo Mode are fixed. If they overlap your shortcut, use Esc to exit.
 
-## Weather
+## Time of day and weather
+
+Press **N** or use **Esc → Time of day** to switch between Day and Night without moving your character, resetting traffic or changing the weather. The light changes over four seconds of play. The browser remembers the choice when storage is available. The shortcut can be remapped.
+
+Try the [nighttime descent from Russian Hill](http://127.0.0.1:4173/?light=night), [Hyde in the rain](http://127.0.0.1:4173/?light=night&weather=rain&view=hyde) or [Sunset Coffee after dark](http://127.0.0.1:4173/?light=night&view=cafe). Use `?light=afternoon` for late sun or `?light=noon` for the alternative daytime sun direction. These links take precedence over saved settings.
 
 Press **V** in free roam or open **Esc → Weather** to switch between Clear, Fog and Rain. The shortcut can be remapped. Clouds, visibility, pavement, pedestrians and sound change together over several seconds of play. The road stays wet briefly after a shower. Pausing freezes the transition. The browser remembers changes when storage is available. A direct link with `?weather=clear`, `?weather=fog` or `?weather=rain` overrides that choice for the visit.
 
@@ -57,7 +63,7 @@ Press **G** or click **Graphics** in the bottom right to switch while playing. T
 
 Both modes run locally in WebGL 2. They use the same download. The settings target different rendering budgets, and frame rates depend on the device and browser.
 
-Max smooths high-contrast edges along overhead wires, rooflines and foliage. On Max the car mirrors building shells, foliage and sky in a small cubemap. Only one face updates per moving frame after the first full capture. Reflections blend between completed views and omit moving people and cars. Air uses the baked street environment. Both modes share the same close-up character, slopes, clothing, wheel animation and door transitions.
+Max smooths high-contrast edges along overhead wires, rooflines and foliage. On Max the car mirrors building shells, foliage and sky in a small cubemap. Only one face updates per moving frame after the first full capture. Reflections blend between completed views and omit moving people. Wet street reflections use simplified geometry for nearby traffic and lights. Air uses the baked street environment. Both modes share the same close-up character, slopes, clothing, wheel animation and door transitions.
 
 Near the shore Max projects the local boats, docks, animals and skyline onto the moving water. It refreshes the reflection at most 24 times per simulated second. Air keeps the same actors and uses the lighter sky and hull shading throughout.
 

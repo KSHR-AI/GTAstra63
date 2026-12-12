@@ -6,12 +6,14 @@ import { createVehicleAudio } from './vehicle-audio.js'
 import { createRainAudio } from './rain-audio.js'
 import { createCafeAudio } from './cafe-audio.js'
 import { createWaterfrontAudio } from './waterfront-audio.js'
+import { createNightAudio } from './night-audio.js'
+import { night } from './daylight.js'
 import { driveHalfWidth, isDrive, pathCenter, windingCenter } from './street-surface.js'
 
 let context, output, master, exterior, cabin, vehicle
 let city, wind, surf, level=1, foot=.1, surface='step', pace=0
 let nextTraffic=0, trafficWave, bay, bayGain, street=1
-let fieldTime=-1, launch, cableAudio, waterfront, rainAudio, cafeAudio
+let fieldTime=-1, launch, cableAudio, waterfront, rainAudio, cafeAudio, nightAudio
 const variation=seeded(631)
 const samples = new Map()
 const lastPlayed = new Map()
@@ -157,6 +159,7 @@ function start(Context) {
       vehicle.silence()
       rainAudio()
       cafeAudio()
+      nightAudio?.()
       cableAudio()
       waterfront()
       context.suspend().catch(()=>{})
@@ -344,7 +347,7 @@ function passingLaunch(boat,p,rightX,rightZ,time) {
   target(launch.gain,.032*(1-d/180),.25)
 }
 
-function localSounds(p,yaw,time,boats) {
+function localSounds(p,yaw,time,boats,dark) {
   // Trigger once as the simulation passes each phase. Don't replay missed
   // cues after a restore, paused tab or long break between frames.
   const before=fieldTime<0||time-fieldTime>.5||time<fieldTime ? time-.05 : fieldTime
@@ -361,8 +364,8 @@ function localSounds(p,yaw,time,boats) {
     if(Math.abs(x-p.x)>51||Math.abs(z-p.z)>51)continue
     // Two trees on opposite edges of the flower beds.
     const offset=x*.041+z*.017
-    if(crossed(5.7,offset))emit('bird',x-13*Math.sign(x),z+9,42,1.1,.82+.15*Math.sin(offset+time*.3))
-    if(crossed(1.17,offset))emit('cricket',x+14*Math.sign(x),z-5,27,.79,1+.08*Math.cos(offset))
+    if(dark<1&&crossed(5.7,offset))emit('bird',x-13*Math.sign(x),z+9,42,1.1*(1-dark)**2,.82+.15*Math.sin(offset+time*.3))
+    if(crossed(1.17,offset))emit('cricket',x+14*Math.sign(x),z-5,27,.79+.24*dark,1+.08*Math.cos(offset))
   }
   let underway
   if(p.z< -225)for(const boat of boats){
@@ -382,7 +385,7 @@ function localSounds(p,yaw,time,boats) {
   fieldTime=time
 }
 
-function ambience(p,yaw,time,boats) {
+function ambience(p,yaw,time,boats,weather) {
   const coast=unit((-p.z-105)/192), hill=unit(p.y/51)
   // Probe buildings at 10 Hz. Smooth the result with the audio clock.
   if(fieldTime<0||time<fieldTime||time-fieldTime>=.099){
@@ -390,9 +393,17 @@ function ambience(p,yaw,time,boats) {
     const sea=coast>0?bayExposure(p):1
     target(bayGain.gain,.15+.85*sea,.18)
     target(bay.frequency,275+sea**2*15725,.14)
-    target(city.hz,160+street*240,.2)
-    target(city.gain,(.14+(p.x>90 ? .05 : 0))*(1-.87*coast)*(.34+.66*street),.3)
-    localSounds(p,yaw,time,boats)
+    const dark=night.value
+    target(city.hz,(160+street*240)*(1-.16*dark),.2)
+    target(city.gain,(.14+(p.x>90 ? .05 : 0))*(1-.87*coast)*(.34+.66*street)*(1-.23*dark),.3)
+    localSounds(p,yaw,time,boats,dark)
+    if(dark>0){
+      nightAudio??=createNightAudio(context,{cabin,bay,gain,pan,target})
+      nightAudio(p,yaw,time,dark,weather)
+    }else if(nightAudio){
+      nightAudio()
+      nightAudio=undefined
+    }
   }
   const gust=.75+.16*Math.sin(time*.47)+.09*Math.cos(time*1.3)
   const edge=unit((-p.z-300)/7)*unit((Math.abs(p.x)-2)/5)
@@ -416,6 +427,7 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,ins
     vehicle.silence()
     rainAudio()
     cafeAudio()
+    nightAudio?.()
     fieldTime=time
     return
   }
@@ -437,7 +449,7 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,ins
   }
   traffic(p,yaw,ride,cars,now,weather?.wet.value??0)
   cableAudio(tram,p,yaw,time)
-  ambience(p,yaw,time,boats)
+  ambience(p,yaw,time,boats,weather)
   rainAudio(weather,ride,inside,tram?.riding,pace,surface,street,room)
   waterfront(p,yaw,time)
 }

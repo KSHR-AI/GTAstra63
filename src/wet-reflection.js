@@ -3,6 +3,8 @@ import {
   PerspectiveCamera, Plane, Quaternion, Scene, Sphere, UnsignedByteType, Vector3, Vector4, WebGLRenderTarget
 } from 'three'
 import {height} from './street-surface.js'
+import {night} from './daylight.js'
+import {nightSource} from './reflections.js'
 
 // Reflect both camera axes across the local tangent. Unlike a level water
 // reflection, turning across a hill can put most of the slope in screen X.
@@ -63,7 +65,7 @@ function neighborhood(world){
   if(sky)scene.add(sky)
   const batches=[]
   for(const source of world.children){
-    if(!source.isInstancedMesh || !source.userData.streetReflection)continue
+    if(!source.isInstancedMesh || !(source.userData.streetReflection || source.userData.nightReflection))continue
     const mesh=new InstancedMesh(source.geometry,source.material,source.instanceMatrix.count)
     if(source.instanceColor)mesh.instanceColor=source.instanceColor.clone()
     if(!mesh.geometry.boundingSphere)mesh.geometry.computeBoundingSphere()
@@ -93,7 +95,7 @@ function neighborhood(world){
     frustum.setFromProjectionMatrix(projection)
     for(const {mesh,source} of batches){
       let count=0
-      if(source.visible)for(let i=0;i<source.count;i++){
+      if(source.visible && (source.userData.streetReflection || night.value>0))for(let i=0;i<source.count;i++){
         source.getMatrixAt(i,matrix)
         const e=matrix.elements
         if((e[12]-view.position.x)**2+(e[14]-view.position.z)**2>75**2)continue
@@ -116,10 +118,11 @@ function neighborhood(world){
     for(const node of world.children){
       if(!node.visible)continue
       // Umbrellas can appear after the first shower has already started.
-      if(node.isLight || node.userData.wetReflection){
-        node.target?.updateMatrixWorld()
-        node.updateMatrixWorld()
-        scene.children.push(node)
+      const source=node.isLight || node.userData.wetReflection ? node : nightSource(node,view.position)
+      if(source){
+        source.target?.updateMatrixWorld()
+        source.updateMatrixWorld()
+        scene.children.push(source)
       }else if(node.isLOD || node.userData.animate){
         sphere.set(node.position,node.isLOD?6:2.2)
         if(node.position.distanceToSquared(view.position)>48**2 || !frustum.intersectsSphere(sphere))continue
@@ -146,7 +149,7 @@ export function wetReflections(scene){
   const {weather}=scene.userData
   const {image,projection,plane,strength}=weather.pavement
   const rig=roadCamera(),eye=new Vector3(),orientation=new Quaternion()
-  let place,target,last=-Infinity,listening=false
+  let place,target,last=-Infinity,listening=false,exposure=0
   function reset(){
     strength.value=0
     image.value=null
@@ -167,7 +170,8 @@ export function wetReflections(scene){
     }
     // Hold the matching projection and texture between refreshes. Hard cuts
     // and rewinds must show the new street on their very first frame.
-    const cut=force||eye.distanceToSquared(camera.position)>16 || Math.abs(orientation.dot(camera.quaternion))<.994
+    const cut=force || Math.abs(exposure-night.value)>.25 ||
+      eye.distanceToSquared(camera.position)>16 || Math.abs(orientation.dot(camera.quaternion))<.994
     if(!cut && now>=last && now-last<1/24-.00001){
       strength.value=weight
       return
@@ -200,6 +204,7 @@ export function wetReflections(scene){
       strength.value=weight
       eye.copy(camera.position)
       orientation.copy(camera.quaternion)
+      exposure=night.value
       last=now
     }finally{
       renderer.setRenderTarget(previous)

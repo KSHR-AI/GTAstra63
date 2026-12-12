@@ -1,5 +1,6 @@
 // Opt-in camera paths for comparing the same views across revisions.
 // Timings reflect browser animation frames, not input latency or GPU timestamps.
+import { chooseLight } from './daylight.js'
 import { frameStats } from './performance.js'
 import { referenceSettings } from './graphics.js'
 import { environment } from './recording-device.js'
@@ -20,7 +21,7 @@ export const stress=(replay || recording) && params.get('stress')==='2'
 export function recordingConditions(query) {
   const requested = query.get('weather')
   const weather = requested === 'rain' || requested === 'fog' ? requested : 'clear'
-  const light = query.get('light') === 'noon' ? 'noon' : 'afternoon'
+  const light = chooseLight(query.get('light'))
   const warnings = []
   if (weather !== 'clear') warnings.push('Non-reference weather')
   if (light !== 'afternoon') warnings.push('Non-reference lighting')

@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {mirrorPose} from './car-model.js'
 import {nextGear,engineRPM} from './vehicle-audio.js'
+import {night} from './daylight.js'
 
 // Body coordinates use metres. The instruments have a separate inclined
 // frame so the dial faces, needles and bezels all share the same axis.
@@ -28,6 +29,32 @@ const saddle=finish(0x664433,.7,0,-1),stitch=finish(0xd9ad77,.7)
 const ivory=finish(0xffe6b4,.65,0,.19),ink=finish(0x241f20,.71),oxide=finish(0xa52312,.66)
 const chrome=finish(0xede4d2,.29,.73),brass=finish(0xcca16b,.36,.57)
 const steps=(n,fn)=>Array.from({length:n+1},(_,i)=>fn(i/n))
+
+// Sample the nearest light in each row from street-lamps.js. XY is the
+// incident direction on the cabin floor, Z the strength. The wet glass and
+// the instrument binnacle share one sample per frame.
+function passingLight(object,light){
+  object.updateWorldMatrix(true,false)
+  const m=object.matrixWorld.elements
+  light.set(0,0,0)
+  for(let side=-1;side<=1;side+=2){
+    for(let row=0;row<3;row++){
+      // Hyde at Lombard has two extra lights on the opposite corners.
+      const extra=row===2
+      const x=m[12]-side*(row ? 7.82 : 6.58)
+      const z=m[14]-(row ? side*7.82 : 30+side*9)
+      const dx=extra ? -side*7.82-m[12] : 60*T.MathUtils.clamp(Math.round(x/60),-4,4)-x
+      const dz=extra ? 60-z : 60*T.MathUtils.clamp(Math.round(z/60),-4,row?4:3)-z
+      const d=dx*dx+dz*dz
+      if(d>=400)continue
+      const energy=((1-(d/400)**2)/(1+.026*d))**2
+      const weight=energy/Math.sqrt(36+d)
+      light.x+=(dx*m[0]+dz*m[2])*weight
+      light.y-=(dx*m[8]+dz*m[10])*weight
+      light.z+=energy
+    }
+  }
+}
 
 class Batch {
   positions=[]
@@ -100,14 +127,20 @@ function interiorMaterial(lights) {
           if (surface.z < -3.5) transformed.x += .30 * grade;
         #endif
       `)
-    shader.fragmentShader=vary+'uniform int digits[3]; uniform vec3 accent; uniform int driveMode;\n'+
+    shader.fragmentShader=vary+`
+      uniform int digits[3],driveMode;
+      uniform float cabNight;
+      uniform vec3 accent,roadLight;
+      uniform vec2 wheelUp;
+      uniform vec4 needleAxes;
+    `+
       shader.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
         float circuit = vSurface.z;
         #ifdef ASTRA_ESTATE
         float detail = 1.-smoothstep(.001,.004,fwidth(vLocal.y));
         if (circuit < -3.5) {
-          totalEmissiveRadiance += diffuseColor.rgb;
+          totalEmissiveRadiance += diffuseColor.rgb*mix(1.,.46,cabNight);
         } else if (circuit < -1.5) {
           // Cut along the board, with slow curls and finer dark pores.
           float x = vLocal.x + .5*vLocal.z;
@@ -126,12 +159,56 @@ function interiorMaterial(lights) {
           bool on = id==2 || id==driveMode;
           if (id>=10) on = (digits[(id-10)/7] & (1 << ((id-10)%7))) != 0;
           diffuseColor.rgb *= on ? accent : vec3(.018);
-          if (on) totalEmissiveRadiance += accent * (id>=10 ? 1.3 : .74);
+          if (on) totalEmissiveRadiance += accent * (id>=10 ? mix(1.3,.56,cabNight) : mix(.74,.31,cabNight));
+          else if (id<10) totalEmissiveRadiance += accent*.032*cabNight;
         } else {
-          totalEmissiveRadiance += diffuseColor.rgb*circuit;
+          totalEmissiveRadiance += diffuseColor.rgb*circuit*mix(1.,.39,cabNight);
         }
       `).replace('#include <roughnessmap_fragment>','float roughnessFactor = vSurface.x;')
       .replace('#include <metalnessmap_fragment>','float metalnessFactor = vSurface.y;')
+      .replace('#include <opaque_fragment>',`
+        if(cabNight>0.){
+          float edge=1.-max(0.,dot(normal,normalize(vViewPosition)));
+          vec3 sodium=vec3(1.,.57,.23)*roadLight.z;
+          vec3 sky=vec3(.006,.011,.021);
+          vec3 reflected=vec3(0.);
+          if(abs(vLocal.z)<.06 && abs(vLocal.x)<.22){
+            // Wheel vertices rotate in their own frame. Keep the glints
+            // on the upper and inner edges as the wheel passes through them.
+            float h=dot(vLocal.xy,wheelUp);
+            float x=dot(vLocal.xy,vec2(wheelUp.y,-wheelUp.x));
+            float rim=length(vLocal.xy);
+            float upper=smoothstep(-.08,.14,h);
+            float across=1.-smoothstep(.015,.16,abs(x-.36*roadLight.x));
+            reflected=(sky+.077*sodium*across)*upper*(.13+.87*edge);
+            reflected+=accent*.018*(1.-smoothstep(.145,.17,rim))*upper;
+            reflected+=vSurface.y*(sky+.06*sodium);
+          }else{
+            vec3 p=vLocal-vec3(-.4,.781,-.387);
+            vec2 dial=vec2(p.x-(p.x<0.?-.094:.094),dot(p.yz,vec2(.9341,-.35695))+.007);
+            float radius=length(dial);
+            float bezel=1.-smoothstep(.002,.014,abs(radius-.052));
+            float panel=smoothstep(-.08,-.035,p.z);
+            reflected=(sky+.046*sodium)*(edge*.47+vSurface.y);
+            reflected+=accent*panel*bezel*(.011+.043*vSurface.y);
+            if(radius<.052 && panel>.0){
+              // A low, blurred return from the needle on the glazed dial.
+              vec2 axis=p.x<0. ? needleAxes.xy : needleAxes.zw;
+              vec2 ghost=dial+vec2(.001,.003);
+              float gap=length(ghost-axis*clamp(dot(ghost,axis),.005,.045));
+              reflected+=vec3(.093,.012,.003)*(1.-smoothstep(.0005,.006,gap));
+              #ifdef ASTRA_ESTATE
+                // The original cream enamel is lit by bulbs under the lip.
+                reflected+=diffuseColor.rgb*vec3(.11,.069,.025)*(.62+bezel);
+              #else
+                reflected+=accent*(.003+.009*bezel);
+              #endif
+            }
+          }
+          outgoingLight+=cabNight*reflected;
+        }
+        #include <opaque_fragment>
+      `)
   }
   return material
 }
@@ -411,6 +488,17 @@ function driverMirror() {
     uv.setXY(i,u/w+.5,v/h+.5)
   }
   const mesh=new T.Mesh(geometry,new T.MeshBasicMaterial({toneMapped:false}))
+  // Anti-glare silvering preserves the dim road while compressing reflected
+  // headlight peaks. Use the existing rear-view texture and render cadence.
+  mesh.material.onBeforeCompile=shader=>{
+    shader.uniforms.cabNight=night
+    shader.fragmentShader='uniform float cabNight;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+      #include <map_fragment>
+      float peak=max(max(diffuseColor.r,diffuseColor.g),diffuseColor.b);
+      vec3 silver=vec3(.88,.95,1.)/(1.+.95*max(peak-.28,0.));
+      diffuseColor.rgb*=mix(vec3(1.),silver,cabNight);
+    `)
+  }
   mesh.name='Driver mirror'
   return mesh
 }
@@ -419,7 +507,9 @@ export function createCockpit() {
   const object=new T.Group()
   object.name='Cockpit'
   const digits=new Int32Array(3)
-  const lights={digits:{value:digits},accent:{value:new T.Color()},driveMode:{value:4},grade:{value:0}}
+  const roadLight=object.userData.roadLight=new T.Vector3()
+  const lights={digits:{value:digits},accent:{value:new T.Color()},driveMode:{value:4},grade:{value:0},
+    cabNight:night,roadLight:{value:roadLight},wheelUp:{value:new T.Vector2()},needleAxes:{value:new T.Vector4()}}
   const material=interiorMaterial(lights)
   const shell=new Batch(),hands=new Batch(),rim=new Batch()
   dashboard(shell)
@@ -479,6 +569,12 @@ export function createCockpit() {
     const rpm=engineRPM(variant,speed,gear,time)
     dials.rotation.z=dialAngle(Math.min(1,rpm/(variant===2?5000:8000)))-pi/2
     speedometer.rotation.z=dialAngle(Math.min(1,mph/120))-pi/2
+    if(night.value>0){
+      passingLight(object,roadLight)
+      lights.wheelUp.value.set(Math.sin(cover.rotation.z),Math.cos(cover.rotation.z))
+      lights.needleAxes.value.set(-Math.sin(dials.rotation.z),Math.cos(dials.rotation.z),
+        -Math.sin(speedometer.rotation.z),Math.cos(speedometer.rotation.z))
+    }
   }
   update(0,0,0,0)
   return {object,update}

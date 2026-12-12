@@ -14,6 +14,8 @@ Open the same production build in a foreground tab on both machines. Add one of 
 | `?replay=wharf&reference&quality=air` | The same round trip at 1280 × 720 |
 | `?replay=wharf&reference&quality=max&weather=rain` | Rainy wharf round trip at 1920 × 1080 |
 | `?replay=wharf&reference&quality=air&weather=rain` | Rainy wharf round trip at 1280 × 720 |
+| `?replay=drive&reference&quality=max&light=night` | Repeat the descent at night in Max |
+| `?replay=drive&reference&quality=air&light=night` | Repeat the descent at night in Air |
 | `?replay=downtown&reference&quality=max` | 3 minutes following a downtown sidewalk |
 | `?replay=hill&reference&quality=max` | 3 minutes descending Russian Hill toward the wharf |
 | `?replay=waterfront&reference&quality=max` | 3 minutes panning across the bay from the boardwalk |
@@ -23,9 +25,9 @@ Open the same production build in a foreground tab on both machines. Add one of 
 | `?replay=drive&smoke` | Eight seconds through entry, reverse, steering and braking |
 | `?replay=drive&step` | Accelerated simulation for checking the route |
 
-Append `&stress=2` for a separate run with twice the ambient actors. The `&smoke` option also works with live recording and all three camera paths. Keep profiled, smoke and accelerated runs out of performance comparisons. The cinematic tour stages its own scene.
+Append `&stress=2` for a separate run with a second layer of ambient traffic and walkers. The regular district has 78 vehicles and 86 pedestrians. The stress district has 132 vehicles and 158 pedestrians. The `&smoke` option also works with live recording and all three camera paths. Keep profiled, smoke and accelerated runs out of performance comparisons. The cinematic tour stages its own scene.
 
-Recordings and replays start on a clear afternoon and ignore your saved free-roam weather. Add `&weather=fog` or `&weather=rain` to hold that weather for the whole run. Add `&light=noon` for midday lighting. Only the clear afternoon hill drive can earn a reference grade, even when other runs use the same fixed buffer.
+Recordings and replays start on a clear afternoon and ignore your saved free-roam weather and time of day. Add `&weather=fog` or `&weather=rain` to hold that weather for the whole run. Add `&light=noon` for midday lighting or `&light=night` for moonlight and streetlamps. Only the clear afternoon hill drive can earn a reference grade, even when other runs use the same fixed buffer.
 
 Compare runs with matching weather and lighting. The offline companion groups reports by these conditions. Both the JSON and command-line results include `weather` and `light`. For older reports the checker uses `capabilities.light` when available and assumes clear weather and afternoon lighting for missing fields. Conflicting values make a report incomplete.
 
@@ -42,7 +44,7 @@ Compare runs with matching weather and lighting. The offline companion groups re
 
 Choose **Wharf round trip** or **Rainy wharf** in the offline companion. The trip starts beside the coupe on Russian Hill. Watch the driver park at the wharf, walk to the pier and back, take the wagon uphill, park and walk back to the starting point. On the rainy run, inspect wet pavement on the descent and visibility on the climb. Save separate results for each Mac. For a manual visit starting at the waterfront, use `?view=wharf`.
 
-After 7,200 simulation steps, download the JSON and open it in the companion. The four door actions start at 0.5, 40.5, 71.3 and 96.6 seconds of simulation time. The coupe is vehicle 0. The wagon is the last parked vehicle, ID 59 at normal density or 113 with `&stress=2`. The checker verifies the controls, vehicle changes, stops, pier walk, uphill return, visible driver and sampled tire contact. The round trip is diagnostic at both densities. Only the 60-second reference drive can earn a pass.
+After 7,200 simulation steps, download the JSON and open it in the companion. The four door actions start at 0.5, 40.5, 71.3 and 96.6 seconds of simulation time. The coupe is vehicle 0. The original wagon keeps ID 59 at normal density or 113 with `&stress=2`. The checker verifies the controls, vehicle changes, stops, pier walk, uphill return, visible driver and sampled tire contact. The round trip is diagnostic at both densities. Only the 60-second reference drive can earn a pass.
 
 Use `&smoke` for the first eight seconds through coupe entry and steering. Use `&step` for a faster route check, or `&step&capture` for [frame review](#frame-review) at times from 0 up to but excluding 120 seconds. Keep these modes out of hardware timing comparisons.
 

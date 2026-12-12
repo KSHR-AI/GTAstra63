@@ -1,3 +1,4 @@
+import {night} from './daylight.js'
 import * as T from 'three'
 
 // Two short filters at quarter resolution spread bright sky and glints into
@@ -9,12 +10,13 @@ const extract = `
 uniform sampler2D image,depth;
 uniform vec2 pixel;
 uniform vec3 sun;
+uniform float night;
 varying vec2 coord;
 
 vec3 highlights(vec2 uv){
  vec3 c=texture2D(image,uv).rgb;
  float y=dot(c,vec3(.25,.65,.10));
- return min(c,vec3(4.))*smoothstep(.6,1.35,y);
+ return min(c,vec3(4.))*smoothstep(.6,1.35,y*(1.+1.92*night));
 }
 
 void main(){
@@ -60,7 +62,7 @@ export function halation(target,ortho) {
  const sun=new T.Vector3(), pixel=new T.Vector2(), stepUV=new T.Vector2()
  const input=new T.Uniform(null)
  const threshold=new T.ShaderMaterial({vertexShader:vs,fragmentShader:extract,uniforms:{
-   image:{value:target.texture},depth:{value:target.depthTexture},sun:{value:sun},pixel:{value:pixel}
+   night,image:{value:target.texture},depth:{value:target.depthTexture},sun:{value:sun},pixel:{value:pixel}
  }})
  const filter=new T.ShaderMaterial({vertexShader:vs,fragmentShader:blur,uniforms:{
    image:input,stepUV:{value:stepUV}
@@ -75,7 +77,7 @@ export function halation(target,ortho) {
    if(sun.z<-.01){
      sun.applyMatrix4(camera.projectionMatrix).multiplyScalar(.5).addScalar(.5)
      const border=Math.max(Math.abs(sun.x-.5)*w/h-w/h*.5,Math.abs(sun.y-.5)-.5)
-     sun.z=(1-cloud)*(1-T.MathUtils.smoothstep(border,0,.16))
+     sun.z=(1-night.value)*(1-cloud)*(1-T.MathUtils.smoothstep(border,0,.16))
    }else sun.z=0
    quad.material=threshold
    renderer.setRenderTarget(buffers[0])

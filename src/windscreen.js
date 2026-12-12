@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {night} from './daylight.js'
 
 const cycle=1.45
 export function windscreenPhase(time,rain){
@@ -43,7 +44,7 @@ function crossing(x,y){
   return -1
 }
 
-function beads(point,weather,phase){
+function beads(point,weather,phase,roadLight){
   // Sparse quads keep fragment work proportional to the wet area. All
   // variation is seeded locally so car changes don't perturb the world.
   let seed=637
@@ -76,18 +77,19 @@ function beads(point,weather,phase){
   geometry.setAttribute('slide',new T.Float32BufferAttribute(down,3))
   geometry.setIndex(indices)
   const material=new T.ShaderMaterial({
-    uniforms:{rain:weather.rain,time:weather.time,phase},
+    uniforms:{rain:weather.rain,time:weather.time,phase,cabNight:night,roadLight},
     transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
     vertexShader:`
       attribute vec3 drop,slide;
       uniform float time,rain,phase;
       varying vec2 local;
-      varying float opacity;
+      varying float opacity,facet;
       void main(){
         float life=fract(time*(.32+.45*drop.y)+drop.z);
         float age=min(fract(phase-drop.x),fract(phase+drop.x));
         float growth=drop.x<0. ? 1. : smoothstep(.025,.15,age-.49*drop.y*drop.y);
         float size=.54+.46*smoothstep(.0,.38,life);
+        facet=drop.y;
         local=uv*vec2(1.15+.22*drop.y,1.)/size;
         opacity=growth*smoothstep(0.,.07,life)*(1.-smoothstep(.86,1.,life));
         opacity*=smoothstep(.0,.35,rain)*smoothstep(-.21,.05,rain-drop.y);
@@ -97,7 +99,9 @@ function beads(point,weather,phase){
     `,
     fragmentShader:`
       varying vec2 local;
-      varying float opacity;
+      varying float opacity,facet;
+      uniform float cabNight;
+      uniform vec3 roadLight;
       void main(){
         vec2 q=local;
         q.x*=1.+.11*q.y;
@@ -106,11 +110,18 @@ function beads(point,weather,phase){
         float cover=1.-smoothstep(.95-aa,.95+aa,r);
         // The lens turns the bright sky into a crescent below a dark
         // upper rim. A small glint catches the sky on the outer surface.
-        float glint=1.-smoothstep(.06,.27+aa,length(q-vec2(-.28,.44)));
+        vec2 source=vec2(-.28,.44)+cabNight*(roadLight.xy+vec2(.18,.0));
+        float glint=1.-smoothstep(.06,.27+aa,length(q-source));
         float light=smoothstep(.12,.77,-q.y);
         float edge=smoothstep(.32,.81,r);
         vec3 shade=mix(vec3(.012,.03,.055),vec3(.86,1.,1.19),light);
         shade+=vec3(1.7)*glint;
+        // After dusk the lower crescent carries only a little sky. Reflected
+        // lamps travel over the bead with the car, brightening larger facets.
+        vec3 moon=mix(vec3(.003,.005,.011),vec3(.037,.064,.104),light);
+        vec3 lamp=vec3(1.,.61,.27)*roadLight.z*(.38+.62*facet);
+        moon+=lamp*light*.21+glint*(vec3(.11,.16,.23)+lamp*.89);
+        shade=mix(shade,moon,cabNight);
         float alpha=cover*opacity*(.085+.46*edge+.58*glint);
         gl_FragColor=vec4(shade,alpha);
         #include <tonemapping_fragment>
@@ -126,7 +137,7 @@ function beads(point,weather,phase){
 
 // Lay each blade, its sprung support and the short crank against the glass.
 // The whole pair uses one dynamic position buffer and a fixed colour buffer.
-function wipers(point){
+function wipers(point,roadLight){
   const bars=[],colors=[],indices=[]
   function strip(pivot,start,end,a,b,width,paint,n){
     const color=new T.Color(paint)
@@ -154,6 +165,18 @@ function wipers(point){
   geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3))
   geometry.setIndex(indices)
   const mesh=new T.Mesh(geometry,new T.MeshBasicMaterial({side:T.DoubleSide,vertexColors:true}))
+  // Use the same live light sample as the glass. The glass and its wipers
+  // update before the camera finishes positioning the cockpit.
+  mesh.material.onBeforeCompile=shader=>{
+    shader.uniforms.roadLight=roadLight
+    shader.uniforms.cabNight=night
+    shader.fragmentShader='uniform vec3 roadLight; uniform float cabNight;\n'+
+      shader.fragmentShader.replace('#include <color_fragment>',`
+        #include <color_fragment>
+        vec3 steel=vec3(.16,.2,.27)+roadLight.z*vec3(.54,.32,.14);
+        diffuseColor.rgb*=mix(vec3(1.),steel,cabNight);
+      `)
+  }
   mesh.frustumCulled=false
   mesh.name='Wiper arms'
   const p=new T.Vector3()
@@ -173,11 +196,12 @@ function wipers(point){
 export function createWindscreen(parts,weather){
   const object=new T.Group()
   object.name='Wet windscreen'
-  const phase={value:0}
-  const point=curvedPane(parts),arms=wipers(point)
-  object.add(arms.mesh,beads(point,weather,phase))
+  const phase={value:0},roadLight={value:new T.Vector3()}
+  const point=curvedPane(parts),arms=wipers(point,roadLight)
+  object.add(arms.mesh,beads(point,weather,phase,roadLight))
   function update(){
     phase.value=windscreenPhase(weather.time.value,weather.rain.value)
+    if(object.parent?.userData.roadLight)roadLight.value=object.parent.userData.roadLight
     arms.move(phase.value)
   }
   return {object,update}

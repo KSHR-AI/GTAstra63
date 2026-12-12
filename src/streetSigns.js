@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {enamelMaterial} from './street-lamps.js'
 
 const north = ['Van Ness','Polk','Larkin','Leavenworth','Hyde','Jones','Taylor','Mason','Powell']
 const east = ['Bay','North Point','Beach','Francisco','Chestnut','Lombard','Greenwich','Filbert','Union']
@@ -110,7 +111,7 @@ export function streetSigns(scene,paint) {
     c.font='bold 33px Arial'
     c.fillText('MON – SAT',144,323)
   })
-  const positions=[],indices=[],uv=[],signals=[]
+  const positions=[],indices=[],uv=[],signals=[],indicators=[]
   function frame(start,id) {
     const [l,b,r,t]=frames[id]
     uv[start]=l; uv[start+1]=b
@@ -120,8 +121,10 @@ export function streetSigns(scene,paint) {
   }
   function face(x,y,z,w,h,angle,id) {
     const start=uv.length, i=positions.length/3
-    for(const v of [-.5,.5])for(const u of [-.5,.5])
+    for(const v of [-.5,.5])for(const u of [-.5,.5]){
       positions.push(x+Math.cos(angle)*w*u,y+h*v,z-Math.sin(angle)*w*u)
+      indicators.push(id>=18&&id<=22)
+    }
     indices.push(i,i+1,i+2,i+2,i+1,i+3)
     frame(start,id)
     return start
@@ -136,7 +139,7 @@ export function streetSigns(scene,paint) {
     g.setAttribute('position',new T.Float32BufferAttribute(positions,3))
     g.setAttribute('uv',new T.Float32BufferAttribute(uv,2).setUsage(T.DynamicDrawUsage))
     g.setIndex(indices)
-    const signs=new T.Mesh(g,new T.MeshBasicMaterial({map:atlas}))
+    const signs=new T.Mesh(g,enamelMaterial(g,atlas,indicators))
     scene.add(signs)
     return time=>{
       let changed=false

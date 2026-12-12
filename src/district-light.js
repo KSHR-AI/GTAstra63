@@ -1,5 +1,11 @@
 import {DataTexture,FloatType,Matrix4,RedFormat,ShaderChunk,Vector3} from 'three'
 import {staticView} from './visibility.js'
+import {streetLamps} from './street-lamps.js'
+import {receiveHeadlights} from './headlights.js'
+import {night} from './daylight.js'
+import {actorSpill} from './wharf-light.js'
+import {streetShade,diffuseSky} from './street-shade.js'
+import {cafeX,cafeY,cafeZ} from './cafe-layout.js'
 
 // The moving shadow camera resolves handrails and leaves at street level.
 // Beyond it use one fixed orthographic depth map of the building volumes.
@@ -54,9 +60,10 @@ const lighting=ShaderChunk.lights_fragment_begin.replace(
 )
 const declarations=`
 varying vec3 districtPoint;
-uniform sampler2D buildingDepth,marineField;
+uniform sampler2D buildingDepth,marineField,skyMask;
 uniform mat4 buildingProjection;
 uniform float marineMist,marineClock;
+uniform float afterDark,streetWet,skyCover;
 
 float districtSun(float local,vec4 uvw){
   vec3 edge=abs(uvw.xyz/uvw.w*2.-1.);
@@ -95,10 +102,41 @@ const fog=`
 #endif
 `
 
+// The strip of light through the doorway meets the café's own lanterns at
+// the foot of the ramp. Inside, let the nearest pendant light faces from
+// above the table, with soft return from the counter and walls.
+const streetSpill=`
+  if(afterDark>.001){
+    vec3 surface=(vec4(normal,0.)*viewMatrix).xyz;
+    vec3 eyeRay=normalize(cameraPosition-districtPoint);
+    vec3 bounce=lampLight(districtPoint,surface,eyeRay,streetAlbedo,streetGloss);
+    #ifndef CAFE_FIXTURES
+      vec3 q=districtPoint-vec3(${cafeX},${cafeY},${cafeZ});
+      if(abs(q.x-2.)<7. && abs(q.z)<5. && abs(q.y-1.)<2.5){
+        float indoor=smoothstep(-.3,.85,q.x);
+        vec3 fixture=mix(vec3(-.4,2.02,0.),vec3(5.22,2.61,clamp(q.z,-2.58,2.58)),indoor);
+        vec3 toLight=fixture-q;
+        float range=dot(toLight,toLight);
+        float strength=(.4+.75*max(dot(surface,normalize(toLight)),0.))/(1.+.42*range);
+        float edge=(1.-smoothstep(3.45,5.,abs(q.z)))*(1.-smoothstep(1.75,2.48,abs(q.y-1.)));
+        float shade=mix(strength*.72*(1.-smoothstep(1.,4.5,abs(q.z))),.34+strength,indoor);
+        bounce+=edge*shade*diffuseColor.rgb*vec3(1.,.59,.30);
+      }
+    #endif
+    outgoingLight+=afterDark*bounce;
+  }
+  #include <opaque_fragment>
+`
+
 export function districtLight(scene){
   const {sunDirection,weather,cloudField}=scene.userData
-  const {texture,matrix}=buildingDepth(staticView(scene).walls,sunDirection)
+  const lamps=streetLamps(scene)
+  scene.userData.updateLamps=lamps.update
+  const {walls}=staticView(scene)
+  const {texture,matrix}=buildingDepth(walls,sunDirection)
   const uniforms={buildingDepth:{value:texture},buildingProjection:{value:matrix},
+    skyMask:{value:streetShade(walls)},skyCover:weather.cloud,
+    ...lamps.uniforms,afterDark:night,streetWet:weather.wet,
     marineField:{value:cloudField},marineClock:weather.time,marineMist:weather.mist}
   const surfaces=new Set()
   scene.traverse(mesh=>{
@@ -118,7 +156,17 @@ export function districtLight(scene){
         #include <project_vertex>
         districtPoint=cameraPosition+(vec4(mvPosition.xyz,0.)*viewMatrix).xyz;
       `)
-      shader.fragmentShader=declarations+shader.fragmentShader.replace('#include <lights_fragment_begin>',lighting)
+      const car=!!shader.uniforms.lampNight
+      const gloss=shader.uniforms.pavingWet?'streetWet':car?'.33+.32*vFinish.y+.23*streetWet':
+        shader.uniforms.windowNight?'.125':'.018'
+      const albedo=car?'diffuseColor.rgb*(1.-.77*vFinish.y)':'diffuseColor.rgb'
+      const pier=car||shader.uniforms.characterMoisture?actorSpill:''
+      const cafe=shader.uniforms.cafeNight||shader.uniforms.characterMoisture?'#define CAFE_FIXTURES\n':''
+      shader.fragmentShader=cafe+declarations+lamps.header+shader.fragmentShader
+        .replace('#include <lights_fragment_begin>',lighting)
+        .replace('#include <aomap_fragment>',diffuseSky)
+        .replace('#include <opaque_fragment>',pier+streetSpill.replace('streetGloss',gloss).replace('streetAlbedo',albedo))
+      receiveHeadlights(shader)
       if(!shader.uniforms.bayMist)shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',fog)
     }
   }

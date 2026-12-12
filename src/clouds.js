@@ -1,0 +1,178 @@
+import * as T from 'three'
+
+// An original lunar albedo map. Reuse the marine turbulence at two scales
+// to break up the edges of the basalt plains. Stamp small impact bowls and
+// their sunward rims into the same map, including at the day/night boundary.
+export function lunarRelief(field){
+  const size=192,n=field.image.width,noise=field.image.data
+  const bytes=new Uint8Array(size*size)
+  const plains=[[-.38,.38,.36,.19],[-.5,.13,.17,.34],[.06,.33,.18,.17],
+    [.34,.12,.26,.16],[.47,-.1,.13,.19],[.7,.29,.099,.116],[-.36,-.28,.11,.125]]
+  let seed=817
+  const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)
+  for(let j=0;j<size;j++)for(let i=0;i<size;i++){
+    const x=2*i/size-1,y=2*j/size-1
+    const coarse=noise[2*i+n*j]/255-.48
+    const fine=noise[(7*j%n)*n+11*i%n]/255-.48
+    let basin=8
+    for(const [u,v,w,h] of plains){
+      const a=(x-u)/w,b=(y-v)/h
+      basin=Math.min(basin,a*a+b*b)
+    }
+    const mare=1-T.MathUtils.smoothstep(basin+3*coarse+1.6*fine,.68,1.35)
+    bytes[j*size+i]=T.MathUtils.clamp(197-83*mare+coarse*112+fine*136+39*(random()-.5),40,251)
+  }
+  for(let i=0;i<220;i++){
+    const x=random()*size,y=random()*size,r=1.05+random()**5*7
+    for(let j=Math.max(0,Math.floor(y-r));j<=Math.min(size-1,y+r);j++){
+      for(let k=Math.max(0,Math.floor(x-r));k<=Math.min(size-1,x+r);k++){
+        const u=(k-x)/r,v=(j-y)/r,d=u*u+v*v
+        if(d>1)continue
+        const shade=d>.59?20+39*(v-u):-26+42*(u-v)
+        bytes[j*size+k]=T.MathUtils.clamp(bytes[j*size+k]+shade,29,255)
+      }
+    }
+  }
+  const map=new T.DataTexture(bytes,size,size,T.RedFormat)
+  map.name='Lunar highlands and maria'
+  map.minFilter=T.LinearMipmapLinearFilter
+  map.magFilter=T.LinearFilter
+  map.generateMipmaps=true
+  map.needsUpdate=true
+  return map
+}
+
+export const marineSky=`
+  varying vec3 v;
+  uniform vec3 sun,fogColor;
+  uniform float t,day,cover,marine,night;
+  uniform sampler2D field,lunar;
+
+  // Stereographic coordinates keep points fixed to the celestial sphere
+  // across pans and through the seam in an equirectangular projection.
+  float stars(vec3 d,float pixel) {
+    vec2 uv = d.xz*(96./(1.+max(0.,d.y)));
+    vec3 h = fract(floor(uv).xyx*vec3(.1031,.103,.0973));
+    h += dot(h,h.yzx+33.33);
+    h = fract((h.xxy+h.yzz)*h.zyx);
+    vec2 delta = fract(uv)-.5+.69*(h.xy-.5);
+    // Unresolved stars stay subpixel even at the longest photo focal
+    // length. Fade to their integrated brightness in a small reflection.
+    float width = max(.0001,pixel*96./(1.+max(0.,d.y)));
+    float radius = min(.074,width)*(.56+.65*smoothstep(.994,1.,h.z));
+    float footprint = min(.105,.63*width);
+    float point = 1.-smoothstep(max(0.,radius-footprint),radius+footprint,length(delta));
+    return point*smoothstep(.955,1.,h.z)*min(1.,radius/footprint)*smoothstep(.19,.66,d.y);
+  }
+
+  vec3 moon(vec3 d,float separation,float pixel) {
+    // Two angular scales of aerosol scattering outside the limb.
+    vec3 c = vec3(.56,.82,1.)*(.045/(1.+separation*63.)+.127/(1.+separation*1640.));
+    if(separation<.00036){
+      vec3 east = normalize(cross(sun,vec3(0.,1.,0.)));
+      vec2 local = vec2(dot(d,east),dot(d,cross(east,sun)))/.014;
+      float r = length(local);
+      float span = clamp(pixel/.022,.003,1.);
+      float disc = 1.-smoothstep(1.-span,1.+span,r);
+      vec3 n = vec3(local,sqrt(max(0.,1.-r*r)));
+      float phase = dot(n,vec3(-.554,.19,.81));
+      float albedo = textureLod(lunar,.5+.5*local,max(0.,log2(pixel*6857.))).r;
+      float light = .05+1.22*smoothstep(-.06,.19,phase)*(.61+.39*phase);
+      c = mix(c,vec3(.93,.955,1.)*light*albedo,disc);
+    }
+    return c;
+  }
+
+  void main(){
+    vec3 d=normalize(v);
+    float pixel=max(.000001,length(dFdy(d)));
+    float y=max(0.,d.y);
+    float angle=max(0.,1.-dot(d,sun));
+    float glow=1./(1.+angle*8.);
+    float noon=day;
+    float daylight=(1.-night)*(1.-night);
+    float twilight=4.*night*(1.-night);
+    float dusk=twilight*(1.-noon*.75);
+    float aerosol=exp(-y*(4.78+1.77*y));
+    vec3 source=mix(vec3(1.,.584,.274),vec3(1.,.917,.785),noon);
+    vec3 blue=mix(vec3(.022,.135,.363),vec3(.019,.151,.419),noon);
+    vec3 coast=mix(vec3(.586,.648,.719),vec3(.564,.707,.84),noon);
+    vec3 air=mix(blue,coast,aerosol);
+    air+=source*(.225*glow*glow+.18*glow*exp(-8.*y));
+    air+=vec3(.36,.116,.036)*glow*dusk;
+
+    // The north bay stays cool. A low amber light dome rises over the
+    // denser streets to the south and downtown, visible under the clouds.
+    float city=smoothstep(-.37,.86,.69*d.x+.74*d.z);
+    vec3 shore=vec3(.058,.091,.16)+city*vec3(.073,.024,.001);
+    // Keep some cool skylight above the line of the far headlands.
+    vec3 dark=mix(vec3(.003,.009,.024),shore,exp(-vec3(7.3,5.9,4.63)*y));
+    dark+=vec3(.22,.063,.024)*dusk*glow*exp(-6.*y);
+    vec3 c=mix(dark,air,daylight);
+    vec3 body=vec3(0.);
+    if(night>.001){
+      float points=stars(d,pixel);
+      body=(moon(d,angle,pixel)+points*vec3(.124,.147,.178))*night*night;
+    }
+    float sunDisc=1.-smoothstep(.0045-.62*pixel,.0045+.62*pixel,sqrt(2.*angle));
+    float halo=.81/(1.+angle*152.)+2.0/(1.+angle*1790.);
+    body+=source*daylight*(halo+10.*sunDisc);
+
+    // Sheared high cirrus and a broken cloud deck at two different heights.
+    // The different height offsets compress the layers near the horizon.
+    vec2 p=d.xz/(y+.12);
+    vec2 uv=p*vec2(.28,.18)+vec2(.5+t*.00072,.34);
+    float warp=texture2D(field,uv*.83).r-.48;
+    vec2 high=d.xz/(.24+y)*vec2(.157,.424)+vec2(.21+t*.00039,warp*.11);
+    float wisp=texture2D(field,high).r;
+    float strands=texture2D(field,high*vec2(1.73,2.81)+.069*wisp).r;
+    float veil=smoothstep(.475,.716,wisp+.38*(strands-.48))*smoothstep(.013,.17,y);
+    vec3 silk=mix(vec3(.029,.057,.112),mix(vec3(.88,.925,1.),vec3(1.1,.88,.72),glow),daylight);
+    c=mix(c,silk,veil*.43);
+
+    uv+=vec2(.108,.082)*warp;
+    float n=texture2D(field,uv).r;
+    float lace=texture2D(field,uv*2.39+vec2(warp*.069,t*.00041)).r-.48;
+    float mass=n+.27*lace+.14*(strands-.48)-.023*noon-.019*daylight;
+    float bank=smoothstep(.491,.664,mass)*smoothstep(.014,.112,y);
+    // The up-sun density at two distances approximates occlusion inside
+    // the bank, separating cool, thick bases from sunlit shoulders.
+    vec2 offset=sun.xz*vec2(.016,.013);
+    float nearMass=texture2D(field,uv+offset).r;
+    float farMass=textureLod(field,uv+offset*3.1,3.75).r;
+    float depth=clamp(.22+3.14*(nearMass-n)+1.21*(farMass-.49)+.67*smoothstep(.57,.76,mass),0.,1.);
+    float edge=clamp(3.57*(n-nearMass)+.64*lace,0.,1.);
+    vec3 rim=mix(vec3(.987,1.01,1.045),vec3(1.38,1.06,.804),glow*(1.-.53*noon));
+    vec3 base=mix(vec3(.297,.385,.492),vec3(.522,.501,.524),glow);
+    vec3 cumulus=mix(rim,base,depth)+source*edge*(.22+.71*glow);
+    vec3 moonlit=mix(vec3(.036,.072,.144),vec3(.009,.018,.046),depth);
+    moonlit+=vec3(.076,.105,.161)*edge*glow+city*vec3(.038,.014,.004)*depth;
+    vec3 cloud=mix(moonlit,cumulus,daylight)+vec3(.147,.042,.019)*dusk*(1.-depth)*glow;
+    c=mix(c,cloud,bank*.92);
+    c+=body*(1.-veil*.43)*(1.-bank*.86);
+
+    if(cover>0.){
+      // A lower fast-moving stratus deck catches light from the city
+      // below. Leave texture above the marine inversion in dense fog.
+      vec2 low=d.xz/(y+.24)*vec2(.142,.187)+vec2(-.0017,.00069)*t;
+      float sheet=texture2D(field,low+warp*.082).r;
+      float broken=texture2D(field,low*1.76+sheet*.13).r;
+      float thickness=smoothstep(.38,.72,sheet+.37*(broken-.44)+.23*(n-.48));
+      float brightness=.389+.16*glow-.22*thickness-.048*depth;
+      vec3 overcast=mix(vec3(.72,.828,.975)*brightness,vec3(.466,.53,.606),exp(-4.*y));
+      vec3 lowNight=mix(vec3(.022,.037,.079),vec3(.003,.008,.019),thickness);
+      lowNight+=vec3(.029,.041,.079)*glow*(1.-thickness)*(1.-depth*.59);
+      lowNight+=vec3(.042,.021,.009)*(.3+.7*city)*thickness;
+      lowNight=mix(lowNight,shore*.68,exp(-5.*y));
+      float opacity=cover*(1.+.245*marine+.09*(broken-.5));
+      c=mix(c,mix(lowNight,overcast,daylight),clamp(opacity,0.,1.));
+    }
+    gl_FragColor=vec4(c,1.);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    // fogColor has already been transformed to the destination colour
+    // space by Three. Blend only after the same transform on the sky.
+    float lowHaze=smoothstep(.43,.96,marine)*(1.-smoothstep(.114,.338,y));
+    gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,lowHaze);
+  }
+`

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { night } from './daylight.js'
 import { carWeather, lampControl, roadLamps, waterFilm } from './rain-car.js'
 import { axle, bodywork, doorFront, hinge, radius, seat, track, wheelGeometry } from './car-model.js'
 
@@ -25,7 +26,7 @@ function registration(id) {
 // Pack material properties into the mesh so the entire opaque body, including
 // the cabin and lenses, needs one draw. Each car has its own paint and lamp
 // uniforms while all the cars of each variant share geometry and programs.
-function finish(color,brake,distant=false,plate,weather) {
+function finish(color,brake,distant=false,plate,weather,lamps) {
   const Material=distant?T.MeshPhongMaterial:T.MeshStandardMaterial
   const surface=new Material({vertexColors:true,side:T.DoubleSide})
   surface.shadowSide=T.BackSide
@@ -34,6 +35,9 @@ function finish(color,brake,distant=false,plate,weather) {
     if(weather)Object.assign(shader.uniforms,weather)
     shader.uniforms.paint={value:new T.Color(color)}
     shader.uniforms.brake=brake
+    shader.uniforms.lampNight=night
+    shader.uniforms.lampPower=lamps?.power||{value:0}
+    shader.uniforms.lampRun=lamps?.run||{value:0}
     shader.uniforms.registration={value:plate || new Int32Array(6)}
     const varying='varying vec3 vFinish; varying vec3 vPanel; varying float vClearance; uniform int registration[6];\n'
     shader.vertexShader='attribute vec3 finish; '+varying+
@@ -75,7 +79,7 @@ function finish(color,brake,distant=false,plate,weather) {
         #endif
       `)
     const rain=weather ? lampControl+(distant?'':waterFilm) : ''
-    shader.fragmentShader=rain+'uniform vec3 paint; uniform float brake;\n'+varying+
+    shader.fragmentShader=rain+'uniform vec3 paint; uniform float brake, lampPower, lampNight, lampRun;\n'+varying+
       shader.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
         bool enamel = vFinish.z < -.5 && vFinish.z > -1.5;
@@ -274,12 +278,62 @@ function finish(color,brake,distant=false,plate,weather) {
         #ifdef ASTRA_WEATHER
           // Clear lenses only. The wagon has a neutral reflector below
           // the normal emission threshold, so check colour as well.
-          float lights = headlights();
+          float lights = headlights()*(1.-lampNight)*lampRun;
           if (lights>0.) {
             if (vPanel.z < -1.96 && vFinish.z>.25 && diffuseColor.b>.18) {
               glow += lights*(2.3+1.7*glow);
             } else if (stopLight) {
               glow += lights*.34;
+            }
+          }
+        #endif
+        #ifndef ASTRA_WHEEL
+          if(lampRun<1. && abs(vPanel.z)>1.96 && (stopLight || vFinish.z>.25)) {
+            glow*=.21+.79*lampRun;
+          }
+          if (lampNight>.001 && abs(vPanel.z)>1.96) {
+            // Kill the daylight reflector fill on parked vehicles. The
+            // outer sealed beams carry the dipped filaments, while the
+            // inner pair picks up their light in the common chrome bezel.
+            float x=abs(vPanel.x);
+            if (stopLight) {
+              // Compress the filament peaks gently to retain the individual
+              // reflector cells under braking, including on an LDR display.
+              float level=.19+glow/(.91+.19*glow);
+              #ifdef STANDARD
+                level*=.8+.2*fine;
+              #endif
+              glow*=1.-lampNight;
+              float tail=lampPower*level*(1.91+brake*3.3);
+              totalEmissiveRadiance+=vec3(1.,.022-.009*brake,.005)*tail;
+            } else if(vPanel.z< -1.96 && vFinish.z>.25 && diffuseColor.b>.18){
+              float outer=smoothstep(.565,.659,x);
+              float intensity=.43+1.28*outer;
+              #ifdef ASTRA_COUPE
+                vec2 bulb=vec2(x-.704,vPanel.y-.558);
+                float hot=1.-smoothstep(.012,.065,length(bulb*vec2(.74,1.25)));
+                intensity=(.066+1.14*outer+hot*2.3)*(.24+glow);
+              #elif defined(ASTRA_ESTATE)
+                intensity*=.62+glow;
+              #else
+                // Cool guide strips frame the two smaller projectors.
+                intensity=mix(2.12,.51,smoothstep(.617,.649,vPanel.y));
+              #endif
+              glow=glow*(1.-lampNight)+lampPower*3.12*intensity;
+            } else if (vFinish.z>.0) {
+              // Side markers, orange corners and red appliqués.
+              float marker=diffuseColor.b>.18 ? 0. : vFinish.z>.32 ? .94 : .36;
+              glow=glow*(1.-lampNight)+lampPower*marker;
+            } else if(vFinish.z< -4.5 && vFinish.z> -5.5) {
+              // A downward facing plate lamp, tucked into the trunk lip.
+              float plateLight=smoothstep(.42,.681,vPanel.y);
+              totalEmissiveRadiance+=lampPower*vec3(.33,.28,.19)*diffuseColor.rgb*(.21+.79*plateLight);
+            }
+            // A hint of local spill from the rear reflectors on the chrome.
+            if (vPanel.z>2.14 && vPanel.y<.51 && vFinish.y>.6){
+              float rim=1.-smoothstep(.098,.34,abs(x-.549));
+              float band=smoothstep(.338,.473,vPanel.y);
+              totalEmissiveRadiance+=vec3(.113,.004,.001)*lampPower*rim*band*(1.+2.66*brake);
             }
           }
         #endif
@@ -323,7 +377,7 @@ function finish(color,brake,distant=false,plate,weather) {
             float sparkle = smoothstep(.83,1.,grain)*fine*(1.-dirt);
             outgoingLight += reflected*(.012+.086*sparkle);
             outgoingLight = mix(outgoingLight,reflected,coat);
-            outgoingLight += vec3(.44,.51,.58)*drops.w;
+            outgoingLight += vec3(.44,.51,.58)*drops.w*(1.-.907*lampNight);
           } else if (vFinish.y > .6) {
             outgoingLight *= 1.05 - dirt*.31;
           }
@@ -345,6 +399,8 @@ function glazing(heated,weather) {
   if(heated)glass.defines.ASTRA_HEATED_GLASS=1
   if(weather)glass.defines.ASTRA_WEATHER=1
   glass.onBeforeCompile=shader=>{
+    shader.uniforms.glassNight=night
+    shader.fragmentShader='uniform float glassNight;\n'+shader.fragmentShader
     if(weather){
       Object.assign(shader.uniforms,weather)
       const position='varying vec3 vGlassPanel;\n'
@@ -397,14 +453,14 @@ function glazing(heated,weather) {
           outgoingLight *= .66;
           float bus = max(frit,.83*bar);
           outgoingLight = mix(outgoingLight,vec3(.012,.013,.015),bus);
-          outgoingLight = mix(outgoingLight,vec3(.26,.178,.102),wire*.69);
+          outgoingLight = mix(outgoingLight,vec3(.26,.178,.102)*(1.-.88*glassNight),wire*.69);
           diffuseColor.a = mix(diffuseColor.a,.95,max(bus,wire*.63));
         }
       #endif
       #ifdef ASTRA_WEATHER
         if (film>.001) {
           outgoingLight *= 1.-.34*drops.z;
-          outgoingLight += vec3(.72,.82,.92)*(1.6*drops.w+.074*drops.z);
+          outgoingLight += vec3(.72,.82,.92)*(1.6*drops.w+.074*drops.z)*(1.-.91*glassNight);
           diffuseColor.a = mix(diffuseColor.a,.91,.48*drops.z+.077*film);
         }
       #endif
@@ -423,6 +479,7 @@ const shadow=new T.ShaderMaterial({
   vertexShader:`varying vec2 offset;
     #ifdef ASTRA_WEATHER
       ${lampControl}
+      uniform float localLamp;
     #endif
     #ifdef CONTACT_GRID
       uniform vec4 heights;
@@ -431,7 +488,7 @@ const shadow=new T.ShaderMaterial({
       offset = position.xz;
       vec3 p = position;
       #ifdef ASTRA_WEATHER
-        if (offset.y < -2.8 && headlights()>0.) {
+        if (localLamp>0. && offset.y < -2.8 && headlights()>0.) {
           p.z = -5.1;
           p.x *= 1.39;
           offset = p.xz;
@@ -446,6 +503,7 @@ const shadow=new T.ShaderMaterial({
     }`,
   fragmentShader:`varying vec2 offset;
     #ifdef ASTRA_WEATHER
+      uniform float localLamp;
       ${lampControl}
     #endif
     #ifdef CONTACT_GRID
@@ -465,7 +523,9 @@ const shadow=new T.ShaderMaterial({
       gl_FragColor = vec4(.009,.007,.014,max(contact,.80*(1.-smoothstep(.07,.74,d))));
       #endif
       #ifdef ASTRA_WEATHER
-        ${roadLamps}
+        if (localLamp>0.) {
+          ${roadLamps}
+        }
       #endif
     }`,
 })
@@ -476,7 +536,7 @@ function trafficShadow(weather,uniforms){
   if(!trafficShadows.has(weather)){
     const material=shadow.clone()
     material.defines.ASTRA_WEATHER=1
-    material.uniforms=uniforms
+    material.uniforms={...uniforms,localLamp:{value:1}}
     trafficShadows.set(weather,material)
   }
   return trafficShadows.get(weather)
@@ -485,7 +545,7 @@ function trafficShadow(weather,uniforms){
 const models=new Map()
 const pose=new T.Object3D()
 
-function suspension(shell,wheels,steeringWheel,brake) {
+function suspension(shell,wheels,steeringWheel,lamps) {
   let rotation=0,steering=0,pitch=0,roll=0
   let pitchRate=0,rollRate=0
   const limit=T.MathUtils.clamp
@@ -512,12 +572,13 @@ function suspension(shell,wheels,steeringWheel,brake) {
     updateWheels()
   }
   function drive(dt,speed=0,steer=0,acceleration=0) {
-    brake.value=limit((speed<0?acceleration:-acceleration)*.18-.24,0,1)
+    lamps.brake.value=limit((speed<0?acceleration:-acceleration)*.18-.24,0,1)
     if(!speed && !steer && !acceleration && Math.abs(steering)+Math.abs(pitch)+Math.abs(roll)+
         Math.abs(pitchRate)+Math.abs(rollRate)<.0001)return
     rotation=(rotation-dt*speed/radius)%(2*Math.PI)
     const lock=limit(steer,-1,1)*.5/(1+Math.abs(speed)*.06)
     steering=T.MathUtils.damp(steering,lock,14,dt)
+    lamps.steer=steering
     steeringWheel.rotation.z=-steering*5
     // Damped body springs. Short substeps keep the suspension stable at low FPS.
     const fore=limit(acceleration*.00155,-.021,.019)
@@ -546,9 +607,10 @@ export function car(color=0xcb3524,variant=0,id=variant,weather) {
   const group=new T.LOD(),near=new T.Group()
   const brake={value:0}
   const hero=variant===0 && id===0
+  const lamps={brake,steer:0,power:{value:0},run:{value:1}}
   const plate=hero?'BAY63':registration(id)
   const digits=hero ? null : Int32Array.from([...plate],c=>masks[c].reduce((n,row)=>(n<<5)|row))
-  const paint=finish(color,brake,false,digits,uniforms)
+  const paint=finish(color,brake,false,digits,uniforms,lamps)
   const windowGlass=glazing(variant===0||variant===2,uniforms)
   const wheelFinish=finish(0xffffff,{value:0})
   wheelFinish.defines.ASTRA_WHEEL=1
@@ -583,18 +645,24 @@ export function car(color=0xcb3524,variant=0,id=variant,weather) {
   const wheels=new T.InstancedMesh(model.wheel,wheelFinish,4)
   wheels.castShadow=wheels.receiveShadow=true
   wheels.instanceMatrix.setUsage(T.DynamicDrawUsage)
-  const springs=suspension(cabin,wheels,steering,brake)
+  const springs=suspension(cabin,wheels,steering,lamps)
   const detailedContact=hero || (variant===2 && id===59)
   const blob=new T.Mesh(detailedContact?contactPlane:plane,detailedContact?shadow.clone():trafficShadow(weather,uniforms))
   if(detailedContact){
     blob.material.defines.CONTACT_GRID=1
     if(weather)blob.material.defines.ASTRA_WEATHER=1
-    blob.material.uniforms={brake,heights:{value:springs.wheelHeights},...uniforms}
+    blob.material.uniforms={brake,heights:{value:springs.wheelHeights},...uniforms,localLamp:{value:1}}
   }
+  // The shared projector replaces the short rain-only pool when installed.
+  lamps.local=blob.material.uniforms.localLamp
   blob.position.y=detailedContact ? .019 : .015
   near.add(cabin,wheels,blob)
   group.addLevel(near,0)
-  group.addLevel(panel(model.distant,finish(color,brake,true,null,uniforms)),32,.12)
-  group.userData={...springs,cabin,door,seat,reflectionMaterials,windowGlass,plate}
+  const distant=finish(color,brake,true,null,uniforms,lamps)
+  distant.defines??={}
+  if(variant===0)distant.defines.ASTRA_COUPE=1
+  if(variant===2)distant.defines.ASTRA_ESTATE=1
+  group.addLevel(panel(model.distant,distant),32,.12)
+  group.userData={...springs,cabin,door,seat,reflectionMaterials,windowGlass,plate,lamps}
   return group
 }

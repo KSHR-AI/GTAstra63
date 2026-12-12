@@ -86,7 +86,7 @@ test('only clear afternoons count toward reference grading, including earlier sc
   const report = fixture()
   const conditions = query => recordingConditions(new URLSearchParams(query))
   const defaults = {weather:'clear', light:'afternoon', warnings:[]}
-  for (const query of ['', 'weather=clear', 'weather=__proto__&light=night']) {
+  for (const query of ['', 'weather=clear', 'weather=__proto__&light=moon']) {
     assert.deepEqual(conditions(query), defaults)
   }
   for (const data of [report, {...report,...defaults}, {...report,capabilities:{light:'afternoon'}}]) {
@@ -96,7 +96,7 @@ test('only clear afternoons count toward reference grading, including earlier sc
     assert.equal(result.light,'afternoon')
   }
   assert.equal(checkDrive({...report,capabilities:{light:'noon'}}).status,'DIAGNOSTIC')
-  for (const query of ['weather=fog','weather=rain','light=noon','weather=rain&light=noon']) {
+  for (const query of ['weather=fog','weather=rain','light=noon','weather=rain&light=noon','light=night','light=night&weather=rain']) {
     const {weather,light,warnings} = conditions(query)
     assert.ok(warnings.length)
     for (const data of [{weather,light,warnings}, {weather,light}, {settings:[{...report.settings[0],weather,light}]}]) {
@@ -192,17 +192,18 @@ test('unrecognized and malformed report data cannot throw or masquerade as refer
   assert.equal(checkDrive({...report, warnings:['<img src=x onerror=alert(1)>']}).status, 'DIAGNOSTIC')
 })
 
-test('the portable companion keeps both reference launches and sixteen opt-in local diagnostics', async () => {
+test('the portable companion keeps both reference launches and eighteen opt-in local diagnostics', async () => {
   const {macCheckPage} = await import('../tools/portable.mjs')
   const page = await macCheckPage('0123456789abcdef')
   const script = page.match(/<script>([\s\S]*?)<\/script>/)[1]
   assert.doesNotThrow(() => new Script(script))
   const links = [...page.matchAll(/href="\.\/Grand Theft Astra 6\.3\.html\?([^"]+)"/g)].map(m => m[1].replaceAll('&amp;', '&'))
-  assert.equal(links.length, 18)
+  assert.equal(links.length, 20)
   for (const quality of ['max','air']) {
     const drive = 'replay=drive&reference&quality='+quality
     assert.ok(links.includes(drive))
     assert.ok(links.includes(drive+'&profile'))
+    assert.ok(links.includes(drive+'&light=night'))
     assert.ok(links.includes('replay=corner&reference&quality='+quality))
     assert.ok(links.includes('replay=wharf&reference&quality='+quality))
     assert.ok(links.includes('replay=wharf&reference&quality='+quality+'&weather=rain'))

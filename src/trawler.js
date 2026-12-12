@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {person} from './person.js'
+import {night} from './daylight.js'
 
 // The bow points along +X. All measurements and pivots are relative to
 // the static waterplane, before applying the fleet's swell and yaw.
@@ -11,7 +12,7 @@ const ochre=stock(0xb66527),wood=stock(0x82411d),deck=stock(0x9a7148,.74)
 const teak=stock(0x603821),copper=stock(0x7d3631),orange=stock(0xff4a14)
 const steel=stock(0x949a98,.34,.65),bronze=stock(0xbd8c49,.32,.51)
 const rubber=stock(0x272425,.8),line=stock(0x4d4337,.84),hemp=stock(0xd4b179,.81)
-const glass=stock(0x253f51,.095,.54),canvas=stock(0xe2ceac,.83),tarp=stock(0x416f6d,.84)
+const glass=stock(0x253f51,.095,.54,-1),canvas=stock(0xe2ceac,.83),tarp=stock(0x416f6d,.84)
 const creamTrim=stock(0xe79939,.38)
 const vector=p=>new T.Vector3(...p)
 const mix=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k)
@@ -370,12 +371,14 @@ function vessel(fine){
   return b.geometry()
 }
 
-function materials(clock){
-  const m=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide})
+function materials(clock,fine){
+  const Surface=fine?T.MeshStandardMaterial:T.MeshLambertMaterial
+  const m=new Surface({vertexColors:true,side:T.DoubleSide})
   m.name='Gull 63 • enamel and weathered fittings'
   m.shadowSide=T.BackSide
   m.onBeforeCompile=shader=>{
     shader.uniforms.harborTime=clock
+    shader.uniforms.wharfNight=night
     const header='varying vec3 vStock; varying vec3 vTimber;\n'
     shader.vertexShader=header+'attribute vec3 finish; uniform float harborTime;\n'+shader.vertexShader
       .replace('#include <begin_vertex>',`
@@ -394,7 +397,28 @@ function materials(clock){
           transformed.z+=lift*.065*cos(harborTime*1.83);
         }
       `)
-    shader.fragmentShader=header+shader.fragmentShader.replace('#include <color_fragment>',`
+    shader.fragmentShader=header+'uniform float wharfNight;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+        if(wharfNight>0.){
+          vec3 cabinPoint=vTimber-vec3(1.32,3.,0.);
+          if(vStock.z<-.5){
+            // Dark brass instruments against the bright pilothouse ceiling.
+            float upper=smoothstep(.08,.81,cabinPoint.y);
+            float span=fract(cabinPoint.x+.74*cabinPoint.z);
+            float silhouette=smoothstep(.15,.34,span)*(1.-smoothstep(.6,.88,span));
+            float pane=.23+upper+.14*sin(cabinPoint.x*4.91);
+            pane*=1.-.82*silhouette*(1.-upper);
+            outgoingLight+=vec3(1.62,.81,.297)*wharfNight*pane;
+          }else{
+            vec3 spill=abs(cabinPoint)-vec3(1.8,0.,1.41);
+            float edge=length(max(vec3(spill.x,spill.y-.36,spill.z),vec3(0.)));
+            float deckLamp=.47/(1.+edge*edge)*(1.-smoothstep(.63,2.59,spill.y));
+            outgoingLight+=vec3(1.,.48,.15)*wharfNight*deckLamp*diffuseColor.rgb;
+          }
+        }
+        #include <opaque_fragment>
+      `)
+    if(!fine)return
+    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
         vec3 q=vTimber;
         vec3 s=fract(floor(q*51.)*vec3(.1031,.103,.0973));
@@ -429,11 +453,11 @@ class Cutter extends T.LOD {
 export function fishingCutter(clock){
   const ship=new Cutter()
   ship.name='Gull 63'
-  const close=new T.Mesh(vessel(true),materials(clock))
+  const close=new T.Mesh(vessel(true),materials(clock,true))
   close.name='Fishing cutter and crew'
   close.castShadow=close.receiveShadow=true
   ship.addLevel(close,0)
-  const far=new T.Mesh(vessel(false),new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}))
+  const far=new T.Mesh(vessel(false),materials(clock,false))
   far.name='Distant fishing cutter'
   far.visible=false
   ship.addLevel(far,95,.09)

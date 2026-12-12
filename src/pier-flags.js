@@ -38,11 +38,12 @@ function sailcloth(surface) {
   })
 }
 
-export function signalFlags(scene,group,surface,cable) {
+export function signalFlags(scene,group,surface,cable,bulb) {
   const pos=[],uv=[],weights=[],idx=[]
   for(const side of [-1,1])for(let span=0;span<4;span++){
     const point=t=>[side*7,3.61-.436*Math.sin(Math.PI*t),-304.95-(span+t)*14.85]
     for(let i=0;i<16;i++)cable(point(i/16),point((i+1)/16),.013,0x4f463a)
+    for(let i=1;i<11;i++)bulb(...point(i/11))
     for(let i=0;i<11;i++) {
       const n=i+span*11+(side===1?0:5)
       const swatch=(n*7+Math.floor(n/3))%8

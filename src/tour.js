@@ -31,7 +31,7 @@ export function createTour({camera,scene,player,cars,crowd,ground,pose,light,ren
    c.p.x+=Math.sin(c.a)*c.auto*t
    c.p.z-=Math.cos(c.a)*c.auto*t
    c.obj.visible=Math.max(Math.abs(c.p.x),Math.abs(c.p.z))<282 &&
-    !(Math.abs(start[i].x)<9 || (Math.abs(Math.sin(c.a))>.5 && Math.abs(c.p.z)<130 && Math.abs(start[i].x+Math.sin(c.a)*c.auto*12)<55))
+    !(c.auto&&Math.abs(start[i].x)<9 || (Math.abs(Math.sin(c.a))>.5 && Math.abs(c.p.z)<130 && Math.abs(start[i].x+Math.sin(c.a)*c.auto*12)<55))
    if(c.obj.visible){pose(c);c.obj.userData.drive(dt,c.auto,0,0)}
   }
   const motion=Math.max(0,t-8)
@@ -82,6 +82,8 @@ export function createTour({camera,scene,player,cars,crowd,ground,pose,light,ren
   updateUmbrellas(camera,t)
   updateFootShadows(camera,driving)
   precipitation(camera,t,{ride:driving?coupe:null,speed:v})
+  scene.userData.updateLamps(camera,t)
+  scene.userData.updateHeadlights(camera,t,driving?coupe:null)
   reflect(cut>=1&&cut<=3?coupe:null)
   scene.userData.reflectBay(renderer,camera)
   pavement(renderer,camera)

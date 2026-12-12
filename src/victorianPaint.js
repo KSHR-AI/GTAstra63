@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {night} from './daylight.js'
 
 // All six houses use one atlas. Rectangles are in canvas pixels, top left first.
 // Inset each swatch a few pixels so the nearest mip levels have a gutter.
@@ -189,6 +190,21 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
       rect(27,110,115,138,warm?'#5c4236':'#2b343a')
       rect(87,392,164,117,'#221712a8')
     }
+    if(i===1 || i===3){
+      // The shade is painted behind the sheers. Its lit footprint follows
+      // this same patch as the parallax layer moves behind the meeting rail.
+      rect(115,0,3,151,'#231b18')
+      oval(116,152,38,14,'#91674d')
+      oval(116,160,36,9,'#edce95')
+      rect(81,152,70,6,'#b98860')
+    }
+    if(i===0 || i===4){
+      rect(181,275,4,118,'#443731')
+      oval(183,390,27,4,'#251b1c')
+      wash(155,271,56,51,'#cdb599','#a38062')
+      rect(155,320,56,3,'#f7e7b8')
+      for(let x=158;x<210;x+=6)rect(x,271,2,49,'#45322a46')
+    }
     if (i===7) {
       const bulb=c.createRadialGradient(119,154,4,119,154,173)
       bulb.addColorStop(0,'#ffebbc')
@@ -367,11 +383,13 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
   map.colorSpace=T.SRGBColorSpace
   map.anisotropy=4
   const material=new T.MeshLambertMaterial({map,vertexColors:true,alphaTest:.36})
+  material.userData.nightReflection=true
 
   if(streetEnv) material.onBeforeCompile = shader => {
+    shader.uniforms.windowNight=night
     shader.uniforms.streetReflection={value:streetEnv}
     shader.uniforms.streetFaces=elevations
-    shader.vertexShader='varying vec4 vHouse;\nvarying float vExposure;\n'+shader.vertexShader.replace(
+    shader.vertexShader='varying vec4 vHouse;\nvarying float vExposure,vRoomKey;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>',`
       #include <begin_vertex>
       vExposure = .42+.58*smoothstep(.6,10.,position.y);
@@ -381,7 +399,12 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
                       fract(dot(lot.xz,vec2(.1527,.3281))));
       #else
         vHouse = vec4(position,0.);
-      #endif`)
+      #endif
+      // These cuts lie between the sash rows of all six elevations.
+      // Matching adjacent lights in a bay share one parlour.
+      float storey=min(2.,floor((position.y-1.2)/3.49));
+      vRoomKey=fract(vHouse.w*4.719+storey*.381966+
+                     floor(uv.x*8.)*.2173+dot(normal.xz,vec2(.367,.153)));`)
     shader.fragmentShader=shader.fragmentShader
       .replace('#include <common>','#include <common>\n'+glassHeader)
       .replace('#include <normal_fragment_maps>',paintRelief)
@@ -396,8 +419,9 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
 const glassHeader=`
   uniform sampler2D streetReflection;
   uniform sampler2D streetFaces;
+  uniform float windowNight;
   varying vec4 vHouse;
-  varying float vExposure;
+  varying float vExposure,vRoomKey;
   vec3 streetLightInGlass(vec3 ray) {
     vec3 sky = textureLod(streetReflection,equirectUv(ray),.75).rgb;
     vec3 p = vHouse.xyz - vec3(0.,36.,60.);
@@ -415,7 +439,9 @@ const glassHeader=`
         sky = sky * (1. - blend*front.a) + front.rgb*blend;
       }
     }
-    return sky;
+    // These two source panoramas retain their daylight exposure. They
+    // bypass the environment intensity applied to ordinary materials.
+    return sky*mix(vec3(1.),vec3(.031,.061,.109),windowNight);
   }
 `
 
@@ -462,7 +488,24 @@ const windowFinish=`
     vec2 uvRoom = (vec2(room,1.)+clamp(behind,vec2(.025),vec2(.975))) * vec2(.125,.25);
     vec3 interior = textureGrad(map,uvRoom,texelDx,texelDy).rgb;
     float transmittance = room>5. ? .35 : (room==2. || room==3. ? .52 : .225);
-    interior *= mix(.18,1.,reveal) * transmittance * vColor.rgb;
+    if(windowNight>0.){
+      float bias=fract(vRoomKey*7.413+vHouse.w*.634);
+      float lit=room>5. ? 1. : 1.-smoothstep(.48,.57,vRoomKey);
+      vec3 kelvin=mix(vec3(1.,.499,.185),vec3(.46,.748,1.),smoothstep(.71,.825,bias));
+      float lamps=lit*mix(.58,1.27,fract(vRoomKey*11.7));
+      bool pendant=room==1. || room==3. || room==7.;
+      vec2 centre=pendant?vec2(.456,.687):room==6.?vec2(.672,.423):vec2(.714,.417);
+      vec2 r=(behind-centre)*vec2(3.91,7.82);
+      float pool=1./(1.+dot(r,r));
+      float shade=room==2. || room==5. ? .44 : 1.;
+      vec3 light=kelvin*lamps*shade;
+      vec3 evening=interior*vec3(.014,.025,.048);
+      evening+=light*(.043+.21*pool+interior*(.69+1.54*pool));
+      // Narrow opal cores remain brighter than the surrounding cloth.
+      evening+=light*pool*smoothstep(.44,.87,interior.g)*1.75;
+      interior=mix(interior*transmittance,evening,windowNight);
+    }else interior*=transmittance;
+    interior *= mix(.18,1.,reveal) * vColor.rgb;
     // Each half of a double-hung sash sits at a subtly different angle.
     // A slight bow in old float glass bends reflected cornices. Top and
     // bottom lights have independent settings in the putty.
@@ -478,14 +521,15 @@ const windowFinish=`
     // Fine rain trails and a dark putty shadow break the hard glass edge.
     float trail = sin(pane.x*166.+vHouse.w*29.) * sin(pane.x*87.);
     vec3 glazing = interior*(1.-.73*fresnel)+reflected*vec3(.181,.205,.232)* (1.+2.95*fresnel);
-    glazing += (.004+.003*trail)*smoothstep(.61,.96,pane.y);
+    glazing += (.004+.003*trail)*smoothstep(.61,.96,pane.y)*(1.-.75*windowNight);
     float join = 1.-smoothstep(.015,.067,abs(pane.y-.542));
     glazing *= 1.-join*.43;
     float rail = 1.-smoothstep(.008,.019,abs(pane.y-.55));
-    outgoingLight = mix(glazing*contact,vec3(.18,.155,.119),rail);
+    vec3 putty=mix(vec3(.18,.155,.119),vec3(.014,.015,.019)+glazing*.041,windowNight);
+    outgoingLight = mix(glazing*contact,putty,rail);
   } else if(vMapUv.y>.5 && vMapUv.y<.75 && vMapUv.x>.25 && vMapUv.x<.5) {
     // Soft transmitted daylight through leaves and flower petals.
-    outgoingLight += diffuseColor.rgb * vec3(.20,.16,.17);
+    outgoingLight += diffuseColor.rgb * vec3(.20,.16,.17)*(1.-.95*windowNight);
   } else {
     // Street canyon bounce. Upper-storey paint has a wider view of the
     // sky. The wall across the road returns warm light to shaded fronts.
@@ -494,8 +538,23 @@ const windowFinish=`
       float shelter = saturate(.59+.64*dot(normal,up));
       float across = max(0.,-dot(normal,directionalLights[0].direction));
       vec3 fill = vec3(.067,.078,.098)*shelter + directionalLights[0].color*(.018*across);
-      outgoingLight += diffuseColor.rgb*fill*vExposure;
+      outgoingLight += diffuseColor.rgb*fill*vExposure*(1.-.93*windowNight);
     #endif
+    // Match the amber panels of the paired porch lanterns. A second
+    // smaller light behind the fanlight picks out the street number.
+    if(windowNight>0. && vMapUv.y<.25){
+      if(vMapUv.x>.75){
+        vec3 opal=abs(vColor.rgb-vec3(1.,.73791,.35153));
+        if(max(max(opal.r,opal.g),opal.b)<.001)
+          outgoingLight+=windowNight*vec3(2.7,1.29,.37);
+      }else{
+        vec2 entry=vec2(fract(vMapUv.x*8.),(.25-vMapUv.y)*4.);
+        if(entry.y<.165)outgoingLight+=windowNight*diffuseColor.rgb*vec3(1.24,.92,.53);
+        float x=abs(fract(entry.x*2.)-.5);
+        if(x<.27 && entry.y>.244 && entry.y<.653)
+          outgoingLight+=windowNight*vec3(.147,.066,.019)*(.33+.86*entry.y);
+      }
+    }
   }
   #include <opaque_fragment>
 `

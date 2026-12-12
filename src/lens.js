@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {focusShader} from './portrait-optics.js'
+import {night} from './daylight.js'
 import {halation} from './halation.js'
 
 // Max and tour post processing. Reconstruct world positions from the actual depth
@@ -13,7 +14,7 @@ export function lens(renderer){
  const pass=new T.Scene(),ortho=new T.OrthographicCamera(-1,1,1,-1,0,1)
  const glow=halation(target,ortho)
  const uniforms={
-  optics:{value:new T.Vector3()},bloom:{value:glow.texture},overcast:{value:0},
+  night,optics:{value:new T.Vector3()},bloom:{value:glow.texture},overcast:{value:0},
   color:{value:target.texture},depth:{value:target.depthTexture},
   size:{value:size},shutter:{value:0},history:{value:new T.Matrix4()}
  }
@@ -27,7 +28,7 @@ export function lens(renderer){
   uniform sampler2D color,depth,bloom;
   uniform vec2 size;
   uniform mat4 history;
-  uniform float shutter,overcast;
+  uniform float shutter,overcast,night;
   float distanceAt(vec2 uv){
    return .06 / (1. - texture2D(depth,uv).x*.99997);
   }
@@ -76,7 +77,7 @@ export function lens(renderer){
     occ*=1.-smoothstep(1.,6.,lensRadius(d));
    #endif
    c*=1.-occ*.083;
-   c+=texture2D(bloom,uv).rgb*.133;
+   c+=texture2D(bloom,uv).rgb*mix(.133,.206,night);
    // Ease the deepest shadows into a cool black point. A slight contrast
    // curve separates the sunlit trim from the diffuse street fill.
    float y=dot(c,vec3(.2126,.7152,.0722));
@@ -85,9 +86,9 @@ export function lens(renderer){
    vec3 bright=max(c-.68,0.);
    c=min(c,vec3(.68))+bright/(1.+bright*3.125);
    // Warm highlights, cooler shadows, and a restrained lens falloff.
-   c=mix(c,vec3(.88,.68,.52),.072*(1.-overcast)*smoothstep(65.,520.,d)*(1.-step(1500.,d)));
+   c=mix(c,vec3(.88,.68,.52),.072*(1.-night)*(1.-overcast)*smoothstep(65.,520.,d)*(1.-step(1500.,d)));
    c=pow(max(c,vec3(.0001)),mix(vec3(.985,1.,1.008),vec3(1.022,1.007,.997),overcast));
-   c=c*1.04+vec3(.002,.003,.004);
+   c=c*1.04+mix(vec3(.002,.003,.004),vec3(.0006,.001,.0016),night);
    vec2 off=uv-.5;
    c*=1.-.46*dot(off,off);
    gl_FragColor=vec4(c,1.);

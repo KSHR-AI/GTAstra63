@@ -115,7 +115,8 @@ function checkWharf({ poses, vehicles, actors, start }, result, expected, change
     const car = vehicles[id]
     return car?.id === id && car.variant === variant && car.auto === 0 && near(car.position,x,z,.1)
   }
-  if (![1,2].includes(actors) || !Array.isArray(vehicles) || vehicles.length !== wagon+1 ||
+  // Earlier recordings predate the eighteen appended parking spaces.
+  if (![1,2].includes(actors) || !Array.isArray(vehicles) || ![wagon+1,wagon+19].includes(vehicles.length) ||
       !parked(0,0,1.1,71.7) || !parked(wagon,2,-6.6,-279)) missing.push('incorrect wharf vehicle roster')
   if (!near(start,-1.6,74,.1) || !near(poses[0].position,-1.6,74,.2)) failures.push('incorrect Russian Hill start')
 
@@ -266,7 +267,7 @@ export function checkDrive(report) {
   result.route = route
   result.kind = long ? 'sustained' : route
   result.weather = condition(report, 'weather', ['clear','fog','rain'])
-  result.light = condition(report, 'light', ['afternoon','noon'])
+  result.light = condition(report, 'light', ['afternoon','noon','night'])
   if (!result.weather) missing.push('invalid or inconsistent weather')
   else if (result.weather !== 'clear') diagnostic.push('Non-reference weather')
   if (!result.light) missing.push('invalid or inconsistent lighting')

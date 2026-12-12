@@ -1,6 +1,7 @@
 // A save references the stable spawn order, so moving traffic can resume around
 // a car the player left behind. Reject the entire record before mutating a scene.
 import {cableStops} from './cable-line.js'
+import {hitsObstacle} from './obstacles.js'
 const key='astra.free-roam'
 const version=1
 const validPosition=(v,limit)=>v && Number.isFinite(v.x)&&Math.abs(v.x)<=300 &&
@@ -40,17 +41,37 @@ export function validSave(data,count){
     Number.isFinite(c.auto)&&c.auto>=0&&c.auto<=40&&Number.isFinite(c.velocity)&&Math.abs(c.velocity)<=45)
 }
 
-// The added bays are along Hyde. Offer the original spot first, then the
-// closest free bay on the same curb. Stay 16 m clear of every junction.
+// Prefer the intended spot. If a saved vehicle occupies it, search along
+// the same curb before crossing to the other side of the same street.
 function* availableBays(spot){
   yield {...spot}
+  const alongX=Math.abs(Math.sin(spot.a))>.5
+  const axis=alongX?'x':'z',side=alongX?'z':'x'
+  const centre=Math.round(spot[side]/60)*60
   const bays=[]
   for(let block=-300;block<300;block+=60){
-    for(let z=block+16;z<=block+44;z+=7)bays.push(z)
+    for(const offset of [19,26,34,41])bays.push(block+offset)
   }
-  bays.sort((a,b)=>Math.abs(a-spot.z)-Math.abs(b-spot.z))
-  for(const z of bays)yield {...spot,z}
-  for(const z of bays)yield {...spot,x:-spot.x,z,a:spot.a===0?Math.PI:0}
+  bays.sort((a,b)=>Math.abs(a-spot[axis])-Math.abs(b-spot[axis]))
+  for(const t of bays)yield {...spot,[axis]:t}
+  const a=alongX?-spot.a:spot.a===0?Math.PI:0
+  for(const t of bays)yield {...spot,[axis]:t,[side]:2*centre-spot[side],a}
+}
+
+function occupied(bay,c){
+  // Project both car spines, including a saved vehicle parked at an angle.
+  return Math.abs(bay.x-c.x)<2.2+1.25*(Math.abs(Math.sin(bay.a))+Math.abs(Math.sin(c.a))) &&
+    Math.abs(bay.z-c.z)<2.2+1.25*(Math.abs(Math.cos(bay.a))+Math.abs(Math.cos(c.a)))
+}
+
+function clearCurb({x,z,a}){
+  if(hitsObstacle(x,z,2.2,a))return false
+  const s=Math.sin(a),c=Math.cos(a)
+  // Leave room for the passenger door to open beside the curb.
+  for(const t of [-.32,.32,.94]){
+    if(hitsObstacle(x+2.18*c-t*s,z+2.18*s+t*c,.4))return false
+  }
+  return true
 }
 
 // Only append vehicles introduced after this save. Keep existing IDs,
@@ -58,13 +79,18 @@ function* availableBays(spot){
 function upgrade(data,count,initial){
   if(validSave(data,count))return data
   const size=data?.cars?.length
-  if(![59,60].includes(count)||![55,59].includes(size)||size>=count||
+  // Double traffic inserts one more 54-car district before the added bays.
+  const extra=count===132?54:0
+  if(![59,60,78].includes(count-extra)||![55,59,60].includes(size-extra)||size>=count||
     !validSave(data,size)||initial?.cars?.length!==count)return null
-  for(const spot of initial.cars.slice(size)){
+  for(let i=size;i<count;i++){
+    const spot=initial.cars[i]
     let parked
     for(const bay of availableBays(spot)){
       if(Math.hypot(bay.x-data.player.x,bay.z-data.player.z)<3)continue
-      if(data.cars.some(c=>Math.abs(c.x-bay.x)<3.4 && Math.abs(c.z-bay.z)<4.7))continue
+      if(data.cars.some(c=>occupied(bay,c)) || !clearCurb(bay))continue
+      // A displaced car must not consume the next new car's planned bay.
+      if(initial.cars.some((c,j)=>j>i && occupied(bay,c)))continue
       parked=bay
       break
     }

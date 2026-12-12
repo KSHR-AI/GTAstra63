@@ -6,11 +6,16 @@ Append `&profile` to a recorded run. Use the same camera and settings for a comp
 | --- | --- |
 | `?replay=drive&quality=max&reference&profile` | The hill, street reflections, waterfront and postprocessing |
 | `?replay=drive&quality=air&reference&profile` | The same route with Air settings |
+| `?replay=drive&quality=max&reference&profile&light=night` | Lit shopfronts, visible street lamps, projected headlights and light on the bay |
 | `?replay=wharf&quality=max&weather=rain&reference&profile` | Rain, wet roads and traffic on both legs of the wharf drive |
 | `?replay=corner&quality=max&profile` | Corner replay |
 | `?record&quality=max&camera=driver&profile` | Live driving with the rear-view mirror |
 
 The street reflection uses a single plane aligned to the local grade. Near a sharp crest the reflection fades into the filtered environment. The pass runs at most 24 times per simulation second during steady movement. Air and dry roads release the reflection target. Distant building shadows use a static float depth texture generated from the building footprints at startup, with 4.5 MiB for afternoon or 9 MiB for noon. This texture is shared by both modes and adds no scene pass.
+
+At street level, a 640 × 640 texture stores terrain elevation and approximate sky occlusion at three heights. A separate 136 × 136 grid stores up to five nearby lights per four-metre cell. Together those two textures use about 3 MiB per scene. Both are allocated at startup so a day or night change keeps the same materials and light direction.
+
+The selected vehicle projects its beams onto nearby surfaces. Its soft shadow uses the player and the closest blocking vehicle. Other cars share a ground mesh for light on the road. The street lamps light surfaces without separate shadow maps. Max captures nearby lit buildings in the vehicle reflections and adds glow in the postprocessing pass. Air retains the light pools, emissive glass and lamps. Compare the same drive in clear daylight, clear night and rainy night to separate the added workload of wet reflections.
 
 ## CPU and draw counts
 

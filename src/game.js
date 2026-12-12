@@ -31,6 +31,8 @@ import {vehicleMotion} from './vehicle-motion.js'
 import {park} from './vehicle-directory.js'
 import {installRoadDrivers,roadDriverId} from './road-drivers.js'
 import {districtLight} from './district-light.js'
+import {setupDaylight} from './daylight.js'
+import {headlights} from './headlights.js'
 import {setupWeather} from './weather.js'
 import {wetReflections} from './wet-reflection.js'
 import {drizzle} from './drizzle.js'
@@ -39,6 +41,7 @@ import {syncCharacterWeather} from './character-surface.js'
 import {photoMode} from './photo-mode.js'
 import {installUmbrellas} from './umbrellas.js'
 import {gardenLawn} from './garden-lawn.js'
+import {focusThroughLeaves} from './planting.js'
 import {sunsetCoffee} from './cafe.js'
 import {atCafe,cafeY} from './cafe-layout.js'
 
@@ -71,13 +74,13 @@ if(replay||drive)document.body.classList.add('clean')
 
 const touring=params.has('tour')
 const scripted=!!replay||drive||touring
+const daylight=setupDaylight(params,scripted||recording)
 const weather=setupWeather(scene,params,scripted||recording)
 syncCharacterWeather(weather)
 const light=atmosphere(scene)
 world(scene)
 scene.userData.updateLawn=gardenLawn(scene,height)
 scene.userData.updateCafe=sunsetCoffee(scene)
-districtLight(scene)
 const player=person(),cars=[],crowd=[],keys=new Set()
 player.userData.ground=ground
 scene.add(player)
@@ -105,6 +108,7 @@ function addCar(x,z,a,variant,color,auto=0){
  cars.push(c);pose(c)
 }
 seedDistrict({stress,touring,addCar,pedestrian,trafficSeed})
+scene.userData.updateHeadlights=headlights(scene,cars,player,ground)
 const updateCrowd=installCrowdRenderer(crowd)
 const updateDrivers=installRoadDrivers(scene,cars)
 const updateUmbrellas=installUmbrellas(scene,crowd)
@@ -284,7 +288,7 @@ const session=createRecorder({renderer,camera,scene,cars,player,build:BUILD_ID,s
   samples:context.getParameter(context.SAMPLES),
   maxTextureSize:context.getParameter(context.MAX_TEXTURE_SIZE),
   supportsFloatBuffer:!!context.getExtension('EXT_color_buffer_float'),
-  light:scene.userData.noon?'noon':'afternoon'
+  light:daylight.mode
  }:undefined
 })
 function updateAudio(focus=document.hasFocus()&&!paused&&!lost&&!document.hidden){
@@ -397,6 +401,7 @@ onkeydown=e=>{
  if(paused||lost||e.target.closest?.('button')&&keyCode(e)==='Space')return
  if(mapKey){e.preventDefault();atlas.toggle();return}
  if(!command)return
+ if(command==='KeyN')return daylight.cycle?.()
  if(command==='KeyV')return weather.cycle?.()
  if(command==='KeyP'){e.preventDefault();return openPhoto()}
  if(command.startsWith('Arrow')||command==='Space')e.preventDefault()
@@ -475,6 +480,7 @@ canvas.addEventListener('webglcontextrestored',()=>{
 })
 const held=(...list)=>list.some(k=>keys.has(k))
 function update(dt){
+ daylight.step(dt)
  weather.step(dt,time+dt)
  session?.beforeStep(keys,interact,pad)
  if(pad?.use)interact()
@@ -591,6 +597,7 @@ function update(dt){
  session?.afterStep({ride,transfer,speed,yaw,pitch,steering,tram})
 }
 let finish
+districtLight(scene)
 const reflect=streetReflections(renderer,scene,camera,cars)
 const updateFootShadows=footShadows(scene,player,crowd,ground)
 function drawFrame(){
@@ -604,6 +611,10 @@ function drawFrame(){
  updateFootShadows(camera,!!(ride||tram.riding||transfer))
  renderer.info.reset()
  const car=ride||transfer?.car
+ const clearView=!replay&&!tram.riding&&!scope.active&&!tracking.atEye&&(!inside||!ride||photos?.active)
+ focusThroughLeaves(camera,clearView?(car?.p??player.position):null,!!car)
+ scene.userData.updateLamps(camera,time)
+ scene.userData.updateHeadlights(camera,time,ride)
  reflect(replay?null:car||nearest(14),car?.p??player.position)
  if(!photos?.active)drivingView.reflect(renderer,scene,ride)
  scene.userData.reflectBay(renderer,camera,photos?.active)

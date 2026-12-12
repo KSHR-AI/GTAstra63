@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {night} from './daylight.js'
 
 // The angled bay uses only the first 100px of atlas row 2. The remaining
 // space holds five interiors. Keep this painter independent of the city's
@@ -69,6 +70,12 @@ export function paintRooms(ctx,rect,fade,index) {
       rect(32,40,17,5,'#ba7745')
       rect(29,45,23,3,'#ffce7b')
       rect(31,48,19,2,'#ffedbe')
+    }
+    if(kind===0){
+      rect(53,108,2,35,'#534635')
+      rect(48,141,12,2,'#221c1a')
+      fade(45,91,18,21,'#eee0c8','#b99066')
+      rect(45,111,18,2,'#ffe9c0')
     }
     fade(0,0,80,36,'#111726d8','#17182100')
     fade(0,151,80,35,'#1d1e2100','#201c21be')
@@ -182,10 +189,19 @@ const fragment=`
     // with the same occupied rooms at every camera angle and frame.
     float occupied=1.-smoothstep(.052+.213*grey,.142+.213*grey,lamp);
     float shade=.55+.45*smoothstep(.006,.097,min(margin.x,margin.y));
+    vec2 footprint=abs(dx)+abs(dy);
+    float aa=clamp(max(footprint.x,footprint.y)*.5,.003,.05);
     vec3 room;
     if(storefront){
       room=mix(outgoingLight,diffuseColor.rgb,.48+.24*grey);
       room*=vec3(1.08,1.,.93);
+      if(windowNight>0.){
+        vec2 pool=(pane-vec2(pixel.x<200.?.293:.697,.284))*vec2(2.75,3.5);
+        float lampCone=pixel.x>211. && pixel.x<301. ? .28 : 1./(1.+dot(pool,pool));
+        vec3 stock=diffuseColor.rgb*vec3(1.32,1.01,.69)*(.54+1.17*lampCone);
+        stock+=vec3(1.,.51,.198)*lampCone*(.078+smoothstep(.42,.72,diffuseColor.g)*1.82);
+        room=mix(room,stock,windowNight);
+      }
     }else{
       vec3 n=transformNormalByInverseViewMatrix(normal,viewMatrix);
       vec3 dir=transformDirectionByInverseViewMatrix(eye,viewMatrix);
@@ -199,31 +215,83 @@ const fragment=`
       vec3 decor=textureGrad(map,sampleAt,dx*extent,dy*extent).rgb;
       room=decor*mix(vec3(.29,.315,.34),vec3(1.37,.835,.421),occupied);
       room+=occupied*vec3(.077,.036,.012);
+      if(windowNight>0.){
+        // Office rows share a ceiling finish. Within the row, occupied
+        // suites keep separate lights, falloff and lowered blinds.
+        float suite=fract(level*.381966+vCity.x*5.137+vCity.z);
+        float tint=fract(7.831*key+.3531);
+        float power=.68+.66*fract(23.73*key);
+        vec3 unlit=decor*vec3(.013,.028,.057);
+        vec3 lit;
+        if(tile==1. && cityCount>4.5){
+          float on=1.-smoothstep(.28+.41*suite,.38+.41*suite,lamp);
+          vec3 fluorescent=mix(vec3(1.,.64,.335),vec3(.51,.791,1.),smoothstep(.33,.53,suite+.23*tint));
+          float ceiling=1.-smoothstep(.255,.306,behind.y);
+          float strip=abs(behind.y-.159-(behind.x-.5)*offset.y*.055);
+          float fixture=1.-smoothstep(.024-aa,.024+aa,strip);
+          fixture*=smoothstep(.089,.15,min(behind.x,1.-behind.x));
+          float divider=step(.72,tint)*smoothstep(.25,.39,behind.y);
+          float blind=1.-smoothstep(.012,.06,behind.y-.45*step(.87,tint));
+          float slats=.48+.12*cos(behind.y*109.)*(1.-smoothstep(.007,.038,aa));
+          float wall=mix(.117,.27,ceiling)+fixture*1.73;
+          wall=mix(wall,slats,blind);
+          lit=fluorescent*on*power*(wall+.482*decor)*(1.-.69*divider);
+        }else{
+          float on=1.-smoothstep(.413,.513,lamp);
+          vec3 bulb=mix(vec3(1.,.527,.224),vec3(.481,.734,1.),smoothstep(.716,.827,tint));
+          float kind=floor(key*5.);
+          vec2 source=(kind==1. || kind==3.)?vec2(.501,.227):vec2(.678,.544);
+          vec2 d=(behind-source)*vec2(4.,6.);
+          float falloff=1./(1.+dot(d,d));
+          lit=bulb*power*on*(.035+.18*falloff+decor*(.85+1.78*falloff));
+          lit+=bulb*power*on*falloff*smoothstep(.44,.836,decor.g)*1.88;
+        }
+        room=mix(room,unlit+lit,windowNight);
+      }
       room*=mix(.24,1.,smoothstep(-.08,.034,min(edge.x,edge.y)));
     }
     vec3 tint=mix(vec3(.89,.99,1.09),vec3(.69,.86,1.),grey);
+    // The IBL path already applies the animated environment intensity.
+    // Give its residual reflection a cooler hue than the room behind it.
+    tint*=mix(vec3(1.),vec3(.48,.74,1.),windowNight);
     vec3 windowColor=room*(1.-.72*glaze)+glass*tint*(.245+.96*glaze+.116*wear);
     if(!storefront){
       float bar=min(abs(pane.x-.5),abs(pane.y-.38)*1.58);
-      vec2 footprint=abs(dx)+abs(dy);
-      float aa=clamp(max(footprint.x,footprint.y)*.5,.003,.05);
       float frame=1.-smoothstep(.017-aa,.017+aa,bar);
-      windowColor=mix(windowColor,vec3(.217,.201,.165),frame);
+      vec3 sash=mix(vec3(.217,.201,.165),vec3(.013,.016,.021)+room*.041,windowNight);
+      windowColor=mix(windowColor,sash,frame);
     }
     outgoingLight=windowColor*shade;
   }else{
     // Restrained variations in masonry, whitewash and street damp.
     vec3 wash=mix(vec3(.79,.878,.961),vec3(1.102,.987,.856),vCity.x);
     outgoingLight*=wash*(1.-.126*wear*(1.-smoothstep(.35,5.,vCity.y)));
+    if(windowNight>0.){
+      if(storefront && pixel.y<48.){
+        float letters=smoothstep(.21,.675,diffuseColor.g);
+        outgoingLight+=windowNight*(diffuseColor.rgb*.354+vec3(1.17,.781,.351)*letters);
+      }else if(tile>4. && vCity.y<cityBase+3.31){
+        if(cityShop){
+          float spill=smoothstep(.15,1.67,vCity.y-cityBase);
+          outgoingLight+=windowNight*diffuseColor.rgb*vec3(.19,.104,.052)*spill;
+        }else{
+          vec3 opal=abs(vColor.rgb-vec3(1.,.65837,.32778));
+          if(max(max(opal.r,opal.g),opal.b)<.001)
+            outgoingLight+=windowNight*vec3(2.32,1.18,.381);
+        }
+      }
+    }
   }
   #include <opaque_fragment>
 `
 
 export function cityMaterial(map,shop,downtown,base,rise,weather={}){
   const material=new T.MeshLambertMaterial({map,vertexColors:true})
+  material.userData.nightReflection=true
   material.onBeforeCompile=shader=>{
     const zero=new T.Uniform(0)
     Object.assign(shader.uniforms,{
+      windowNight:night,
       cityShop:new T.Uniform(shop),cityCount:new T.Uniform(downtown?5:4),
       cityBase:new T.Uniform(base),cityRise:new T.Uniform(rise),
       cityRain:weather.rain??zero,cityWet:weather.wet??zero,
@@ -232,6 +300,7 @@ export function cityMaterial(map,shop,downtown,base,rise,weather={}){
     shader.vertexShader='varying vec3 vCity;\n'+shader.vertexShader.replace('#include <begin_vertex>',vertex)
     shader.fragmentShader=`
       varying vec3 vCity;
+      uniform float windowNight;
       uniform bool cityShop;
       uniform float cityCount,cityBase,cityRise,cityRain,cityWet,cityMist,cityCloud;
     `+shader.fragmentShader.replace('#include <opaque_fragment>',fragment)

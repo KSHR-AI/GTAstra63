@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {night} from './daylight.js'
 
 // Layout in pixels. The lower half holds four recessed display interiors.
 // All lettering and poster art is drawn once, including the little spine labels.
@@ -222,11 +223,13 @@ function shopMap(){
 
 export function shopMaterial(environment){
   const matte=new T.MeshLambertMaterial({map:shopMap(),vertexColors:true})
+  matte.userData.nightReflection=true
   if(!environment)return matte
   matte.onBeforeCompile=shader=>{
     shader.uniforms.shopStreet={value:environment}
+    shader.uniforms.windowNight=night
     shader.fragmentShader=shader.fragmentShader
-      .replace('#include <common>','#include <common>\nuniform sampler2D shopStreet;')
+      .replace('#include <common>','#include <common>\nuniform sampler2D shopStreet;\nuniform float windowNight;')
       .replace('#include <opaque_fragment>',`
         vec2 dx=dFdx(vMapUv),dy=dFdy(vMapUv);
         if(vMapUv.y<.5) {
@@ -240,11 +243,56 @@ export function shopMaterial(environment){
           vec2 behind=pane+offset;
           vec2 edge=min(behind,1.-behind);
           vec2 room=(floor(cell)+clamp(behind,.017,.983))*vec2(.5,.25);
-          vec3 display=textureGrad(map,room,dx,dy).rgb*vColor.rgb;
+          vec3 stock=textureGrad(map,room,dx,dy).rgb;
+          vec3 display=stock*vColor.rgb;
           vec3 street=textureLod(shopStreet,equirectUv(reflect(gaze,n)),1.).rgb;
           float fresnel=pow(1.-facing,4.);
-          display*=mix(.13,.72,smoothstep(-.09,.015,min(edge.x,edge.y)));
+          float reveal=smoothstep(-.09,.015,min(edge.x,edge.y));
+          display*=mix(.13,.72,reveal);
+          if(windowNight>0.){
+            bool upstairs=cell.x>1. && cell.y<1.;
+            // The three shop windows share ceiling lamps at either end.
+            // The more domestic room above has a single shaded pendant.
+            vec2 source=upstairs ? vec2(.56,.38):vec2(behind.x<.5?.165:.836,.8);
+            vec2 delta=(behind-source)*(upstairs?4.37:7.1);
+            float glow=1./(1.+dot(delta,delta));
+            float lit=upstairs?smoothstep(.04,.44,vColor.r):1.;
+            vec3 lamp=upstairs?vec3(1.,.543,.267):vec3(1.,.731,.456);
+            vec3 evening=stock*(.019+lit*lamp*(.97+1.2*glow));
+            evening+=lit*lamp*(.045+glow*(.186+smoothstep(.42,.811,stock.g)*2.43));
+            display=mix(display,evening*mix(.13,1.,reveal),windowNight);
+            street*=mix(vec3(1.),vec3(.029,.063,.127),windowNight);
+          }
           outgoingLight=display*(1.-.83*fresnel)+street*(.126+.52*fresnel);
+        }else if(windowNight>0.){
+          vec2 px=vec2(vMapUv.x,1.-vMapUv.y)*vec2(1024.,2048.);
+          vec3 paint=diffuseColor.rgb;
+          if(px.y<384. || (px.y<640. && px.x>512.)){
+            bool blade=px.x>768. && px.y<384.;
+            float shop=px.y>=384.?floor((px.y-384.)/85.):
+                       blade?floor((px.x-768.)/85.):floor(px.y/128.);
+            vec3 neon=shop<.5?(blade?vec3(1.,.085,.028):vec3(.056,.843,.987)):
+                      shop<1.5?vec3(1.,.237,.048):vec3(.086,.81,.523);
+            // A broad halo under an incandescent stroke. Read the soft
+            // halo from the existing mip chain to keep the neon legible
+            // at a distance without blurring the letters themselves.
+            float halo=textureLod(map,vMapUv,3.65).g;
+            float letters=smoothstep(.16,.585,paint.g);
+            vec3 tube=mix(neon,vec3(1.,.817,.491),blade?.61:.8);
+            outgoingLight+=windowNight*(paint*.57+neon*halo*.88+tube*letters*(blade?2.49:1.71));
+          }else if(px.y<640.){
+            // Framed one-sheets and small OPEN / PUSH plaques.
+            float strength=px.x<256.?.97:.47+.68*smoothstep(.16,.58,paint.g);
+            outgoingLight+=windowNight*paint*vec3(1.,.879,.686)*strength;
+          }else if(px.y>896. && px.x<512.){
+            float vignette=smoothstep(.0,.13,min(fract(px.y/128.),1.-fract(px.y/128.)));
+            outgoingLight+=windowNight*paint*vec3(1.49,1.217,.863)*(.68+.32*vignette);
+          }else if(px.y>896. && px.x>896. && vColor.r>1.6){
+            // Individual incandescent bulbs along the Paloma marquee.
+            outgoingLight+=windowNight*vec3(4.65,2.72,.82);
+          }else if(px.y>896. && px.x<768.){
+            outgoingLight+=windowNight*paint*vec3(.216,.122,.054);
+          }
         }
         #include <opaque_fragment>`)
   }

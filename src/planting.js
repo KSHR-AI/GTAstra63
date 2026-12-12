@@ -5,6 +5,35 @@ import {leaflets,palmBark,broadleaf,bark} from './treeTextures.js'
 
 const PI = Math.PI
 
+// Only clear the sightline from the follow camera to the player. Reflections,
+// lookouts, shadows and the view beyond the player keep the whole canopy.
+const subjects=new WeakMap()
+export function focusThroughLeaves(camera,position,driving){
+  if(!position){subjects.delete(camera);return}
+  let subject=subjects.get(camera)
+  if(!subject)subjects.set(camera,subject=new T.Vector4())
+  subject.set(position.x,position.y+(driving?.85:1.04),position.z,driving?1.43:.78)
+}
+
+const sightline=`
+  if(leafSubject.w>0. && vViewPosition.z<12.){
+    vec3 ray=leafSubject.xyz;
+    float t=dot(-vViewPosition,ray)/max(.01,dot(ray,ray));
+    if(t<1.02){
+      vec3 separation=vViewPosition+ray*max(0.,t);
+      separation.y*=.72;
+      float radius=mix(.68,leafSubject.w,clamp(t,0.,1.));
+      float edge=length(separation)/radius;
+      float strength=1.-smoothstep(.86,1.02,t);
+      float fade=strength*(1.-smoothstep(.71,1.22,edge));
+      // Use the same coverage in overlapping cards so a dense bush can't
+      // close the opening. Stable screen noise softens the outer edge.
+      float threshold=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+      if(threshold<fade)discard;
+    }
+  }
+`
+
 // Share this clock across the planted beds and the palm crowns. Flex the tips
 // more than the roots and let a wind front travel along the street.
 function foliage(map) {
@@ -12,11 +41,20 @@ function foliage(map) {
     map, alphaTest: .24, side: T.DoubleSide, alphaToCoverage: true
   })
   const seconds = new T.Uniform(0)
-  material.onBeforeRender = (_,scene) => {
+  const sight=new T.Vector4(0,0,0,0)
+  material.onBeforeRender = (_,scene,camera) => {
     seconds.value = scene.userData.seconds ?? scene.userData.skyClock?.value ?? performance.now() / 1000
+    const subject=subjects.get(camera)
+    if(subject){
+      sight.set(subject.x,subject.y,subject.z,1).applyMatrix4(camera.matrixWorldInverse)
+      sight.w=subject.w
+    }else sight.w=0
   }
   material.onBeforeCompile = shader => {
     shader.uniforms.breezeTime = seconds
+    shader.uniforms.leafSubject = {value:sight}
+    shader.fragmentShader='uniform vec4 leafSubject;\n'+shader.fragmentShader.replace(
+      '#include <alphatest_fragment>','#include <alphatest_fragment>\n'+sightline)
     shader.vertexShader = 'uniform float breezeTime;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>', `
       #include <begin_vertex>

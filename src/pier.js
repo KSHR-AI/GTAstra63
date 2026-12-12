@@ -1,9 +1,12 @@
 import {stands} from './lookout.js'
 import * as T from 'three'
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {record} from './obstacles.js'
 import {deckGeometry,plankMap,saltPatina} from './pier-deck.js'
 import {pierFittings} from './pier-fittings.js'
 import {signalFlags} from './pier-flags.js'
+import {lightScatter,pierLighting} from './wharf-light.js'
+import {night} from './daylight.js'
 
 // Painted signage and the deck atlas are generated once. Wood grain follows
 // the full length of each board, with staggered seams and paired fasteners.
@@ -111,7 +114,13 @@ export function pier(scene,concrete) {
   const round=batch(new T.CylinderGeometry(1,1,1,8))
   const line=batch(new T.CylinderGeometry(1,1,1,5,1,true))
   const taper=batch(new T.CylinderGeometry(.18,1,1,10))
-  const lampGlass=batch(new T.CylinderGeometry(1,.72,1,8),new T.MeshStandardMaterial({emissive:0xffb14e,emissiveIntensity:1.35}))
+  const lantern=new T.MeshStandardMaterial({emissive:0xffb14e,emissiveIntensity:1.35})
+  const lampGlass=batch(new T.CylinderGeometry(1,.72,1,8),lantern)
+  const globes=[]
+  function bulb(x,y,z,r,h,reach){
+    lampGlass(x,y,z,r,h,r,cream)
+    globes.push([x,y,z,reach])
+  }
   const lifeRing=batch(new T.TorusGeometry(.34,.077,6,24))
   function cable(a,b,r,color) {
     const start=new V(...a), end=new V(...b), mid=start.clone().lerp(end,.5)
@@ -125,7 +134,7 @@ export function pier(scene,concrete) {
     round(x,.52,z,.17,.8,.17,iron)
     round(x,2.4,z,.08,3.2,.08,iron)
     for(const y of [.25,.87,3.64])round(x,y,z,.19,.085,.19,band)
-    lampGlass(x,3.98,z,.24,.57,.24,cream)
+    bulb(x,3.98,z,.24,.57,2.18)
     round(x,3.683,z,.219,.081,.219,iron)
     round(x,4.247,z,.294,.08,.294,iron)
     if(z<-300)for(let j=0;j<6;j++){
@@ -160,7 +169,12 @@ export function pier(scene,concrete) {
   const promenade=new T.PlaneGeometry(600,14)
   const uv=promenade.getAttribute('uv')
   for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*600,uv.getY(i)*14)
-  const pavement=new T.Mesh(promenade,concrete)
+  // The rest of the city also uses this concrete. Preserve the wet
+  // surface pass on a local copy before attaching waterfront lighting.
+  const apron=concrete.clone()
+  apron.onBeforeCompile=concrete.onBeforeCompile
+  apron.customProgramCacheKey=()=>concrete.customProgramCacheKey()
+  const pavement=new T.Mesh(promenade,apron)
   pavement.rotation.x=-Math.PI/2
   pavement.position.set(0,.15,-293)
   pavement.receiveShadow=true
@@ -190,10 +204,19 @@ export function pier(scene,concrete) {
   group.add(deck)
 
   // An industrial gateway frames the water, leaving the roadway clear.
-  const sign=new T.Mesh(new T.PlaneGeometry(8,1.5),new T.MeshStandardMaterial({map:wharfSign()}))
-  sign.position.set(0,5.65,-299.8)
+  const faces=[-1,1].map(s=>new T.PlaneGeometry(8,1.5).rotateY(s<0?Math.PI:0).translate(0,0,s*.2))
+  const sign=new T.Mesh(mergeGeometries(faces),new T.MeshStandardMaterial({map:wharfSign()}))
+  sign.position.set(0,5.65,-300)
   box(0,5.65,-300,8.16,1.62,.33,iron)
   group.add(sign)
+  for(const x of [-2.86,0,2.86])for(const s of [-1,1]){
+    cable([x,6.39,-300+s*.05],[x,6.82,-300+s*.17],.033,band)
+    cable([x,6.82,-300+s*.17],[x,6.82,-300+s*.63],.033,band)
+    cable([x,6.82,-300+s*.63],[x,6.67,-300+s*.72],.033,band)
+    taper(x,6.63,-300+s*.72,.242,.141,.242,iron)
+    bulb(x,6.515,-300+s*.72,.129,.094,.85)
+  }
+  for(const z of [-318.1,-316.58])bulb(6.128,2.056,z,.073,.116,.51)
   for(const y of [5.1,6.2])box(0,y,-300,14,.14,.15,iron)
   for(const {x,z} of stands)binoculars(x,z,Math.sign(x))
   for(const side of [-1,1]){
@@ -250,10 +273,19 @@ export function pier(scene,concrete) {
   for(const y of [.55,1.16])box(0,y,-369.3,15.24,.11,.12,timber)
   for(let i=-3;i<=3;i++)round(i*1.95,-.5,-369.3,.12,3.55,.12,timber)
 
-  signalFlags(scene,group,surface,cable)
+  signalFlags(scene,group,surface,cable,(x,y,z)=>{
+    line(x,y-.052,z,.023,.104,.023,iron)
+    bulb(x,y-.138,z,.049,.089,.67)
+  })
   pierFittings(group,{surface,batch,box,round,cable,patina})
   for(const add of [box,round,line,taper,lampGlass,lifeRing])add.commit()
   group.userData.baySilhouette=silhouette
+  pierLighting(group,lantern,deck.material,scene.userData.weather?.wet)
+  const glow=lightScatter(group,globes.length,'Wharf lamp halos')
+  globes.forEach(([x,y,z,r],i)=>{
+    glow.positions.setXYZ(i,x,y,z)
+    glow.lights.setXYZW(i,1,.487,.174,r)
+  })
 
   // Keep the gateway and pier silhouette in the downhill view. Only resolve
   // individual plank bevels and fittings near the water.
@@ -261,6 +293,7 @@ export function pier(scene,concrete) {
   let lastX=Infinity,lastZ=Infinity,lastAir,wasClose
   scene.onBeforeRender=function(renderer,scene,camera,...rest){
     previous.call(this,renderer,scene,camera,...rest)
+    glow.points.visible=night.value>0
     const {x,z}=camera.position,air=scene.userData.graphics?.name==='air'
     if(lastAir===air && (lastX-x)**2+(lastZ-z)**2<1)return
     const close=x*x+Math.max(0,Math.abs(z+335)-35)**2 < (air?81:114)**2

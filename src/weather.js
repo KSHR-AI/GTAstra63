@@ -64,26 +64,32 @@ export function setupWeather(scene,params,scripted){
   if(!scripted)try{saved=localStorage.getItem(preference)}catch{}
   const state=districtWeather(chooseWeather(params.get('weather'),saved,scripted))
   scene.userData.weather=state
-  if(scripted)return state
-  const choices=[...document.querySelectorAll('#conditions button')]
+  if(!scripted)bindConditions(state,params,'weather','conditions',()=>state.mode)
+  return state
+}
+
+let timer
+export function bindConditions(state,params,key,id,selected){
+  const group=document.getElementById(id)
+  const choices=[...group.querySelectorAll('button')]
   function mark(){
-    for(const button of choices)button.setAttribute('aria-pressed',String(button.dataset.sky===state.mode))
+    for(const button of choices)button.setAttribute('aria-pressed',String(button.dataset.sky===selected()))
   }
   const status=document.querySelector('#forecast')
-  let timer
   function change(mode){
     if(!state.transition(mode))return
     mark()
-    try{localStorage.setItem(preference,mode)}catch{}
-    if(params.has('weather')){
+    try{localStorage.setItem('astra.'+key,state.mode)}catch{}
+    if(params.has(key)){
       try{
         const url=new URL(location.href)
-        url.searchParams.set('weather',mode)
+        url.searchParams.set(key,state.mode)
         history.replaceState(history.state,'',url)
       }catch{} // Some local-file tabs allow only fragment changes.
     }
     clearTimeout(timer)
     if(!document.getElementById('settings').open){
+      status.dataset.label=group.getAttribute('aria-label')
       status.textContent=choices.find(b=>b.dataset.sky===mode).textContent.trim()
       status.hidden=false
       timer=setTimeout(()=>{status.hidden=true},2100)
@@ -91,9 +97,8 @@ export function setupWeather(scene,params,scripted){
   }
   for(const button of choices)button.onclick=()=>change(button.dataset.sky)
   state.cycle=()=>{
-    const i=choices.findIndex(b=>b.dataset.sky===state.mode)
+    const i=choices.findIndex(b=>b.dataset.sky===selected())
     change(choices[(i+1)%choices.length].dataset.sky)
   }
   mark()
-  return state
 }

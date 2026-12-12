@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {weathering} from './street-grit.js'
+import {cafeLight,shopLamps} from './cafe-light.js'
 
 // R and G are perceptual roughness and metalness. B selects a texture
 // channel. The last byte is the strength of the incandescent surfaces.
@@ -60,7 +61,7 @@ const finish=`
     diffuseColor.rgb*=1.+bump*.30;
     bump+=smoothstep(.001,.016,seal)*.5;
   }
-  totalEmissiveRadiance+=diffuseColor.rgb*shopSurface.a*3.2;
+  totalEmissiveRadiance+=diffuseColor.rgb*shopSurface.a*(3.2+1.61*evening());
 `
 
 // A diffuse light field shared by the whole room. Direct sunset and its
@@ -89,6 +90,7 @@ const light=`
       ao*=1.-.68*max(contact,boothShadow);
     }
     vec3 lightPool=vec3(1.,.64,.32)*(bulb*2.6+.51*back+.11*deep);
+    if(cafeNight>0.)lightPool=mix(lightPool,roomLight(p,N),evening());
     reflectedLight.indirectDiffuse*=bounce*ao;
     reflectedLight.indirectDiffuse+=diffuseColor.rgb*lightPool*ao*(1.-metalnessFactor);
     reflectedLight.indirectSpecular*=mix(vec3(.82),vec3(.66,.44,.30),deep)*ao;
@@ -98,9 +100,26 @@ const light=`
       vec3 R=vec3(ray.z,ray.y,-ray.x);
       float lamp=pow(max(.0,dot(normalize(L),R)),67.);
       float sky=max(0.,R.z+.27)*smoothstep(.0,.36,1.-abs(R.y));
-      reflectedLight.indirectSpecular+=material.specularColor*
+      reflectedLight.indirectSpecular+=(1.-evening())*material.specularColor*
         (lamp*vec3(3.2,2.4,1.58)+sky*vec3(.76,.86,1.0));
     }
+    if(cafeNight>0. && (kind==6 || kind==3 || kind==5)){
+      vec3 r=shopDir(reflect(-geometryViewDir,normal));
+      float reflected=lampImages(p,r,kind==5?.024:.009);
+      reflectedLight.indirectSpecular+=material.specularColor*ao*evening()*reflected*vec3(3.4,2.23,1.12);
+    }
+  }
+  if(cafeNight>0. && p.z>-.28 && p.y<6.1){
+    vec3 q=shopPoint(vViewPosition);
+    vec3 light=streetLight(q)*smoothstep(-.28,-.08,p.z)*(1.-smoothstep(5.53,6.1,p.y));
+    // Match the falloff on the surrounding sidewalk at the ramp's lip.
+    if(kind==1 && p.z>.0 && p.y<.02){
+      vec3 ray=vec3(0.,2.02,.4)-q;
+      float power=.72*(.4+.75*max(.0,dot(normalize(ray),shopNormal)))/(1.+.42*dot(ray,ray));
+      light=vec3(1.,.59,.30)*power*(1.-smoothstep(1.,4.5,abs(q.x)));
+    }
+    reflectedLight.indirectDiffuse+=light*evening()*diffuseColor.rgb*(1.-metalnessFactor);
+    reflectedLight.indirectSpecular+=light*evening()*material.specularColor*.61;
   }
 `
 
@@ -109,6 +128,7 @@ export function cafeMaterials(){
   solid.name='Sunset Coffee • millwork and inlays'
   const texture=grain()
   solid.onBeforeCompile=shader=>{
+    cafeLight(shader,shopLamps)
     shader.uniforms.cafeGrain={value:texture}
     const vary='varying vec3 shopCoord,shopNormal; varying vec4 shopSurface;\n'
     shader.vertexShader=vary+'attribute vec4 finish;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
@@ -128,10 +148,19 @@ export function cafeMaterials(){
   glass.name='Sunset Coffee • plate glass'
   glass.forceSinglePass=true
   glass.onBeforeCompile=shader=>{
+    cafeLight(shader,shopLamps)
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
       float glancing=1.-abs(dot(normalize(vViewPosition),normal));
       diffuseColor.a+=.43*glancing*glancing;
       outgoingLight+=reflectedLight.indirectSpecular*1.6;
+      if(cafeNight>0.){
+        vec3 p=shopPoint(vViewPosition);
+        vec3 ray=shopDir(reflect(-geometryViewDir,normal));
+        float opal=lampImages(p,ray,.004);
+        vec3 toDoor=vec3(sign(p.x)*1.02,2.088,.397)-p;
+        float lantern=glint(toDoor,ray,.008);
+        outgoingLight+=evening()*vec3(1.,.675,.34)*(.093+2.13*opal+1.78*lantern);
+      }
       #include <opaque_fragment>
     `)
   }

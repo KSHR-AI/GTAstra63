@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {lightSign} from './cafe-light.js'
 
 const wine=0x672531,oxblood=0x491c24,claret=0x8e3939,shadow=0x28191c
 const cream=0xffe4b7,linen=0xeee0bf,brass=0xe9ae58,bronze=0x8f572c,iron=0x392f2f
@@ -158,6 +159,7 @@ function lettering(root){
     g.setIndex(indices)
     g.computeVertexNormals()
     const mat=new T.MeshStandardMaterial({map:paint(),alphaTest:.42,roughness:.56,metalness:.14})
+    mat.onBeforeCompile=lightSign
     const mesh=new T.Mesh(g,mat)
     mesh.name='Sunset Coffee · sign painting'
     mesh.receiveShadow=true

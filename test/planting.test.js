@@ -4,6 +4,7 @@ import * as T from 'three'
 import {frondMesh,palmMesh,sprayMesh} from '../src/treeMesh.js'
 import {height} from '../src/street-surface.js'
 import {props} from '../src/props.js'
+import {focusThroughLeaves} from '../src/planting.js'
 
 test('tree meshes have valid faces, normals and cutout coordinates',()=>{
   const a=new T.Vector3(), b=new T.Vector3(), c=new T.Vector3()
@@ -58,6 +59,26 @@ test('Air trims distant foliage and preserves three full crowns above the Hyde c
   const palm=scene.children.find(m=>m.geometry.name==='Date palm frond')
   const spear=scene.children.find(m=>m.geometry.name==='Palm spear')
   const spray=scene.children.find(m=>m.geometry.name==='Broadleaf spray')
+  // A mirror pass must leave the real tree canopy intact. Then the main
+  // camera should recover the subject without allocating another material.
+  const shader={...T.ShaderLib.lambert,uniforms:{}}
+  spray.material.onBeforeCompile(shader)
+  const sight=shader.uniforms.leafSubject.value
+  const target=new T.Vector3(-1.6,height(-1.6,74),74)
+  focusThroughLeaves(camera,target,false)
+  spray.material.onBeforeRender(null,scene,camera)
+  const eye=new T.Vector3().copy(sight).applyMatrix4(camera.matrixWorld)
+  assert.ok(eye.distanceTo(target.clone().add(new T.Vector3(0,1.04,0)))<1e-5)
+  const onFoot=sight.w
+  assert.ok(onFoot>0)
+  spray.material.onBeforeRender(null,scene,camera.clone())
+  assert.equal(sight.w,0)
+  focusThroughLeaves(camera,target,true)
+  spray.material.onBeforeRender(null,scene,camera)
+  assert.ok(sight.w>onFoot)
+  focusThroughLeaves(camera,null)
+  spray.material.onBeforeRender(null,scene,camera)
+  assert.equal(sight.w,0)
   const matrix=new T.Matrix4(),v=new T.Vector3()
   function sample(name){
     scene.userData.graphics={name}

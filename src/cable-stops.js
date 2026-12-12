@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { cableStops } from './cable-line.js'
 import { record } from './obstacles.js'
 import { height, pavementRise } from './street-surface.js'
+import { enamelMaterial } from './street-lamps.js'
 
 const x = -8.65, yaw = -.6, radius = .147
 const plateY = 2.27, discY = 2.777, discRadius = .278, width = 1.036, heightOfPlate = .41
@@ -118,9 +119,9 @@ export function cableMarkers(scene){
   })
   // Keep the enamel in front of its brass backing at long sightlines, where
   // the depth buffer can no longer resolve the millimetre of separation.
-  const signs=new T.Mesh(mergeGeometries(faces),new T.MeshBasicMaterial({
-    map,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2
-  }))
+  const panelsGeometry=mergeGeometries(faces)
+  const signs=new T.Mesh(panelsGeometry,enamelMaterial(panelsGeometry,map))
+  Object.assign(signs.material,{polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2})
   signs.name='Hyde cable car signs'
   scene.add(posts,signs)
 }

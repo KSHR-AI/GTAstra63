@@ -60,10 +60,30 @@ function trip(stress) {
     }
   })
   const traffic = createTraffic({cars,crowd,pose,tram,seed:630})
+  // Exercise the appended parking spaces with the same live street
+  // fixtures and traffic as the drive, including a coach alongside Hyde.
+  const additions = cars.slice(stress ? 114 : 60)
+  assert.equal(additions.length,18)
+  for (const c of additions) {
+    const {x,z} = c.p, s = Math.sin(c.a), k = Math.cos(c.a)
+    const coach = {p:{x:tram.p.x,z}}
+    const along = Math.abs(s)>.5 ? x : z
+    assert.ok(Math.abs(along-60*Math.round(along/60))>18.23,'clear of red curb')
+    assert.ok(!c.auto && !wall(x,z,2.2,c.a))
+    for (const side of [-1,1]) {
+      assert.ok(!traffic.blocked({x:x+side*s,z:z-side*k},c),'room to pull out')
+      const from = {x:x+3*side*k,z:z+3*side*s}
+      const route = passage(c,from,cars,clearance,coach)
+      assert.equal(route?.side,side,'door access at '+x+', '+z)
+      for (let t=-.4; t<=1.2; t+=.1) {
+        assert.ok(!wall(x+2.18*side*k-t*s,z+2.18*side*s+t*k,.4))
+      }
+    }
+  }
   const camera = new PerspectiveCamera(60,16/9,.06,2000), tracking = followCamera(camera)
   const previous = new Vector3()
   tracking.reset(true)
-  const keys = new Set(), play = createWharfDrive(), coupe = cars[0], wagon = cars.at(-1)
+  const keys = new Set(), play = createWharfDrive(), coupe = cars[0], wagon = cars[stress ? 113 : 59]
   const presses = [], completed = [], crossings = [], samples = []
   let yaw = 0, speed = 0, steering = 0, time = 0, ride = null, transfer = null
   assert.equal(wagon.variant,2)

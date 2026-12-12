@@ -59,7 +59,7 @@ test('120-second wharf trace preserves the hill opening and records all four doo
 
 async function fixture(actors) {
   const trace = await capture(actors)
-  const wagon = trace.vehicles.at(-1).id
+  const wagon = actors === 2 ? 113 : 59
   const samples = new Set(trace.poses.map(p=>p.step))
   for (const step of [31,116,2431,2529,4281,4369,5798,5895]) samples.add(step)
   const poses = [...samples].sort((a,b)=>a-b).map(step => {
@@ -98,6 +98,10 @@ test('wharf checker validates the correct wagon at each density without grading 
     assert.deepEqual(checked.transfers.map(p=>p.step),[31,2431,4281,5798])
     assert.equal(checked.maxTireGapM,.02)
     assert.ok(checked.diagnostic.includes('wharf round trip'))
+    // Earlier captures used the same traffic IDs before parking expanded.
+    const older = checkDrive({...report,vehicles:report.vehicles.slice(0,wagon+1)})
+    assert.deepEqual(older.missing,[])
+    assert.deepEqual(older.failures,[])
   }
 })
 
@@ -121,7 +125,7 @@ test('an empty warning list cannot hide an invalid vehicle change, route or reco
   for (const damage of [
     r=>r.inputs.splice(8,1),
     r=>r.vehicles.pop(),
-    r=>r.vehicles.at(-1).variant=0,
+    r=>r.vehicles[59].variant=0,
     r=>r.poses.find(p=>p.step===4281).step++,
     r=>r.poses.find(p=>p.step===4369).vehicle.id=0,
     r=>r.poses.find(p=>p.step===5798).visible=false,

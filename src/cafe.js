@@ -9,6 +9,8 @@ import {cafeEquipment} from './cafe-equipment.js'
 import {cafeSeating} from './cafe-seating.js'
 import {cafePrints} from './cafe-prints.js'
 import {cafeBarista} from './cafe-barista.js'
+import {night} from './daylight.js'
+import {lightScatter} from './wharf-light.js'
 
 const walnut=0x613423,brass=0xcf9344,trim=0x402625,cream=0xeddeb9
 
@@ -33,7 +35,7 @@ function ramp({add,box}){
   box('brass',brass,0,.004,.004,1.842,.008,.064)
 }
 
-function pendant({cyl,oval},x,y,z,r){
+function pendant({cyl,oval},bulbs,x,y,z,r){
   const metal=0x85562d
   cyl('brass',metal,x,3.68,z,.145,.101,.10)
   cyl('metal',trim,x,(3.69+y)*.5,z,.016,.016,3.69-y,8)
@@ -43,10 +45,12 @@ function pendant({cyl,oval},x,y,z,r){
   cyl('brass',brass,x,y+.008,z,r+.021,r+.021,.022,28)
   cyl('glow',0xffdba7,x,y-.009,z,r,r*.95,.019,28)
   oval('glow',0xffdb9f,x,y-.016,z,r*1.2,.139,r*1.2)
+  bulbs.push([x,y-.05,z,r*3.8,.63])
 }
 
 function room(kit){
   const {box}=kit
+  const bulbs=[]
   box('tile',0xe4d3b6,0,-.048,-4.4,9.83,.096,8.8)
   box('wall',cream,0,3.789,-4.4,9.93,.078,8.8)
   box('wall',0x347164,0,1.54,-8.815,9.86,4.78,.23)
@@ -61,7 +65,10 @@ function room(kit){
       [3.564,brass,.014,.151],[3.65,trim,.161,.218],[3.713,cream,.077,.352]]){
       box(m===brass?'brass':'wood',m,4.82*s,y,-4.36,w*2,h,8.72)
     }
-    for(const z of [-1.8,-3.42])pendant(kit,3.61*s,2.49,z,.186)
+    for(const z of [-1.8,-3.42])pendant(kit,bulbs,3.61*s,2.49,z,.186)
+    bulbs.push([s*1.02,2.088,.397,.81,1.14])
+    for(const x of [1.53,3.72])bulbs.push([x*s,3.43,.153,.46,.67])
+    for(const x of [1.27,3.36])bulbs.push([x*s,4.38,x>2?1.239:.784,.53,.54])
     // A run of recessed ceiling panels with pencil-thin gilt mouldings.
     for(let i=1;i<=2;i++)box('wall',cream,s*(i-.5)*2.58,3.696,-4.4,.136,.109,8.68)
   }
@@ -69,14 +76,20 @@ function room(kit){
     box('wall',cream,0,3.689,z,9.5,.128,.148)
     box('brass',brass,0,3.624,z,9.36,.012,.019)
   }
-  for(const x of [-2.58,0,2.58])pendant(kit,x,2.68,-5.22,.287)
+  for(const x of [-2.58,0,2.58])pendant(kit,bulbs,x,2.68,-5.22,.287)
+  const glow=lightScatter(kit.root,bulbs.length,'Sunset Coffee • lamp halos')
+  bulbs.forEach(([x,y,z,r,gain],i)=>{
+    glow.positions.setXYZ(i,x,y,z)
+    glow.lights.setXYZW(i,gain,.49*gain,.155*gain,r)
+  })
+  return glow.points
 }
 
 export function sunsetCoffee(scene){
   const kit=cafeKit()
   const door=cafeFacade(kit)
   ramp(kit)
-  room(kit)
+  const glow=room(kit)
   const fittings=kit.child()
   cafeCounter(fittings)
   cafeEquipment(fittings)
@@ -100,6 +113,7 @@ export function sunsetCoffee(scene){
   return (camera,t,walker)=>{
     const {x,z}=camera.position
     const distanceSq=(x-cafeX)**2+(z-cafeZ)**2
+    glow.visible=night.value>.001 && distanceSq<92**2
     door.rotation.y=walker ? doorAngle(walker.x,walker.z):0
     fittings.root.visible=x<cafeX+9 && distanceSq<37**2
     staff.visible=distanceSq<23**2

@@ -76,6 +76,13 @@
   <div class="preferences">
     <div id="pack" hidden>Local copy <output aria-live="polite"></output></div>
     <div>Graphics <button id="quality">Max</button></div>
+    <div id="lighting" role="group" aria-label="Time of day">
+      <span>Time of day <kbd>N</kbd></span>
+      <span>
+        <button data-sky="day"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 17h20M5 21h14M6 17a6 6 0 0 1 12 0M12 3v4M2 7l3 3M22 7l-3 3"/></svg>Day</button>
+        <button data-sky="night"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 14a9 9 0 0 1-10.7-11A9.2 9.2 0 1 0 20.6 14ZM18 3v5M15.5 5.5h5"/></svg>Night</button>
+      </span>
+    </div>
     <div id="conditions" role="group" aria-label="Weather">
       <span>Weather <kbd>V</kbd></span>
       <span>

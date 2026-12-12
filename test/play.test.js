@@ -195,6 +195,8 @@ test('adding map, cockpit, cable, weather and photo shortcuts preserves previous
  delete old.KeyT
  delete old.KeyV
  delete old.KeyP
+ delete old.KeyN
+ old.KeyW='KeyN'
  old.KeyS='KeyP'
  old.KeyX='KeyV'
  old.KeyA='KeyM'
@@ -202,6 +204,6 @@ test('adding map, cockpit, cable, weather and photo shortcuts preserves previous
  old.KeyE='KeyT'
  const settings=preferences({mapping:old})
  for(const [key,value] of Object.entries(old))assert.equal(settings.mapping[key],value)
- assert.equal(new Set(Object.values(settings.mapping)).size,14)
+ assert.equal(new Set(Object.values(settings.mapping)).size,15)
  assert.deepEqual(preferences(settings),settings)
 })

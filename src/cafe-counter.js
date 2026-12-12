@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {lightPaper} from './cafe-light.js'
 
 const walnut=0x6c3521, stain=0x3a2019, moulding=0x8c4d2a, brass=0xc19049
 const gold=0xf3c873, enamel=0x174841, jade=0x23615a, cream=0xffedc7
@@ -469,6 +470,7 @@ function signwriting(root){
       map,roughness:.54,emissive:0xffffff,emissiveMap:map,emissiveIntensity:.32
     }))
     mesh.name='Sunset Coffee · menus and pantry labels'
+    mesh.material.onBeforeCompile=lightPaper
     root.add(mesh)
   }
   return art
