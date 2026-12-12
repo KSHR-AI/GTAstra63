@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 import {deckGeometry} from '../src/pier-deck.js'
 import {pier} from '../src/pier.js'
+import {ground} from '../src/world.js'
 import {hitsObstacle,resetObstacles} from '../src/obstacles.js'
 
 test('pier boards keep the walking datum and every bevel faces up',()=>{
@@ -34,6 +35,15 @@ test('pier passage and fixtures are independent of the near and distant models',
   globalThis.document={createElement:()=>({getContext:()=>ctx})}
   const scene=new T.Scene(),camera=new T.PerspectiveCamera()
   pier(scene,new T.MeshLambertMaterial())
+  const apron=scene.getObjectByName('Promenade')
+  const ray=new T.Raycaster(new T.Vector3(),new T.Vector3(0,-1,0))
+  for(const x of [-5,-3.85,-3.5,-3.1,-2,0,2,3.1,3.5,3.85,5]){
+    for(let z=-286.01;z>-289;z-=.125){
+      ray.ray.origin.set(x,1,z)
+      const [hit]=ray.intersectObject(apron)
+      assert.ok(Math.abs(hit.point.y-ground(x,z))<1e-6,`apron at ${x}, ${z}`)
+    }
+  }
   function sample(name,z){
     scene.userData.graphics={name}
     camera.position.set(0,1.6,z)

@@ -8,7 +8,7 @@ import {seaLions} from './sea-lions.js'
 import {shoreline} from './water-reflection.js'
 import {bay} from './bay.js'
 import {pier} from './pier.js'
-import {height,pathCenter,windingCenter,driveHalfWidth,isDrive,pavementRise,driveRise,terraces} from './street-surface.js'
+import {height,pathCenter,windingCenter,driveHalfWidth,isDrive,pavementRise,driveRise,promenadeRise,terraces} from './street-surface.js'
 import {streetGeometry} from './street-mesh.js'
 import {cullStreets} from './visibility.js'
 import {streetMaterials} from './street-materials.js'
@@ -21,7 +21,7 @@ export const parks=new Set(['-30,-30','30,-30','-30,-90','30,-90','150,90','-150
 export const block=v=>Math.floor(v/60)*60+30
 
 export function ground(x,z){
-  if(z<=-286)return .15
+  if(z<=-286)return promenadeRise(x,z)
   const a=block(x),b=block(z)
   const span=Math.max(Math.abs(x-a),Math.abs(z-b))
   let h=height(x,z)

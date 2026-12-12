@@ -31,6 +31,12 @@ export function height(x,z) {
   return z <= -285 ? 0 : longitudinal(z)*lateral(MathUtils.clamp(x,-300,300))
 }
 
+// Hyde meets the seawall at street level. The six-metre opening rises
+// to the promenade over two metres, with a one-metre flare at each end.
+export function promenadeRise(x,z) {
+  return .15*Math.min(1,(-286-z)/2+Math.max(0,Math.abs(x)-3))
+}
+
 // Distances inward from the two nearest curb faces. Lower the corner
 // around the crossing, with two metre runs and flared sides.
 export function sidewalkRise(dx,dz) {

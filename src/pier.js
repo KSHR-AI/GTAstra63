@@ -8,6 +8,42 @@ import {signalFlags} from './pier-flags.js'
 import {lightScatter,pierLighting} from './wharf-light.js'
 import {night} from './daylight.js'
 import {staticView} from './visibility.js'
+import {promenadeRise} from './street-surface.js'
+
+function promenadeGeometry(){
+  const positions=[],uv=[]
+  function vertex(x,z,y=promenadeRise(x,z),v=-286-z){
+    positions.push(x,y,z)
+    uv.push(x+300,v)
+  }
+  function face(l,r,z){
+    const a=promenadeRise(l,z),b=promenadeRise(r,z)
+    vertex(l,z,a,a);vertex(l,z,-.02,-.02);vertex(r,z,b,b)
+    vertex(l,z,-.02,-.02);vertex(r,z,-.02,-.02);vertex(r,z,b,b)
+  }
+  const edges=[-300,-4,-3,3,4,300]
+  for(let i=1;i<edges.length;i++){
+    const l=edges[i-1],r=edges[i]
+    for(const [back,front] of [[-300,-288],[-288,-286]]){
+      // Split each flare along the diagonal where it reaches full height.
+      if(l>=0){
+        vertex(l,back);vertex(l,front);vertex(r,front)
+        vertex(l,back);vertex(r,front);vertex(r,back)
+      }else{
+        vertex(l,back);vertex(l,front);vertex(r,back)
+        vertex(l,front);vertex(r,front);vertex(r,back)
+      }
+    }
+    // Close the exposed curb face down to the supporting seawall.
+    face(l,r,-286)
+  }
+  face(300,-300,-300)
+  const geometry=new T.BufferGeometry()
+  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3))
+  geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+  geometry.computeVertexNormals()
+  return geometry
+}
 
 // Painted signage and the deck atlas are generated once. Wood grain follows
 // the full length of each board, with staggered seams and paired fasteners.
@@ -234,18 +270,14 @@ export function pier(scene,concrete) {
   }
 
   // Shore wall. Contraction joints stop at the apron of the pier.
-  box(0,-1,-293,600,2.24,14,0x796f66)
-  const promenade=new T.PlaneGeometry(600,14)
-  const uv=promenade.getAttribute('uv')
-  for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*600,uv.getY(i)*14)
+  box(0,-1.06,-293,600,2.10,13.998,0x796f66)
   // The rest of the city also uses this concrete. Preserve the wet
   // surface pass on a local copy before attaching waterfront lighting.
   const apron=concrete.clone()
   apron.onBeforeCompile=concrete.onBeforeCompile
   apron.customProgramCacheKey=()=>concrete.customProgramCacheKey()
-  const pavement=new T.Mesh(promenade,apron)
-  pavement.rotation.x=-Math.PI/2
-  pavement.position.set(0,.15,-293)
+  const pavement=new T.Mesh(promenadeGeometry(),apron)
+  pavement.name='Promenade'
   pavement.receiveShadow=true
   group.add(pavement)
   for(const side of [-1,1]){

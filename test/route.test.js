@@ -23,6 +23,15 @@ test('a car can reach the promenade but cannot enter the boardwalk',()=>{
     assert.ok(wall(0,z,2.2))
 })
 
+test('the Hyde crossing rises smoothly to meet the promenade between flared curbs',()=>{
+  for(const x of [-3,-1.99,0,3]){
+    assert.equal(ground(x,-286),0)
+    assert.equal(ground(x,-287),.075)
+    assert.equal(ground(x,-288),.15)
+  }
+  for(const x of [-4,4])assert.equal(ground(x,-286),.15)
+})
+
 test('the promenade runs along the shore and rails bound the pier',()=>{
   for(let x=-290;x<=290;x++)
     assert.ok(!wall(x,-290,.4))

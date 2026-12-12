@@ -92,7 +92,7 @@ test('the pier, wet promenade and market share twilight without modifying city s
   pier(scene,pavement)
   const pierGroup=scene.getObjectByName('Hyde Street Pier')
   const glow=scene.getObjectByName('Wharf lamp halos')
-  const apron=pierGroup.children.find(m=>m.geometry?.parameters?.width===600)
+  const apron=pierGroup.getObjectByName('Promenade')
   assert.equal(shader(apron.material).uniforms.pavingWet,wet)
   assert.equal(shader(pavement).uniforms.wharfNight,undefined)
   const decking=pierGroup.children.find(m=>m.geometry?.name==='Pier decking')
