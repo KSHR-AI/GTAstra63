@@ -9,7 +9,7 @@ import { sculptFace, facialMotion, expression } from './character-face.js'
 import { hairStyle } from './character-hair.js'
 import { wardrobe } from './wardrobe.js'
 import { jacketDetail } from './jacket-detail.js'
-import { satchel, roundedPanel, sneaker, bareHand } from './character-detail.js'
+import { satchel, roundedPanel, sneaker, heroHand } from './character-detail.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 // Each joint gets one mesh. Copies of a pedestrian share geometry and material.
@@ -231,7 +231,7 @@ function model(id,near=false,portrait=false) {
       knitBand(fore,shade(coat,.68),tailor,true)
       finish=surfaces.skin
       const start=parts.get(fore).length
-      bareHand(fore,s,skin,tailor)
+      heroHand(fore,s,skin,tailor)
       hands.set(fore,[start,parts.get(fore).length])
       finish=surfaces.cotton
       if(s===-1) {
