@@ -34,6 +34,15 @@ function skull(y){
   })
 }
 
+// The pigment, roughness and follicle density follow the same boundaries,
+// including the thinner patch below the lip and the split at the philtrum.
+function stubbleMask(x,y){
+  const u=abs(x)
+  const beard=smoothstep(65+.0059*u*u+2.4*sin(.17*x)-y,0,32)*(1-.92*soft(u/32,(y-54)/17))
+  const whiskers=soft(u/32,(y-70+.24*u)/9)*(1-.49*soft(u/6,0))
+  return max(beard,whiskers,.8*soft(u/13,(y-39)/5))
+}
+
 // Surface strips carry pigment and three optional expression offsets. Copy
 // only the animated parts into the merged head's morphs when binding.
 function patch(head,tailor,surface,n,m,point,flip=false){
@@ -48,10 +57,12 @@ function patch(head,tailor,surface,n,m,point,flip=false){
     look.push(drift*.001,0,-shift*.001)
     // The mouth corners pull out and up along the cheek. Apply the same
     // field to the lips, cheek and adjacent skin so their seams stay shut.
-    const u=abs(x)
-    const corner=z>55 ? soft((u-32)/18,(y-56)/19) : 0
-    const cheek=z>55 ? soft((u-51)/24,(y-93)/19) : 0
-    const raised=z>55 ? soft((u-32)/23,(y-156)/10) : 0
+    // Evaluate at the closed pose so the two lid edges receive exactly
+    // the same displacement when a blink coincides with a smile.
+    const u=abs(x),py=y+eye
+    const corner=z>55 ? soft((u-32)/18,(py-56)/19) : 0
+    const cheek=z>55 ? soft((u-51)/24,(py-93)/19) : 0
+    const raised=z>55 ? soft((u-32)/23,(py-156)/10) : 0
     const side=x<0 ? .76 : 1
     lift.push(.001*side*Math.sign(x)*(2.75*corner+cheek),
       .001*side*(6.15*corner+2.82*cheek+1.98*raised),.001*(1.36*corner-1.37*cheek))
@@ -87,7 +98,12 @@ export function sculptFace(head,id,skin,hair,tailor){
     if(lines.has(y))return lines.get(y)
     const row=skull(y)
     row[0]*=lerp(jaw,cheek,smoothstep(y,36,111))
-    if(hero)row[0]+=2.7*soft((y-47)/19,0)-1.9*soft((y-107)/11,0)-2.6*soft((y-13)/15,0)
+    if(hero){
+      // Break the straight line from chin to ear at the mandibular angle.
+      row[0]+=.7*soft((y-44)/16,0)-1.3*soft((y-74)/23,0)-6.3*soft((y-18)/15,0)
+        -2.5*soft((y-108)/13,0)
+      row[1]-=2.6*soft((y-23)/25,0)
+    }
     lines.set(y,row)
     return row
   }
@@ -121,19 +137,24 @@ export function sculptFace(head,id,skin,hair,tailor){
       // Round the malar ridge into the lower lid and keep a little
       // fullness over the jaw. The paired brow ridges shade the sockets.
       d+=edge*(
-          2.6*soft((u-44)/36,(y-108)/24)
-        - 2.25*soft((u-43)/26,(y-134)/11)
-        + 2.35*soft((u-34)/30,(y-150+.07*u)/9)
-        + 1.52*soft((u-74)/16,(y-53)/19)
-        + 1.2*soft((u-17)/9,(y-93)/6)
-        - 1.42*soft((u-20)/4,(y-91)/8)
-        - 2.1*soft((u-10)/6,(y-89)/3.3)
+          2.15*soft((u-56)/34,(y-106-.14*(u-56))/23)
+        - .7*soft((u-63)/18,(y-75)/22)
+        - 3.2*soft((u-33)/23,(y-134)/11)
+        + 1.15*soft((u-52)/18,(y-124)/7)
+        - .75*soft((u-34)/14,(y-119+.32*(u-34))/4)
+        + 3.3*soft((u-31)/33,(y-146-.07*u)/8)
+        + 2.2*soft((u-76)/16,(y-49)/17)
+        + 2.3*soft(u/12,(y-103)/18)
+        + 2.4*soft((u-17)/8,(y-94)/7)
+        - 1.9*soft((u-22)/4,(y-93)/9)
+        - 2.7*soft((u-10)/6,(y-89)/3.3)
         + 1.55*soft(u/8,(y-86)/7)
-        + 1.3*soft((u-5)/4,(y-72)/7)
-        + 2.3*soft(u/32,(y-53)/18)
-        - 2.2*soft((u-34)/7,(y-55-.04*x)/7)
+        + 1.6*soft((u-6)/4,(y-73)/9)
+        + 2.7*soft(u/32,(y-57)/18)
+        - 3.4*soft((u-33)/7,(y-54-.04*x)/7)
+        + 1.55*soft((u-crease(y)-7)/8,(y-71)/17)
         - 1.9*soft(u/20,(y-37)/6)
-        + 2.6*soft(u/26,(y-21)/11)
+        + 3.5*soft(u/23,(y-22)/11)
         - .85*soft(u/4,(y-14)/7)
       )
     }
@@ -161,26 +182,27 @@ export function sculptFace(head,id,skin,hair,tailor){
       // of each cheek and the sides of the nose, leaving the bridge and
       // brow less saturated, especially in the low afternoon sunlight.
       const hollow=soft((u-37)/30,(y-129)/18)
-      const flush=soft((u-53)/27,(y-100)/15)+.7*soft((u-13)/10,(y-96)/8)
-      const high=soft((u-42)/32,(y-115)/13)+.65*soft(u/12,(y-122)/22)
-      const freckle=soft((u-39)/32,(y-110)/16)*max(0,noise-.42)
-      const tone=.95+.074*high-.17*hollow-.29*freckle
-        -.24*soft((u-34)/6,(y-55)/6)-.14*soft((u-9)/10,(y-84)/6)
-      c.r*=tone+.029*flush
-      c.g*=tone+.047-.039*flush-.018*hollow
-      c.b*=tone+.114-.061*flush+.046*hollow
+      const flush=soft((u-54)/24,(y-97)/17)+.78*soft((u-14)/10,(y-96)/8)
+      const high=soft((u-51)/26,(y-111)/14)+.65*soft(u/12,(y-122)/22)
+      const freckle=soft((u-39)/32,(y-110)/16)*max(0,noise-.4)
+      const trough=soft((u-34)/18,(y-119+.32*(u-34))/4.6)
+      const temple=soft((u-82)/17,(y-139)/21)
+      const tone=.91+.056*high-.19*hollow-.41*freckle-.12*trough-.14*temple
+        -.31*soft((u-33)/6,(y-54)/6)-.19*soft((u-9)/10,(y-84)/6)-.14*fold
+      c.r*=tone-.023*flush-.082*hollow
+      c.g*=tone+.055-.031*flush-.047*hollow
+      c.b*=tone+.156-.032*flush+.072*hollow
     }
     if(stubble){
-      const beard=hero?
-        smoothstep(62+.0059*u*u+2.4*sin(.17*x)-y,0,36)*(1-.89*soft(u/34,(y-55)/17)):
+      const beard=hero?stubbleMask(x,y):
         smoothstep(78+square(u/13)+3*sin(x*.16)-y,3,29)*(1-.92*soft(u/30,(y-56)/22))
-      const whiskers=soft(u/29,(y-70+u*.23)/(hero?9:6))*(1-.45*soft(u/6,0))
+      const whiskers=hero?0:soft(u/29,(y-70+u*.23)/6)*(1-.45*soft(u/6,0))
       const side=smoothstep(u,85,99)*smoothstep(y,89,152)
-      const amount=max(side,beard,(hero?.93:.75)*whiskers)
-      c.lerp(hairColor,(hero?.49+.067*noise:.47+.10*noise)*amount)
+      const amount=max(side,beard,.75*whiskers)
+      c.lerp(hairColor,(hero?.58+.094*noise:.47+.10*noise)*amount)
       if(hero){
-        c.r*=1-.12*amount
-        c.b*=1+.15*amount
+        c.r*=1-.19*amount
+        c.b*=1+.22*amount
       }
     }
     return c.multiplyScalar(.96+.035*noise-.24*(1-smoothstep(y,4,23)))
@@ -211,9 +233,10 @@ export function sculptFace(head,id,skin,hair,tailor){
 
   // Bow-shaped lips meet on a shaded line. Their edges lie flush against
   // the face, with the strongest reflected light on the lower lip.
-  const lipBase=new Color(hero?0x783b3b:0x9e4f43).lerp(flesh,hero?.32:.23)
+  const lipBase=new Color(hero?0x703539:0x9e4f43).lerp(flesh,hero?.24:.23)
   const half=hero?33:id===2?31:32
-  const lipLine=x=>54.4+1.7*abs(x)**1.7+1.1*cos(8*x)*exp(-7*x*x)+.8*x
+  const lipLine=x=>hero?55.4-1.35*x*x-.52*cos(11*x)*exp(-6*x*x)+.82*x:
+    54.4+1.7*abs(x)**1.7+1.1*cos(8*x)*exp(-7*x*x)+.8*x
   const lips=patch(head,tailor,'lip',hero?52:22,12,(t,v)=>{
     const u=t*2-1,x=u*half,h=lip*(1-u*u)**(hero?.79:1)
     const q=v*2-1
@@ -221,9 +244,9 @@ export function sculptFace(head,id,skin,hair,tailor){
     if(hero){
       const roll=sin(PI*abs(q))
       const ridge=sin(53*u+1.24*q+sin(17*u))*.5+sin(87*u-1.2*q)*.36
-      const z=depth(x,y)-.085+h*(2.65*(1-q*q)+roll*(q>0?1.19:1.69)+.12*ridge*roll)
-      const c=lipBase.clone().multiplyScalar((q>0?.69:1)*(1-.62*exp(-64*q*q))*(1+.091*ridge))
-      const fade=max(smoothstep(abs(q)+.31*u*u,.53,1.08),smoothstep(abs(u),.68,1))
+      const z=depth(x,y)-.19+h*(2.82*(1-q*q)+roll*(q>0?1.45:1.78)+.11*ridge*roll)
+      const c=lipBase.clone().multiplyScalar((q>0?.65:1.1)*(1-.84*exp(-44*q*q))*(1+.091*ridge))
+      const fade=max(smoothstep(abs(q)+.26*u*u,.43,.97),smoothstep(abs(u),.69,1))
       return [x,y,z,c.lerp(complexion(x,y),fade)]
     }
     const z=depth(x,y)+.24+h*(5.2-4.9*abs(q)**1.8+1.2*sin(abs(q)*PI))
@@ -253,12 +276,15 @@ export function sculptFace(head,id,skin,hair,tailor){
 
 function eye(head,id,side,space,iris,depth,flesh,hair,tailor,complexion){
   const x0=space*side,y0=132+side*.43+cos(id*9)*.8
-  const hero=id===0,w=hero?18.2:17.6,wide=hero?30:16
-  const pale=new Color(0xbdb3a8),rim=hair.clone().multiplyScalar(.68)
-  const center=x=>y0+(hero?.071:.038)*(x-x0)*side
+  const hero=id===0,w=hero?18:17.6,wide=hero?30:16
+  const pale=new Color(hero?0xb1aaa5:0xbdb3a8),rim=hair.clone().multiplyScalar(.68)
+  const center=x=>y0+(hero?.074:.038)*(x-x0)*side
+  // Allow just enough clearance for the iris under the closed crease.
+  // More recession exposes skin through the whites at the inner corners.
+  const retreat=hero?-.44:-2.5
   // A shallow spherical cornea turned out towards the temple.
   function cornea(x,y){
-    const globe=(hero?103.1:104.7)-(hero?.145:.32)*(x-x0)*side-.024*square(x-x0)-.024*square(y-y0)
+    const globe=(hero?102.4:104.7)-(hero?.082:.32)*(x-x0)*side-.024*square(x-x0)-.024*square(y-y0)
     const socket=depth(x,y)+.13
     const surface=lerp(globe,socket,smoothstep(abs(x-x0),9,w))
     if(!hero)return surface
@@ -267,8 +293,12 @@ function eye(head,id,side,space,iris,depth,flesh,hair,tailor,complexion){
   }
   const height=(x,upper)=>{
     const t=(x-x0)/w
-    const aperture=max(0,1-t*t)**(hero?.93:1.05)
-    if(hero)return center(x)+aperture*(upper?5.11-.94*t*side:-4.31-1.01*t*side)
+    const aperture=max(0,1-t*t)**(hero?.99:1.05)
+    if(hero){
+      const lateral=t*side
+      const edge=upper?4.12-1.42*lateral+.19*side:-4.32-1.47*lateral
+      return center(x)+aperture*edge
+    }
     return center(x)+aperture*(upper?5.55-.85*t*side:-4.5-.59*t*side)
   }
   patch(head,tailor,'eye',wide,6,(u,v)=>{
@@ -276,19 +306,21 @@ function eye(head,id,side,space,iris,depth,flesh,hair,tailor,complexion){
     const c=pale.clone().multiplyScalar((.38+.35*sin(u*PI))*(1-v**3*.5))
     if(hero){
       const inner=side===1?1-u:u
-      c.lerp(flesh,smoothstep(inner,.69,.975)*.77)
-      c.multiplyScalar((.86+.14*sin(PI*v))*(1-.32*v**2))
+      c.lerp(flesh,smoothstep(inner,.72,.97)*.76)
+      c.multiplyScalar((.77+.23*sin(PI*v))*(1-.41*v**2))
     }
-    return [x,y,cornea(x,y),c,0,-2.5]
+    // Tuck the tips beneath the canthi, including in a profile view.
+    const corner=hero?smoothstep(abs(2*u-1),.7,.94):0
+    return [x,y,cornea(x,y),c,0,retreat-.93*corner]
   })
-  const pigment=new Color(hero?0x563423:iris)
+  const pigment=new Color(hero?0x4d3023:iris)
   patch(head,tailor,'iris',wide,9,(u,v,i,j)=>{
     const theta=2*PI*u,r=v*6.7
     const x=x0+r*cos(theta)-side*.43,y=y0+.64+r*sin(theta)
     const c=j<4?new Color(0x120f12):pigment.clone()
     if(j>=4)c.multiplyScalar((.84+.19*sin(12*i))*(1-.34*sin(theta))*(j===9?.37:1.36))
     const shift=3.15
-    return [x,y,cornea(x,y)+.3,c,0,-2.5,shift,cornea(x+shift,y)-cornea(x,y)]
+    return [x,y,cornea(x,y)+.3,c,0,retreat,shift,cornea(x+shift,y)-cornea(x,y)]
   },true)
   for(const upper of [false,true]){
     const direction=upper?1:-1
@@ -301,16 +333,22 @@ function eye(head,id,side,space,iris,depth,flesh,hair,tailor,complexion){
       const y=lerp(base,center(x)+direction*(18-6*t*t),ease)
       const close=center(x)-(1-t*t)*1.46
       const dy=(close-base)*(1-ease)
-      const fade=hero?smoothstep(abs(t),.59,1):0
-      const blend=hero?smoothstep(ease+.28*fade,.15,.96):smoothstep(ease,.29,1)
-      const layer=py=>lerp(cornea(x,py)+1.03,depth(x,py)+.13,blend)+sin(PI*ease)*.42
+      const fade=hero?smoothstep(abs(t),.69,1):0
+      const blend=hero?smoothstep(ease+.28*fade,.21,.95):smoothstep(ease,.29,1)
+      // Roll out from the wet edge, then tuck into the upper crease or
+      // lower orbital fold. Keep the join with the face shallow at each
+      // corner. The same profile follows the lid in the closed pose.
+      const relief=hero?(1-fade)*(upper?
+        [.26,.56,.82,1.12,.46,-.42,.26,.39,0][j]:
+        [.26,.32,.69,.79,.48,.04,.27,.16,0][j]):sin(PI*ease)*.42
+      const layer=py=>lerp(cornea(x,py)+1.03,depth(x,py)+.13,blend)+relief
       if(hero){
         // Tint the lower waterline and upper lash roots, then blend both
         // into the same cheek and socket pigment as the surrounding face.
         const baseTone=complexion(x,y)
-        const shade=upper?[.18,.32,.62,.93,.87,.57,.77,.95,1][j]:[.55,.85,.89,.98,.9,.81,.88,.98,1][j]
+        const shade=upper?[.05,.12,.32,.84,.77,.38,.66,.94,1][j]:[.28,.65,.91,1,.9,.74,.84,.98,1][j]
         const tint=baseTone.clone().multiplyScalar(shade)
-        if(j===0 && !upper)tint.lerp(new Color(0xb06a56),.39)
+        if(j===1 && !upper)tint.lerp(new Color(0xbf7d68),.48)
         tint.lerp(baseTone,fade)
         return [x,y,layer(y),tint,dy,layer(y+dy)-layer(y)]
       }
@@ -321,10 +359,12 @@ function eye(head,id,side,space,iris,depth,flesh,hair,tailor,complexion){
     },!upper)
   }
   // Angle individual hairs out from the wider root at the bridge.
-  const arch=u=>(hero?148.9:150.2)+6.7*sin(u*PI*.94)-2.5*u+sin(side*1.3+id)
+  const arch=u=>hero ?
+    145.7+5.4*sin(u*PI*.91)-2.1*u+1.28*side*(1-u):
+    150.2+6.7*sin(u*PI*.94)-2.5*u+sin(side*1.3+id)
   patch(head,tailor,'brow',wide,5,(u,v)=>{
     const x=side*(15+58*u)
-    const y=arch(u)+(v-.5)*((hero?11.1:9.2)-6.6*u)*(.4+.56*sin(PI*u)**.32)+.32*sin(u*53+v*5)
+    const y=arch(u)+(v-.5)*((hero?12.8:9.2)-6.6*u)*(.4+.56*sin(PI*u)**.32)+.32*sin(u*53+v*5)
     const c=hair.clone().multiplyScalar(.73+.3*cos(v*12+u*37))
     c.lerp(flesh,.35*(1-sin(PI*v))+.13*u**6+.44*(1-sin(PI*u)**.32))
     if(hero)c.lerp(complexion(x,y),1-smoothstep(min(u,1-u),0,.103))
@@ -398,11 +438,9 @@ function portraitSurface(geometry,parts){
       for(let k=start;k<end;k++){
         const x=position.getX(k),z=position.getZ(k)
         const u=abs(x)*1000,y=position.getY(k)*1000
-        const jaw=smoothstep(64+.0057*u*u-y,0,34)*(1-.93*soft(u/34,(y-55)/19))
-        const whiskers=soft(u/30,(y-71+.22*u)/8)
-        const beard=max(jaw,.66*whiskers)*smoothstep(-z,-.026,.033)
-        const shine=soft(u/21,(y-104)/23)+.61*soft(u/45,(y-171)/19)+.7*soft((u-52)/25,(y-113)/14)
-        surface.setX(k,.57-.133*shine+.092*beard)
+        const beard=stubbleMask(x*1000,y)*smoothstep(-z,-.026,.033)
+        const shine=soft(u/21,(y-104)/23)+.52*soft(u/45,(y-171)/19)+.5*soft((u-52)/25,(y-113)/14)
+        surface.setX(k,.595-.119*shine+.087*beard)
         surface.setW(k,.137+.19*beard)
         uv.setXY(k,.398*Math.atan2(x,-z),y*.00368)
       }
@@ -450,12 +488,18 @@ export function expression(mesh,id,time,relaxed=1){
   const blink=phase<.21 ? smoothstep(phase,0,.079)*(1-smoothstep(phase,.102,.21)) : 0
   // Hold fixation for a beat between short glances. Pedestrian animation
   // clocks include each walker's independent gait offset.
-  const beat=t/1.83,fixation=Math.floor(beat)
-  const next=smoothstep(beat-fixation,.915,1)
+  const beat=t/1.83+(id===0?.17*sin(t*1.17):0),fixation=Math.floor(beat)
+  const next=smoothstep(beat-fixation,id===0?.95:.915,1)
   const focus=i=>sin(18.73*i+1.2)*.16+sin(i*7.72)*.56
+  let gaze=lerp(focus(fixation),focus(fixation+1),next)
+  // Partly counter the rig's idle head turn between fixations. During
+  // exertion, look mostly straight ahead and shorten the lateral glances.
+  if(id===0)gaze=gaze*lerp(.28,.78,relaxed)+.27*relaxed*sin(t*1.36)
   // A restrained, asymmetric expression around the mouth between glances.
   const smile=smoothstep(cos(t*.67+.23*sin(t*1.71)),.22,1)
   weights[2]=smile*relaxed*(id===1 ? .29 : .74)
-  weights[0]=blink
-  weights[1]=clamp(lerp(focus(fixation),focus(fixation+1),next),-.85,.85)*(1-blink)
+  // As the cheeks lift, narrow both lids without stacking the offsets
+  // onto a fully shut eye.
+  weights[0]=id===0?lerp(blink,1,.095*weights[2]):blink
+  weights[1]=clamp(gaze,-.85,.85)*(1-blink)
 }

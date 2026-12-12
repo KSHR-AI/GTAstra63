@@ -57,6 +57,20 @@ test('the eyes close, reopen and shift fixation independently, with the mouth at
   assert.equal(motion[2],0)
 })
 
+test('the hero keeps a steadier gaze while running and still blinks',()=>{
+  const face=part(person(),'head')
+  let idle=0,running=0,closed=false
+  for(let i=0;i<600;i++){
+    expression(face,0,i/60,1)
+    idle+=Math.abs(face.morphTargetInfluences[1])
+    expression(face,0,i/60,0)
+    const [blink,gaze]=face.morphTargetInfluences
+    running+=Math.abs(gaze)
+    closed||=blink>.99
+  }
+  assert.ok(closed && running>0 && running<.5*idle)
+})
+
 test('near pedestrians share a portrait without sharing blinks, and keep their pose while detail changes',()=>{
   const one=person(2),two=person(2)
   const head=part(one,'head'),other=part(two,'head'),hand=part(one,'fore1')

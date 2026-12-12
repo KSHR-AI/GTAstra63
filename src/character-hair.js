@@ -98,6 +98,11 @@ function surface(){
   return {add,connect,lock,geometry}
 }
 
+// Bring the taper into the neck at the same rate as the short tufts.
+function napeInset(a,y){
+  return .009*(1-smoothstep(y-hairline(a),0,.088))*smoothstep(frontAngle(a),1.9,2.6)
+}
+
 function foundation(g,id,hair,skin,random){
   const n=id?36:64,hat=id===1||id===5
   const rows=hat?[0,.027,.1,.22,.44,.68,1]:[0,.027,.1,.22,.44,.68,1,.24,.26,.278,.29,.296]
@@ -114,91 +119,136 @@ function foundation(g,id,hair,skin,random){
       const y=i<=6?lerp(edge,.215,rows[i]):rows[i]
       const p=scalp(a,y)
       const fade=1-smoothstep(y-edge,0,frontAngle(a)>2?.088:.026)
-      const skinShow=fade*fade*(id===0||id===3?.3:.06)
+      const nape=smoothstep(frontAngle(a),1.74,2.17)
+      const skinShow=id?fade*fade*(id===3?.3:.06):fade*(.2+.68*nape)
       const c=hair.clone().lerp(skin,skinShow)
       const grain=sin(21*a+31*y)+sin(14*a-8*y)
       const inset=.006*(1-smoothstep(y-edge,0,.015))
       p.addScaledVector(radial(a),.0009*grain*(1-smoothstep(y,.235,.29))-inset)
-      g.add(p,c,.74+.28*random()+.075*grain)
+      if(id===0){
+        const crown=smoothstep(y,Math.max(.115,edge),Math.max(.168,edge+.027))
+        const waves=sin(17*a+87*y)+cos(11*a-152*y)
+        const height=crown*(.0052+.0017*waves)*(1-smoothstep(y,.254,.294))
+        p.addScaledVector(radial(a),height-napeInset(a,y))
+        // Near the cut, continue the scalp's normal across the folded
+        // edge. The inset itself mustn't cast a bright line in profile.
+        const slope=-.98*nape*(1-smoothstep(y,.074,.144))
+        const normal=y<.187?radial(a).setY(slope).normalize():null
+        g.add(p,c,.8+.21*random()+.09*grain-.37*crown+.063*waves,normal)
+      }else g.add(p,c,.74+.28*random()+.075*grain)
     }
     g.connect(n,true,true)
   }
   // Short dark tufts laid against the exposed skin of the taper. A second
   // staggered tier runs farther up the occipital curve.
-  const count=id?25:105
+  const count=id?25:115
   for(let i=0;i<count;i++){
     const a=1.91+random()*(tau-3.82)
     const end=hairline(a)+random()*(id?.054:.102)
     const length=.009+.022*random(),bend=(random()-.5)*.115
     const path=sample(3,t=>{
       const b=a+bend*t+.024*sin(PI*t+i)
-      return scalp(b,end+length*(1-t)).addScaledVector(radial(b),.0003+.0028*sin(PI*t))
+      const y=end+length*(1-t)
+      const taper=id?0:napeInset(b,y)
+      return scalp(b,y).addScaledVector(radial(b),.0003+.0028*sin(PI*t)-taper)
     })
-    g.lock(path,radial(a),.0004+.0008*random(),hair.clone().lerp(skin,.035),2)
+    const pigment=id?.035:.04+.42*(1-smoothstep(end-hairline(a),0,.088))
+    g.lock(path,radial(a),.0004+.0008*random(),hair.clone().lerp(skin,pigment),2)
   }
   // Fine, irregular wisps cross the cut line and dissolve the silhouette.
-  const wisps=id?28:91
+  const wisps=id?28:64
   for(let i=0;i<wisps;i++){
     const a=(i+random())/wisps*2.6-1.3
     const sway=.088*(random()-.53)
-    const edge=hairline(a),length=.013*random()
+    const edge=hairline(a),length=(id?.013:.008)*random()
     const path=sample(2,t=>{
       const b=a+sway*t
       const p=scalp(b,edge+.017-(.017+length)*t)
       if(p.z<-.059)p.y=Math.max(.176,p.y)
       return p.addScaledVector(radial(b),.002*sin(t*PI)-.01*t*t)
     })
-    g.lock(path,radial(a),.00105,hair,2)
+    g.lock(path,radial(a),id?.00105:.00084,hair,2)
   }
 }
 
 function curls(g,hair,random){
-  // Offset neighbouring roots with a golden-angle spiral. Curls sink
-  // into the undercoat at the root, loop outwards and taper back in.
-  for(let i=0;i<108;i++){
-    const a=i*2.399963, h=(i+.5)/108
-    const y=Math.max(hairline(a)+.009,.168+.124*h)
+  const uv=[]
+  // Build only the exposed arc of each lock. The two inner ridges catch
+  // light separately, with shadow along the edges and at the root. Shade
+  // them as part of the larger mass so subpixel curls don't flash at dusk.
+  function tuft(path,out,width,tint,phase,columns){
+    const tangent=point(),side=point(),normal=point(),p=point(),scalpNormal=point()
+    const offset=random(),split=1.15*sin(phase)
+    let length=0
+    for(let i=0;i<path.length;i++){
+      const t=i/(path.length-1),center=path[i]
+      if(i)length+=center.distanceTo(path[i-1])
+      tangent.subVectors(path[Math.min(i+1,path.length-1)],path[Math.max(0,i-1)]).normalize()
+      side.crossVectors(tangent,out).normalize()
+      scalpNormal.set(center.x,Math.max(0,center.y-.195)*1.21,(center.z-.004)*.8).normalize()
+      const crest=sin(PI*t)
+      const r=width*(.54+.59*crest-.47*t*t)*(.92+.14*sin(phase+8*t))
+      const tone=.51+.66*crest+.11*t
+      for(let j=0;j<columns;j++){
+        const x=2*j/(columns-1)-1
+        const ridge=1-x*x
+        const depth=r*(ridge*.47+x*.17*sin(phase+5*t))
+        p.copy(center).addScaledVector(side,x*r).addScaledVector(out,depth)
+        normal.copy(scalpNormal).addScaledVector(side,x*(columns===2?.19:.55))
+          .addScaledVector(tangent,-.27*tangent.dot(out)).normalize()
+        g.add(p,tint,tone*(columns===2?1:.37+ridge*(1.07+x*split)),normal)
+        // The material's strand pattern runs along V. Use arc length so
+        // it follows each bend, even across the top of the head.
+        uv.push(offset+x*width*3.5,length*3.55)
+      }
+      if(i)g.connect(columns,false)
+    }
+  }
+  // Stagger roots across the dome. The crown sweeps to one side, with
+  // tighter rolls near the temples and a few lower curls on the brow.
+  for(let i=0;i<132;i++){
+    const a=i*2.399963,h=(i+.5)/132
+    const edge=Math.max(hairline(a)+.006,.158)
+    const y=lerp(edge,.293,h)
     const root=scalp(a,y)
-    const out=radial(a)
-    out.y=Math.max(0,(y-.19)/.105)/Math.max(.16,Math.sqrt(1-h*h))
-    out.normalize()
+    const out=point(root.x,Math.max(0,y-.189)*1.23,(root.z-.004)*.8).normalize()
     const across=point(cos(a),0,sin(a))
-    const up=point().crossVectors(across,out)
-    const phase=tau*random(),sweep=(4.1+1.1*random())*(i%3===0?-1:1)
-    const width=.0058+.0035*random()
-    const lift=.018+.011*random()
-    const ring=.012+.004*random()
-    const tint=hair.clone().multiplyScalar(.83+.91*random())
-    function turn(t,stray){
-      const theta=phase+t*sweep
+    const up=point().crossVectors(across,out).normalize()
+    const phase=tau*random(),sweep=(3.6+3.1*random())*(random()<.35?-1:1)
+    const width=.004+.006*random()
+    const lift=.016+.008*random()
+    const ring=.006+.005*random()
+    const drop=.022+.017*random()
+    const tint=hair.clone().multiplyScalar(.56+1.48*random())
+    tint.r*=.92+.2*random()
+    function turn(t,stray=0){
+      const theta=phase+t*sweep,loop=sin(PI*t)
       const p=root.clone()
-        .addScaledVector(out,(lift+stray)*sin(PI*t)-.009)
-        .addScaledVector(across,ring*sin(theta)+.009*(t-.5))
-        .addScaledVector(up,.014*cos(theta)+.021*(.5-t))
-      if(p.z<-.058)p.y=Math.max(.188,p.y)
+        .addScaledVector(out,(lift+stray)*loop-.006+.002*sin(theta))
+        .addScaledVector(across,ring*sin(theta)+.011*(t-.5)+stray*cos(theta))
+        .addScaledVector(up,ring*cos(theta)+drop*(.5-t))
+      if(p.z<-.052)p.y=Math.max(.184,p.y)
       return p
     }
-    g.lock(sample(7,t=>turn(t,0)),out,width,tint,3,.74)
-    const loose=sample(5,t=>{
-      const p=turn(t,.01+.002*sin(phase))
-      return p.addScaledVector(across,.006*cos(3*t+phase)).addScaledVector(up,.004*sin(4*t+phase))
-    })
-    g.lock(loose,out,.00092,hair.clone().multiplyScalar(.71),2)
-    // Split a fine fibre off each lock, especially around the silhouette.
-    const free=i%6===0
-    const strand=sample(5,t=>turn(t,width*(free?1.18:.86)).addScaledVector(across,.003*sin(5*t+phase)))
-    g.lock(strand,out,free?.0019:.00125,tint.clone().multiplyScalar(1.44),free?3:2)
+    tuft(sample(8,t=>turn(t)),out,width,tint,phase,width<.0073?3:4)
+    // Fine split ends trail just outside the main lock. Keep the
+    // silhouette compact by letting them turn back into the undercoat.
+    if(i%4!==0){
+      const stray=width*(.48+.33*random())
+      const path=sample(5,t=>turn(t,stray).addScaledVector(up,.003*sin(6*t+phase)))
+      tuft(path,out,.00085+.0012*random(),tint.clone().multiplyScalar(1.3+.53*sin(phase)),phase,2)
+    }
   }
-  // Shorter loops blend the full crown into the tightly trimmed sides.
-  for(let i=0;i<40;i++){
-    const a=.94+(tau-1.88)*(i+random())/40
-    const y=Math.max(.131+.047*random(),hairline(a)+.017)
-    const path=sample(4,t=>{
-      const b=a+.083*sin(t*4+i)
-      return scalp(b,y+.026*(1-t)).addScaledVector(radial(b),.012*sin(PI*t)-.002)
+  for(let i=0;i<34;i++){
+    const a=.94+(tau-1.88)*(i+random())/34
+    const y=Math.max(.123+.032*random(),hairline(a)+.012)
+    const path=sample(5,t=>{
+      const b=a+.066*sin(t*5+i)
+      return scalp(b,y+.036*(1-t)).addScaledVector(radial(b),.009*sin(PI*t)-.003)
     })
-    g.lock(path,radial(a),.004+.003*random(),hair.clone().multiplyScalar(1.22),3)
+    tuft(path,radial(a),.004+.004*random(),hair.clone().multiplyScalar(.91+.52*random()),i,3)
   }
+  return uv
 }
 
 // Back curtain for the jaw-length auburn bob and longer centre-parted waves.
@@ -380,7 +430,7 @@ export function hairStyle(head,id,skin,hair,tailor){
   const random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
   const tint=new Color(hair),g=surface()
   foundation(g,id,tint,new Color(skin),random)
-  if(id===0)curls(g,tint,random)
+  const curlUV=id===0?curls(g,tint,random):null
   if(id===2||id===6)waves(g,id,tint,random)
   if(id===2||id===3||id===6)part(g,id,tint,random)
   if(id===4)knot(g,tint,random)
@@ -401,5 +451,12 @@ export function hairStyle(head,id,skin,hair,tailor){
     tailor.add(head,0xffffff,hat.geometry())
   }
   tailor.finish('curl')
-  tailor.add(head,0xffffff,g.geometry())
+  const geometry=g.geometry()
+  tailor.add(head,0xffffff,geometry)
+  // The tailor fills in projected UVs and surface bytes before merging.
+  const {uv,surface:finish}=geometry.attributes
+  if(curlUV && uv && finish){
+    uv.array.set(curlUV,uv.array.length-curlUV.length)
+    for(let i=0;i<finish.count;i++)finish.setX(i,.76)
+  }
 }

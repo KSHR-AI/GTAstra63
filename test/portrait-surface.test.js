@@ -40,6 +40,29 @@ test('the lids cover the pupil during a blink and expose it again across the gaz
   }
 })
 
+test('a smile keeps both eye corners open through half a blink and seals the lids at closure',()=>{
+  const face=head(),{surface}=face.geometry.attributes
+  const ray=new Raycaster(new Vector3(),new Vector3(0,0,1))
+  // Sample both sides of the iris and the seam where the two lids meet.
+  // A receding eyeball exposes skin at the inner corner too early.
+  for(const side of [-1,1])for(const blink of [.5,1]){
+    face.morphTargetInfluences=[blink,0,.74]
+    for(const [x,y,finish] of [[28.5,131.25,'eye'],[38.75,131.75,'iris'],[51,133,'eye']]){
+      ray.ray.origin.set(side*x*.001,y*.001,-.22)
+      const [hit]=ray.intersectObject(face)
+      assert.equal(surface.array[hit.face.a*4+1],tag(blink===1?'skin':finish))
+    }
+  }
+  // Also look obliquely across the bridge at each closed inner corner.
+  face.morphTargetInfluences=[1,0,.74]
+  for(const side of [-1,1]){
+    ray.ray.origin.set(-.083*side,.132,-.22)
+    ray.ray.direction.set(.9*side,0,1).normalize()
+    const [hit]=ray.intersectObject(face)
+    assert.equal(surface.array[hit.face.a*4+1],tag('skin'))
+  }
+})
+
 test('nose and stubble carry separate roughness in the same packed head surface',()=>{
   const {position,uv,surface}=head().geometry.attributes
   assert.ok(uv.array.every(Number.isFinite))
