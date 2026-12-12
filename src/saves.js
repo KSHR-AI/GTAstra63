@@ -237,17 +237,22 @@ export function writeSave(state){
 const resumeKey='astra.updating'
 const viewKey='astra.updating.view'
 const lifetime=180000
+// The original game discards unknown fields, rewrites savedAt and advances
+// time in 1/60 s steps. Offset only its one-use restart clock by 0.5 ms.
+// A new game or a separately loaded manual slot has its own tick sequence.
+// The full snapshot and manual save keep the original time.
+const restartOffset=.0005
 export function stageRestart(state,build){
   const save=forStorage(state)
   if(!save)return false
   try{
     sessionStorage.removeItem(viewKey)
     // The original reader consumes the restart before validating it and
-    // writes a new one without extensions on return. Keep the exact state
-    // in this tab, tied to the fallback pose and the same short lifetime.
+    // writes a new one without extensions on return. Retain both versions
+    // so we can identify changes made on the trip.
     if(save.juniper){
-      const {savedAt,player,yaw,pitch,ride,inside,juniper}=save
-      sessionStorage.setItem(viewKey,JSON.stringify({savedAt,player,yaw,pitch,ride,inside,juniper}))
+      save.time+=restartOffset
+      sessionStorage.setItem(viewKey,JSON.stringify(save))
     }
     sessionStorage.setItem(resumeKey,JSON.stringify({build,save}))
   }catch{
@@ -265,26 +270,65 @@ export function stageRestart(state,build){
   return true
 }
 
-function restoreView(save,view,count){
-  if(!save || save.firstPerson!==undefined || save.juniper!==undefined || !view)return
-  const {savedAt,player,yaw,pitch,juniper,ride,inside}=JSON.parse(view)
-  // The old chase camera recentres automatically on a stationary car.
-  const recentring=ride>=0 && ride===save.ride &&
-    juniper?.cars?.[ride]?.a===save.cars?.[ride]?.a
-  if(!Number.isFinite(savedAt) || savedAt>save.savedAt || Date.now()-savedAt>=lifetime ||
-    !player || player.x!==save.player.x || player.z!==save.player.z || (!recentring && yaw!==save.yaw) ||
-    !eyePitch(pitch) || legacyPitch(pitch)!==save.pitch)return
-  if(juniper){
-    if(ride===save.ride && inside===save.inside && validSave(save,originalCount(count)) &&
-       validSave(juniper,count) && juniper.savedAt===savedAt){
-      save.juniper=juniper
-      save.savedAt=savedAt
+const samePoint=(a,b)=>a.x===b.x&&a.z===b.z
+
+function rejoin(save,previous,count){
+  const size=originalCount(count),full=previous.juniper
+  if(!size||!validSave(previous,size)||!validSave(save,size)||!validSave(full,count)||
+     full.savedAt!==previous.savedAt||previous.time!==full.time+restartOffset)return save
+  const elapsed=(save.time-previous.time)*60
+  const ticks=Math.round(elapsed)
+  if(elapsed<0||ticks>lifetime*60/1000||Math.abs(ticks-elapsed)>.001)return save
+
+  // Start with the latest weather, camera and traffic. Recover only what
+  // the smaller world could not express, never a whole stale snapshot.
+  const cars=save.cars.concat(full.cars.slice(size))
+  const result={...save,cars,savedAt:full.savedAt,time:full.time+ticks/60}
+  for(let i=0;i<size;i++){
+    const current=cars[i],fallback=previous.cars[i],original=full.cars[i]
+    if(!samePoint(fallback,original)&&samePoint(current,fallback)&&current.a===fallback.a&&
+       (save.ride!==i||previous.ride===i)){
+      cars[i]={...current,...position(original),a:original.a,velocity:original.velocity}
     }
-    return
   }
-  if(save.ride!==-1 || save.cable)return
-  save.firstPerson=true
-  save.pitch=pitch
+  if(save.ride===previous.ride&&samePoint(save.player,previous.player)&&!save.cable){
+    result.player=full.player
+    result.ride=full.ride
+    // The earlier chase camera recentres itself while parked.
+    if(save.yaw===previous.yaw||save.yaw===save.cars[save.ride]?.a)result.yaw=full.yaw
+  }
+  if(full.firstPerson!==undefined)result.firstPerson=full.firstPerson
+  if(save.pitch===previous.pitch&&full.firstPersonPitch!==undefined)
+    result.firstPersonPitch=full.firstPersonPitch
+
+  // Keep the hidden cars in their original order behind any newly parked
+  // vehicles. A shared car picked up in the old game leaves this list.
+  if(full.recent?.some(id=>id>=size)){
+    const latest=save.recent??[]
+    // Parking moves an ID to the front. The unchanged suffix stays in
+    // its previous order, including the IDs the old game couldn't list.
+    let split=latest.length,before=full.recent.length
+    while(split){
+      const at=full.recent.indexOf(latest[split-1])
+      if(at<0||at>=before)break
+      before=at
+      split--
+    }
+    result.recent=latest.slice(0,split).concat(full.recent.filter(
+      id=>id>=size||latest.includes(id,split)))
+  }
+  return validSave(result,count)?result:save
+}
+
+function restoreView(save,view,count){
+  if(!save||save.firstPerson!==undefined||save.juniper!==undefined||!view)return save
+  const previous=JSON.parse(view)
+  const {savedAt,player,yaw,pitch}=previous
+  if(!Number.isFinite(savedAt)||savedAt>save.savedAt||Date.now()-savedAt>=lifetime)return save
+  if(previous.juniper)return rejoin(save,previous,count)
+  if(save.ride!==-1||save.cable||!player||!samePoint(player,save.player)||yaw!==save.yaw||
+     !eyePitch(pitch)||legacyPitch(pitch)!==save.pitch)return save
+  return {...save,firstPerson:true,pitch}
 }
 
 export function resumeRestart(count,build,initial){
@@ -298,7 +342,7 @@ export function resumeRestart(count,build,initial){
     if(entry.build===build)return null
     const age=Date.now()-entry.save.savedAt
     if(!(age>=0&&age<lifetime))return null
-    try{restoreView(entry.save,view,count)}catch{} // A damaged receipt must not cost the trip.
+    try{entry.save=restoreView(entry.save,view,count)}catch{} // A damaged receipt must not cost the trip.
     return read(entry.save,count,initial)
   }catch{return null}
 }

@@ -119,6 +119,78 @@ test('a direct handoff and an early 85-car preview both keep the full Juniper ro
   assert.equal(localStorage.getItem(slot),JSON.stringify(early))
 })
 
+test('the legacy game can change the weather, move and park cars without losing Juniper',t=>{
+  storage(t)
+  const initial=district(),manual=state(initial)
+  manual.player.position={x:-1.6,z:67}
+  manual.cars[83].p={x:-60,z:404}
+  manual.sky={...manual.sky,weather:'fog'}
+  assert.ok(writeSave(manual))
+  const raw=localStorage.getItem(slot)
+  for(const move of [false,true]){
+    const live=state(initial)
+    live.sky={...live.sky,weather:'clear'}
+    live.player.position={x:30,z:432}
+    Object.assign(live.cars[83],{p:{x:60,z:472},a:.43,damage:[{x:.96,z:1,force:.51}]})
+    live.cars[59].p={x:0,z:364}
+    live.recent=[83,59,0]
+    live.firstPerson=true
+    live.pitch=1.38
+    assert.ok(stageRestart(live,'current'))
+    const old=state(base.resumeRestart(83,'base'))
+    old.sky.weather='rain'
+    old.time+=2
+    old.cars[0].p={x:5,z:70}
+    if(move){
+      old.player.position.z-=1
+      old.yaw=1.1
+      old.pitch=.22
+      old.recent=[0,59]
+    }
+    assert.ok(base.stageRestart(old,'base'))
+    const back=resumeRestart(85,'current',initial)
+    assert.equal(back.sky.weather,'rain')
+    assert.equal(back.time,live.time+2)
+    assert.deepEqual(back.player,move?old.player.position:live.player.position)
+    assert.equal(back.pitch,move ? .22 : 1.38)
+    assert.equal(back.yaw,move?1.1:live.yaw)
+    assert.equal(back.firstPerson,true)
+    assert.deepEqual(back.cars[0],snapshot(old).cars[0])
+    for(const id of [59,83,84])assert.deepEqual(back.cars[id],snapshot(live).cars[id])
+    assert.deepEqual(back.recent,move?[0,83,59]:[83,59,0])
+    assert.equal(sessionStorage.getItem(receipt),null)
+    assert.equal(localStorage.getItem(slot),raw)
+    assert.equal(loadSave(85,initial).sky.weather,'fog')
+    assert.equal(loadSave(85,initial).cars[83].x,-60)
+  }
+})
+
+test('an explicit v1 overwrite or fresh start does not resurrect a previous Juniper vehicle',t=>{
+  storage(t)
+  const initial=district(),current=state(initial)
+  current.player.position={x:30,z:432}
+  current.cars[83].p={x:60,z:472}
+  current.recent=[83]
+  assert.ok(writeSave(current))
+  assert.ok(stageRestart(current,'current'))
+  const old=state(base.resumeRestart(83,'base'))
+  assert.ok(base.writeSave(old))
+  const overwritten=localStorage.getItem(slot)
+  const restored=loadSave(85,initial)
+  assert.deepEqual(restored.player,old.player.position)
+  assert.deepEqual(restored.cars[83],initial.cars[83])
+  // Restart on the base, then spend longer in the new game than in the
+  // original trip before installing the update in this very same tab.
+  const fresh=state(baseline)
+  fresh.time+=5
+  assert.ok(base.stageRestart(fresh,'base'))
+  const back=resumeRestart(85,'current',initial)
+  assert.deepEqual(back.player,baseline.player)
+  assert.deepEqual(back.cars[83],initial.cars[83])
+  assert.deepEqual(back.recent,[])
+  assert.equal(localStorage.getItem(slot),overwritten)
+})
+
 test('moving after downgrade, a stale receipt or a broken copy cannot redirect a new trip',t=>{
   storage(t)
   const initial=district(),current=state(initial)
