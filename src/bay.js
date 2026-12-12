@@ -304,9 +304,12 @@ function marineHaze(scene, options, kind) {
         // Broad grazers at the stepped joints light up the ribbed steel.
         float ribs=fract((steel.y-7.)/33.);
         float flood=tower*(.18+.64*(1.-ribs)*(1.-ribs));
-        float litSteel=smoothstep(.068,.35,diffuseColor.r-diffuseColor.g);
-        vec3 orange=vec3(1.,.133,.032);
-        outgoingLight+=orange*(.058+.112*tower+.029*deck)*litSteel*(1.-night)*(1.-.72*bayCloud);
+        // Reflected warmth follows the paint value on each flange. Keep
+        // the recessed webs and the underside of the road in shade.
+        float litSteel=smoothstep(.062,.237,diffuseColor.r-diffuseColor.g);
+        litSteel*=min(1.13,.24+1.27*diffuseColor.r);
+        vec3 orange=vec3(1.,.146,.046);
+        outgoingLight+=orange*(.041+.086*tower+.018*deck)*litSteel*(1.-night)*(1.-.72*bayCloud);
         outgoingLight+=night*(orange*(flood+.12*deck+.058)*litSteel+
           vec3(.22,.091,.03)*deck*(.48+.52*cos(steel.x*.19635)));
       #endif
@@ -373,58 +376,106 @@ export function bay(scene) {
   function box(x,y,z,w,h,d,color,rotation = new T.Quaternion()) {
     boxes.push([new T.Matrix4().compose(new T.Vector3(x,y,z),rotation,new T.Vector3(w,h,d)),color])
   }
-  function bar(a,b,width,color) {
+  function bar(a,b,width,color,depth=width) {
     const v = new T.Vector3(...b).sub(new T.Vector3(...a))
     const center = new T.Vector3(...a).addScaledVector(v,.5)
-    box(...center,width,v.length(),width,color,new T.Quaternion().setFromUnitVectors(up,v.normalize()))
+    // Overlap by a few centimetres so bends don't show daylight through
+    // the square-cut ends when seen against a bright sky.
+    box(...center,width,v.length()+.11,depth,color,new T.Quaternion().setFromUnitVectors(up,v.normalize()))
   }
 
-  // International orange towers, recessed ribs, stepped crossbeams and roadway lattice.
-  const red = 0xd72b12, light = 0xfc481e, dark = 0x870f07
-  box(0,44,0,1280,2,25,0x535358)
-  box(0,37,0,1280,1,26,dark)
+  // Oxide primer in the recesses, warmer enamel on the fins. All pieces
+  // share one box draw, including the approaches and cable clamps.
+  const red=0xcd4126,light=0xe9653d,rust=0x963222,dark=0x65271e
+  const shadow=0x51211e,pierStone=0xa39785
+  box(0,44,0,1280,2,25,0x494950)
+  box(0,37,0,1280,1,26,shadow)
   for (const s of [-1,1]) {
     const x = s * 160
-    box(x,1,0,35,11,57,0xaaa08c)
-    box(x,7,0,25,3,52,0xd2c4aa)
+    // Dark tide mark, battered concrete base, pale coping and bearing pads.
+    box(x,-1.61,0,35.8,5.4,57.8,0x5e5b55)
+    box(x,3.69,0,35,5.21,57,pierStone)
+    box(x,6.37,0,35.48,.86,57.48,0xd4bf9e)
+    box(x,7.32,0,26,1.08,52,0x85796b)
     for (const [y,w,h] of [[18,15,6],[40,12,7],[72,11,5],[102,10,5],[132,9,5],[159,8,5]]) {
-      box(x,y,0,w*.61,h,35,red)
-      for(const dy of [-1,1]) box(x,y+dy*h*.5,0,w*.61+.5,.9,36,dy===1?light:dark)
+      const tier=Math.floor((y-7)/33)
+      const half=19-tier*.82-(7.35-tier*.648)/2
+      box(x,y,0,w*.54,h,2*half+.55,rust)
+      box(x,y+h*.5,0,w*.63,.91,2*half+.84,light)
+      box(x,y-h*.5,0,w*.64,1.06,2*half+.84,dark)
+      // Short knees carry the sill into the tower legs.
+      for(const side of [-1,1])bar([x,y-h/2-2.62,half*side],
+        [x,y-h/2,(half-3.14)*side],w*.49,0xaf3722,1.61)
     }
     for(const side of [-1,1]) {
+      box(x,8.4,side*19,11,1.17,11.2,0xbfaf99)
+      box(x,9.44,side*19,9.21,1.32,9.47,dark)
       for(let i=0;i<5;i++) {
         const y=7+i*33, w=7.35-i*.648, z=side*(19-i*.82)
-        box(x,y+16.5,z,w,33,w,red)
+        box(x,y+16.5,z,w,33,w,[rust,0xad3723,0xb53a21,0xb94026,0xc04429][i])
         for (const f of [-1,1]) {
-          for(const offset of [-.36,0,.36]) {
-            box(x+offset*w,y+16.5,z+f*w/2,.82,33,.64,light)
-            box(x+f*w/2,y+16.5,z+offset*w,.64,33,.82,red)
-          }
+          for(const offset of f>0?[-.37,0,.37]:[-.37,.37])
+            box(x+offset*w,y+16.5,z+f*w/2,offset===0?.84:1.05,33,.77,offset===0?red:light)
+          for(const offset of [-.35,.35])
+            box(x+f*w/2,y+16.5,z+offset*w,.81,33,.98,f<0?red:0xb5472c)
         }
-        box(x,y+32,z,w+1,2,w+1,dark)
+        box(x,y+31.86,z,w+1.08,1.66,w+1.08,dark)
+        box(x,y+32.89,z,w+1.21,.81,w+1.21,red)
       }
-      box(x,173,side*15.7,4.8,3,4.8,red)
-      box(x,176,side*15.7,1.8,3,1.8,0xffd38c)
+      // Saddle housing and the beacon's plinth.
+      box(x,168,side*14,7.65,2.84,3.58,red)
+      box(x,173,side*15.7,4.81,3,4.81,red)
+      box(x,175,side*15.7,3.04,1.34,3.04,rust)
+      box(x,176.61,side*15.7,1.76,2.19,1.76,0xffd38c)
     }
-    for(let i=1;i<=5;i++) {
-      box(s*(220+i*60),18,0,7,40,19,red)
+    // The two exposed approach bents have open bracing below the deck.
+    // The next bent on either side is completely embedded in the hill.
+    for(const station of [280,340]) {
+      const p=s*station
+      if(p< -300)continue
+      box(p,1,0,10,10,25,pierStone)
+      box(p,34.75,0,7.48,4.15,25.65,rust)
+      box(p,32.78,0,7.8,1.03,26.1,dark)
+      for(const side of [-1,1]){
+        box(p,19.5,side*9.7,5.52,28,4.51,red)
+        box(p,19.5,side*11.96,4.43,28,.48,rust)
+        bar([p,6,side*9],[p,33,-side*9],2.34,rust,1.79)
+      }
     }
-    // Anchor the ends of the main cables on a stepped concrete abutment.
-    box(s*363,21,0,33,45,32,0x9c9084)
-    box(s*365,45,0,28,4,31,0xc2b6a4)
-    for(const side of [-1,1])box(s*365,49,side*13,13,5,4,0x968b7c)
-    const z = s*13
-    box(0,44,z,1280,3,1.2,red)
-    for(let i=-640;i<640;i+=8) {
-      bar([i,i%16===0?37:44,z],[i+8,i%16===0?44:37,z],.83,red)
-      if(i>=-368 && i<368) {
-        bar([i,cableHeight(i),z],[i+8,cableHeight(i+8),z],2.05,red)
-        box(i,(44+cableHeight(i))/2,z,.66,cableHeight(i)-44,.66,red)
+    // Cable anchorages flank the traffic lanes, with the road passing
+    // between the two sloping cheeks of each concrete block.
+    box(s*363,20,0,33,45,32,pierStone)
+    box(s*363,42.83,0,33.21,1.36,32.8,0x65594e)
+    box(s*363,44.06,0,33.56,1.39,33.11,0xc2b6a4)
+    for(const side of [-1,1]){
+      box(s*365,47.36,side*13.75,15,5.9,4.34,0x8c7e6e)
+      bar([s*356.99,48.77,side*13.75],[s*372.31,51.05,side*13.75],1.89,0xc6b99f,4.72)
+    }
+    const z=s*13.44
+    box(0,43.61,z,1280,3.14,1.95,red)
+    box(0,45.35,z,1280,.68,2.13,light)
+    box(0,42.02,z,1280,.76,2.21,shadow)
+    box(0,37,z,1280,1.38,1.95,rust)
+    // Both approaches disappear underground. The western hill rises
+    // across the deck before the cable itself vanishes into the ridge.
+    for(let i=-304;i<384;i+=8) {
+      const upright=i%16===0
+      bar([i,upright?37:43,z],[i+8,upright?43:37,z],.97,upright?red:rust,1.14)
+      if(!upright && (s>0 || (i-8)%32===0))box(i,39.86,z,.93,5.91,1.19,dark)
+    }
+    for(let i=-368;i<368;i+=8){
+      const h=cableHeight(i)
+      bar([i,h,s*14],[i+8,cableHeight(i+8),s*14],1.91,red,1.73)
+      if(Math.abs(i)<=344 && Math.abs(i)!==160){
+        // A slightly wider, muted section keeps a stable silhouette at
+        // subpixel sizes without changing cable station or sag.
+        box(i,(44+h)/2,s*14,.94,h-44,.74,s>0?0xae4631:0x773326)
+        if(i%32===0)box(i,h+.19,s*14,1.64,2.57,2.08,rust)
       }
-      if(i%32===0) {
-        box(i,49,z,.62,10,.62,dark)
-        box(i,54,z-s*1.55,.7,.7,3.6,light)
-      }
+    }
+    for(let i=-384;i<=384;i+=32){
+      box(i,49.49,s*12,.76,10.75,.76,dark)
+      box(i,54.65,s*11.74,1.04,.85,2.11,light)
     }
   }
 
@@ -461,7 +512,19 @@ export function bay(scene) {
   const waves=windRipples()
   harbor(scene,random,waves)
   scene.add(ocean(scene,waves))
-  const bridge = batch(boxes.slice(0,bridgeParts),marineHaze(scene,{},'BRIDGE'))
+  const bridge = batch(boxes.slice(0,bridgeParts),marineHaze(scene,{vertexColors:true},'BRIDGE'))
+  // Relief on all members, stored just once on the shared 24-vertex box.
+  // Shade the steel returns below the flange and catch light on the top
+  // shoulder. Leave the night grazers and the moving sky to the material.
+  const {position,normal}=bridge.geometry.attributes
+  const finish=[]
+  for(let i=0;i<position.count;i++){
+    const x=normal.getX(i),y=normal.getY(i)
+    const value=y>0?1.16:y<0?.39:
+      .93-.19*Math.max(x,0)+.19*position.getY(i)-.14*position.getX(i)
+    finish.push(value,.94*value+.06,.84*value+.16)
+  }
+  bridge.geometry.setAttribute('color',new T.Float32BufferAttribute(finish,3))
   bridge.name = 'Suspension bridge'
   bridge.position.copy(bridgeCenter)
   bridge.scale.copy(bridgeScale)

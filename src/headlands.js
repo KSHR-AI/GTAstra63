@@ -6,26 +6,36 @@ export function headlands(box,windowLight=()=>{}){
   const vertices=[], colors=[], indices=[]
   let seed=3381
   const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
-  const rock=new T.Color(0x756e65), dark=new T.Color(0x233a35)
-  const scrub=new T.Color(0x526c4a), dry=new T.Color(0xbda15d)
+  const rock=new T.Color(0x95816a), dark=new T.Color(0x172f2e)
+  const scrub=new T.Color(0x5c713f), dry=new T.Color(0xcaa25a)
+  const pine=new T.Color(0x294534), sage=new T.Color(0x849055)
+  const shale=new T.Color(0x493e38), granite=new T.Color(0xc7a883)
   const color=new T.Color()
   const {smoothstep}=T.MathUtils
   function vertex(x,y,z,c){
     vertices.push(x,y,z)
     colors.push(c.r,c.g,c.b)
   }
-  // Small uneven copses break the skyline without individual tree draws.
-  function grove(x,y,z,scale=1,leaves=scrub,base=y-2.4){
-    const h=(2.6+random()*3.7)*scale, w=h*(.39+.27*random())
-    const i=vertices.length/3
-    for(let n=0;n<5;n++){
-      const a=Math.PI*.4*n
-      vertex(x+w*Math.cos(a),base,z+w*Math.sin(a),dark)
-      vertex(x+w*.54*Math.cos(a),y+h*(.44+.2*random()),z+w*.54*Math.sin(a),leaves)
-      const a0=i+2*n,a1=i+2*((n+1)%5)
-      indices.push(a0,a0+1,a1, a1,a0+1,a1+1, a0+1,i+10,a1+1)
+  // Open-bottomed, tilted shelves. Break up the rim but keep the two
+  // footprints concentric and convex, including on the shortest ledges.
+  function shelf(x,y,z,w,d,h,angle,stone){
+    const i=vertices.length/3,n=stone?6:5
+    const c=Math.cos(angle),s=Math.sin(angle),phase=random()*1.3
+    const inset=stone?.64+random()*.25:.46+random()*.34
+    const tint=random()*.66
+    for(let j=0;j<n;j++){
+      const a=phase+j*2*Math.PI/n+.24*random()
+      const u=Math.cos(a),v=Math.sin(a)
+      const dx=w*u*c-d*v*s,dz=w*u*s+d*v*c
+      const slope=stone?.31*u-.13*v:.09*u
+      const top=y+h*(.76+slope+.31*random())
+      vertex(x+dx,stone?-4:y-3.7,z+dz,stone?shale:dark)
+      color.copy(stone?rock:pine).lerp(stone?granite:sage,tint+.31*random())
+      vertex(x+dx*inset,top,z+dz*inset,color)
+      const p=i+2*j,q=i+2*((j+1)%n)
+      indices.push(p,p+1,q,q,p+1,q+1)
+      if(j>0&&j<n-1)indices.push(i+1,q+1,p+1)
     }
-    vertex(x+.3*w,y+h,z,dark)
   }
   // Terraced low-rise homes sit directly on sampled vertices, with a deep
   // foundation on the downhill side. Keep their seed separate from the ridges.
@@ -57,7 +67,6 @@ export function headlands(box,windowLight=()=>{}){
   }
   const trees=[],skerries=[]
   function ridge(cx,cz,rx,rz,height,steps=17){
-    const forest=[]
     let previous,inner
     for(let i=0;i<=steps;i++){
       // Grow sample count with circumference. A constant ring count
@@ -86,19 +95,32 @@ export function headlands(box,windowLight=()=>{}){
           const lateral=Math.abs(z+642-.25*(x-57))
           y+=9.6*run*(1-smoothstep(lateral,9,41))*smoothstep(y,0,8)
         }
-        const brush=.49+.161*Math.sin(.06*x+.018*z)+.18*Math.cos(.028*x-.037*z)+.82*folds+.11*(random()-.5)
-        color.copy(dark).lerp(scrub,smoothstep(brush,.12,.53)).lerp(dry,smoothstep(brush,.49,.88))
-        color.lerp(rock,1-smoothstep(y,1,8+6*brush))
+        // Wind-scoured ridges above narrow, cooler drainage folds. Keep
+        // the graded approach and the village foundations at survey height.
+        const cut=Math.abs(Math.sin(.072*x+.027*z+1.3*Math.sin(.049*z-.02*x)))
+        const rib=.51*Math.cos(.186*x+.068*z)+.34*Math.sin(.163*z-.071*x)+.29*(random()-.5)
+        const east=cx===98||cx===195
+        const rough=east?smoothstep(x,65,101)*(1-smoothstep(x,178,208)):cz<-760?1:0
+        y+=rough*smoothstep(y,0,9)*((cut-.46)*6.8+rib*2.2)
+        const brush=.47+.168*Math.sin(.06*x+.018*z)+.14*Math.cos(.028*x-.037*z)+.71*folds
+          +.29*(cut-.5)+.12*rib
+        color.copy(dark).lerp(scrub,smoothstep(brush,.18,.49)).lerp(dry,smoothstep(brush,.43,.84))
+        color.lerp(rock,1-smoothstep(y,2,8+6*brush))
+        color.multiplyScalar(.84+.28*cut+.14*rib)
         vertex(x,y,z,color)
-        if(cz< -400 && z>cz-24){
-          if(y>height*.6 && Math.sin(x*.091-z*.046)>.5 && j%8===0)trees.push([x,y,z])
-          if(i===steps-1 && j%4===0 && y<8)skerries.push([x,y,z,Math.cos(a),Math.sin(a)])
+        if(cz< -400 && z>cz-15 && i===steps-1 && y<9){
+          const seam=Math.sin(.114*x-.062*z)+.6*Math.sin(.24*x+.21*z)
+          if(seam>-.24&&random()<(east?.87:.45))skerries.push([x,y,z,a,seam])
         }
         const village=x>208 && z< -423 && z> -790 && y>4 && y<54 && (cx===645||cx===305||cx===195)
         if(village && i>=7 && i%2===0 && j%2===0 && z>cz-28 && houseRandom()>.36){
           cottage(x,y,z)
-        }else if(brush<.34 && y>6 && random()>.62)forest.push([x,y,z])
-        if(village && houseRandom()>.76)forest.push([x,y,z])
+        }
+        const coppice=village&&houseRandom()>.76
+        const saddle=east&&z>cz-40&&x>70&&x<206
+        if(y>6&&(coppice||((brush<.37||cut<.21)&&random()<(saddle?.74:.19)))){
+          trees.push([x,y,z,saddle])
+        }
       }
       // Walk both rings in angular order to join the mismatched counts.
       if(i===1){
@@ -113,10 +135,6 @@ export function headlands(box,windowLight=()=>{}){
       previous=first
       inner=n
     }
-    for(const [x,y,z] of forest){
-      grove(x,y,z)
-      if(random()>.76)grove(x+random()*4,y-1,z+random()*4)
-    }
   }
   ridge(-502,-949,620,227,92,22)
   ridge(183,-985,560,230,84,23)
@@ -128,17 +146,31 @@ export function headlands(box,windowLight=()=>{}){
   ridge(195,-713,230,173,59,19)
   ridge(305,-654,152,108,35,13)
   ridge(98,-645,121,66,29,13)
-  // Dark crowns rise in uneven groups above the grass, with exposed
-  // granite lower down at the edges of the coves.
-  for(const [x,y,z] of trees){
-    for(let i=0;i<3;i++)grove(x+3.15*i,y-1.1*i,z+random()*3,.61+random()*.81,scrub,y-10)
-  }
-  for(const [x,y,z,dx,dz] of skerries){
-    for(let i=0;i<2;i++){
-      const reach=3+random()*6
-      grove(x+reach*dx+random()*7,Math.max(-1.4,y-3.4),z+reach*dz+random()*4,.46+random()*.81,rock,-3)
+  // Broken outcrops follow the local strike. The largest, highest slab
+  // bites into the hillside, while its fragments fan out towards the tide.
+  for(const [x,y,z,a,seam] of skerries){
+    const c=Math.cos(a),s=Math.sin(a),strike=a+1.22+random()*.45
+    const count=z< -760?2:3
+    for(let i=0;i<count;i++){
+      const reach=i*(2.1+random()*2.2),along=i*(random()-.5)*9
+      const w=(6+6*random())*(1-i*.29)
+      const h=Math.max(1.6,y+2.2+3.8*seam)*(1-i*.39)
+      shelf(x+reach*c-along*s,-1,z+reach*s+along*c,w,w*.67,h,strike,true)
     }
   }
+  const crowns=vertices.length/3
+  for(const [x,y,z,saddle] of trees){
+    // Omit the hidden downslope behind the two northern ridgelines.
+    if(z< -1010&&y<71)continue
+    if(x>200&&homes.some(p=>Math.abs(p.x-x)<p.w*.5+4&&Math.abs(p.z-z)<p.d*.5+4))continue
+    const count=saddle?3:random()<.34?2:1
+    for(let j=0;j<count;j++){
+      const w=2+random()*3.2
+      const h=(.42+random()*.87)*w
+      shelf(x+j*(random()-.5)*5,y-.6*j,z+j*(random()-.5)*4,w,.79*w,h,random()*3,false)
+    }
+  }
+  const crownEnd=vertices.length/3
   // A narrow, densely sampled skyline puts vertices along the visible
   // contour instead of spending them on the hidden back of the range.
   const start=vertices.length/3,steps=360
@@ -164,5 +196,14 @@ export function headlands(box,windowLight=()=>{}){
   g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
   g.setIndex(indices)
   g.computeVertexNormals()
+  // Each crown is a cluster of leaves. Keep its lighting diffuse and
+  // avoid triggering the steep rock shading on the sides of the canopy.
+  const normal=g.attributes.normal,v=new T.Vector3()
+  for(let i=crowns;i<crownEnd;i++){
+    v.fromBufferAttribute(normal,i)
+    v.y+=1.84
+    v.normalize()
+    normal.setXYZ(i,v.x,v.y,v.z)
+  }
   return g
 }
