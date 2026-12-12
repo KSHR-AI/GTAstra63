@@ -4,13 +4,14 @@ import { exposure, bayExposure, streetExposure, seeded } from './acoustics.js'
 import { createCableAudio } from './cable-audio.js'
 import { createVehicleAudio } from './vehicle-audio.js'
 import { createRainAudio } from './rain-audio.js'
+import { createCafeAudio } from './cafe-audio.js'
 import { createWaterfrontAudio } from './waterfront-audio.js'
 import { driveHalfWidth, isDrive, pathCenter, windingCenter } from './street-surface.js'
 
 let context, output, master, exterior, cabin, vehicle
 let city, wind, surf, level=1, foot=.1, surface='step', pace=0
 let nextTraffic=0, trafficWave, bay, bayGain, street=1
-let fieldTime=-1, launch, cableAudio, waterfront, rainAudio
+let fieldTime=-1, launch, cableAudio, waterfront, rainAudio, cafeAudio
 const variation=seeded(631)
 const samples = new Map()
 const lastPlayed = new Map()
@@ -29,6 +30,7 @@ const layers = {
   reload: [[.071,.14,1380,650,.6], [.12,.13,670,450,.75,.19], [.08,.14,460,180,.69,.29]],
   step: [[.086,.08,98,54,.28], [.09,.048,1210,820,1,.018]],
   concrete: [[.09,.085,152,96,.32], [.06,.042,2370,910,.91,.009], [.07,.042,310,130,.74,.052]],
+  tile: [[.075,.065,189,110,.21], [.052,.051,2140,1340,.74,.006], [.11,.028,475,301,.46,.046]],
   brick: [[.11,.088,125,86,.43], [.1,.064,1440,460,.93,.01], [.04,.049,1960,530,.91,.063]],
   grass: [[.1,.046,84,57,.56], [.21,.046,1190,285,1,.028], [.064,.025,3200,830,1,.062]],
   plank: [[.18,.091,137,128,.23], [.12,.047,364,311,.33,.009], [.06,.055,1330,580,1,.025]],
@@ -136,6 +138,7 @@ function start(Context) {
   }
   vehicle=createVehicleAudio(context,output,{gain,lowpass,noise,engineTone,target})
   rainAudio=createRainAudio(context,output,{texture,gain,lowpass,pan,target})
+  cafeAudio=createCafeAudio(context,output,{gain,lowpass,pan,target})
   city=noise(cabin,190)
   wind=[noise(pan(cabin,-.77),460),noise(pan(cabin,.77),460)]
   surf=[noise(pan(bay,-.6),1360),noise(pan(bay,.6),1360)]
@@ -153,6 +156,7 @@ function start(Context) {
       targets.set(master.gain,0)
       vehicle.silence()
       rainAudio()
+      cafeAudio()
       cableAudio()
       waterfront()
       context.suspend().catch(()=>{})
@@ -402,7 +406,7 @@ function ambience(p,yaw,time,boats) {
   }
 }
 
-export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,inside=false,weather}) {
+export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,inside=false,weather,baristaTime}) {
   level=focus&&!globalThis.document?.hidden?unit(volume):0
   if(!context)return
   if(!level||context.state!=='running'){
@@ -411,13 +415,15 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,ins
     waterfront()
     vehicle.silence()
     rainAudio()
+    cafeAudio()
     fieldTime=time
     return
   }
   const now=context.currentTime
   target(master.gain,level,.025)
   pace=Math.abs(speed)
-  surface=material(p.x,p.z)
+  const room=cafeAudio(ride||tram?.riding?null:p,yaw,time,baristaTime)
+  surface=room>.5?'tile':material(p.x,p.z)
   if(ride){
     const rough=surface==='brick'||surface==='grass'
     const car=vehicle.drive(ride,p,speed,time,rough,inside)
@@ -426,12 +432,12 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,ins
     target(cabin.frequency,car.cabin,.11)
   }else{
     vehicle.silence()
-    target(exterior.gain,tram?.riding ? .78 : 1,.17)
-    target(cabin.frequency,tram?.riding?7800:17000,.11)
+    target(exterior.gain,tram?.riding ? .78 : 1-.74*room,.17)
+    target(cabin.frequency,tram?.riding?7800:17000/(1+17*room*room),.11)
   }
   traffic(p,yaw,ride,cars,now,weather?.wet.value??0)
   cableAudio(tram,p,yaw,time)
   ambience(p,yaw,time,boats)
-  rainAudio(weather,ride,inside,tram?.riding,pace,surface,street)
+  rainAudio(weather,ride,inside,tram?.riding,pace,surface,street,room)
   waterfront(p,yaw,time)
 }

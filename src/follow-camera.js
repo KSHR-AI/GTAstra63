@@ -2,6 +2,7 @@ import { MathUtils, Vector3 } from 'three'
 import { blocksTram } from './cable-line.js'
 import { followGrade } from './driving.js'
 import { ground, wall } from './world.js'
+import { cafeX, cafeZ } from './cafe-layout.js'
 
 const { clamp, damp, lerp, smoothstep } = MathUtils
 const turn = (a, b) => Math.atan2(Math.sin(b-a), Math.cos(b-a))
@@ -12,9 +13,10 @@ const turn = (a, b) => Math.atan2(Math.sin(b-a), Math.cos(b-a))
 export function followCamera(camera) {
   const focus = new Vector3(), back = new Vector3(), test = new Vector3()
   let initialized = false, opening, offset, grade, distance, boom, fov, elevation
-  let shoulder, eye, view, prevYaw
+  let shoulder, eye, view, prevYaw, atEye=false
   function reset(atCrest = false) {
     initialized = false
+    atEye = false
     prevYaw = undefined
     opening = atCrest
   }
@@ -56,8 +58,16 @@ export function followCamera(camera) {
     distance = follow(distance, lerp(pull, 7.25 + driving * 1.22 * motion, seated) + (1-aspect) * 1.3, 7)
     const walkFov = aiming ? 50 : opening ? 45 : 50 + motion * (moving * 2 + smoothstep(footSpeed,5,9) * 3)
     fov = follow(fov, lerp(walkFov, 53 + driving * 6 * motion, seated) + (1-aspect) * 14)
-    if (Math.abs(camera.fov-fov) > .001) {
-      camera.fov = fov
+    // Go to eye height while approaching the glass door. A normal
+    // four-metre boom would reach through the shopfront or into a booth.
+    const {x,z}=player.position
+    const indoor=!car && x<cafeX+8.7 && Math.abs(z-cafeZ)<4.82
+      ? smoothstep(x,cafeX-2.6,cafeX-.35)*
+        Math.max(smoothstep(x,cafeX,cafeX+.38),smoothstep(2.45-Math.abs(z-cafeZ),0,1.56))
+      : 0
+    const lens=lerp(fov,64+(1-aspect)*10,indoor)
+    if (Math.abs(camera.fov-lens) > .001) {
+      camera.fov = lens
       camera.updateProjectionMatrix()
     }
     // Retraction is immediate on obstruction. Ease back out when a wall
@@ -65,7 +75,10 @@ export function followCamera(camera) {
     let limit = distance
     for (let d = .24; d <= distance + .18; d += .18) {
       test.copy(focus).addScaledVector(back, Math.min(distance,d))
-      if (test.z > -285 && (wall(test.x,test.z,.22,0,test.y-.08)||blocksTram(tram,test,.18))) {
+      // Once the walker is outside, the closing leaf occupies the aperture
+      // behind them. Keep the boom on the sidewalk through the entire swing.
+      const doorway=x<cafeX && test.x>cafeX-.27 && Math.abs(test.z-cafeZ)<1.22
+      if (test.z > -285 && (doorway||wall(test.x,test.z,.22,0,test.y-.08)||blocksTram(tram,test,.18))) {
         limit = Math.max(.22,d-.2)
         break
       }
@@ -75,7 +88,14 @@ export function followCamera(camera) {
     position.y = Math.max(position.y, ground(position.x,position.z)+.41)
     position.y += (1-smoothstep(boom, .25, 4.8)) * (.62 + seated*1.85)
     camera.lookAt(focus)
+    if(indoor>0){
+      focus.copy(player.position)
+      focus.y+=1.624
+      position.lerp(focus,indoor)
+      camera.rotation.set(-lerp(angle,pitch,indoor),-heading,0,'YXZ')
+    }
+    atEye=indoor>.7
     initialized = true
   }
-  return {reset,follow}
+  return {reset,follow,get atEye(){return atEye}}
 }

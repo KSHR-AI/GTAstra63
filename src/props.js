@@ -151,7 +151,12 @@ export function props(scene,height) {
     const roll=Math.atan((height(x+.5,z)-height(x-.5,z))*Math.cos(pitch))
     place(x,height(x,z)+.15+rise,z,size,1,size,0xffffff,0,pitch,roll)
   }
-  const contact=(x,z,size,rise=0)=>onSlope(shade,x,z,size,.009+rise)
+  // The lawn atlas records the same plant roots as the contact shadows.
+  const stamp=scene.getObjectByName('grass')?.material?.userData?.plantFootprint
+  const contact=(x,z,size,rise=0)=>{
+    stamp?.(x,z,size)
+    onSlope(shade,x,z,size,.009+rise)
+  }
   const {tree,border}=planting({batch,paint,random,height,contact,onSlope})
   garden({batch,paint,height,contact,onSlope})
   marketGate({batch,paint,post,cone,wire,fine,box,contact,height})

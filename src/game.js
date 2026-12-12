@@ -38,6 +38,9 @@ import {footShadows} from './foot-shadows.js'
 import {syncCharacterWeather} from './character-surface.js'
 import {photoMode} from './photo-mode.js'
 import {installUmbrellas} from './umbrellas.js'
+import {gardenLawn} from './garden-lawn.js'
+import {sunsetCoffee} from './cafe.js'
+import {atCafe,cafeY} from './cafe-layout.js'
 
 const $=s=>document.querySelector(s),V=T.Vector3
 const pack=$('#pack')
@@ -72,12 +75,15 @@ const weather=setupWeather(scene,params,scripted||recording)
 syncCharacterWeather(weather)
 const light=atmosphere(scene)
 world(scene)
+scene.userData.updateLawn=gardenLawn(scene,height)
+scene.userData.updateCafe=sunsetCoffee(scene)
 districtLight(scene)
 const player=person(),cars=[],crowd=[],keys=new Set()
 player.userData.ground=ground
 scene.add(player)
 const spawn=drive?null:params.get('view')
 const views={
+ cafe:[10.32,90,Math.PI/2,-.04],
  pier:[0,-350,1.06],cutter:[-5.65,-355.5,-1.72,.14],colony:[5.9,-356.2,1.29,.3],
  cinema:[11.85,54.6,2.84,-.035],bakery:[-2.3,-131.3,-1.34,-.01],books:[11.8,-241.9,2.78,-.03],
  market:[0,-300.8,Math.PI,.034],turns:[-30,3],garden:[30,-11],curb:[-4.69,36.9,Math.PI],cable:[-1.28,74.8],
@@ -206,6 +212,7 @@ const photos=scripted||recording?null:photoMode({
  camera,canvas,ground,
  blocked(x,z,y){
   probe.set(x,y,z)
+  if(atCafe(x,z)&&y>cafeY+3.4)return true
   return wall(x,z,.18,0,y)||blocksTram(tram,probe,.18)||
     cars.some(car=>car!==ride&&y<car.p.y+1.62&&clearance(probe,car)<1.14)
  },
@@ -281,10 +288,12 @@ const session=createRecorder({renderer,camera,scene,cars,player,build:BUILD_ID,s
  }:undefined
 })
 function updateAudio(focus=document.hasFocus()&&!paused&&!lost&&!document.hidden){
- mix({p:ride?.p??player.position,yaw:scope.active?scope.yaw:yaw,ride,inside,cars,tram,boats:scene.userData.boats,speed,time,focus,weather,volume:settings.volume})
+ mix({p:ride?.p??player.position,yaw:scope.active?scope.yaw:yaw,ride,inside,cars,tram,boats:scene.userData.boats,
+  baristaTime:scene.userData.baristaTime,speed,time,focus,weather,volume:settings.volume})
 }
 
 function nearest(best=5.2){
+ if(!ride&&atCafe(player.position.x,player.position.z))return
  let result
  for(const c of cars){const d=dist(player.position,c.p);if(d<best){best=d;result=c}}
  return result
@@ -585,6 +594,9 @@ let finish
 const reflect=streetReflections(renderer,scene,camera,cars)
 const updateFootShadows=footShadows(scene,player,crowd,ground)
 function drawFrame(){
+ if(!replay)player.visible=!tracking.atEye||!!photos?.active
+ scene.userData.updateLawn(camera,time)
+ scene.userData.updateCafe(camera,time,ride||transfer||tram.riding||replay?null:player.position)
  updateCrowd()
  updateDrivers(camera,time)
  updateUmbrellas(camera,time)

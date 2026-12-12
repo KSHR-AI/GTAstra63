@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {ground,wall} from './world.js'
+import {atCafe,cafeX,cafeZ} from './cafe-layout.js'
 import {track,axle} from './car-model.js'
 
 const lanes=4
@@ -59,6 +60,8 @@ const falling=`
     float fade=smoothstep(eyeGap,eyeGap+2.8,d)*(1.-smoothstep(12.,22.,d));
     fade*=1.-smoothstep(9.,13.,abs(center.y));
     fade*=smoothstep(2.55,3.2,length(cameraPosition.xz+center.xz-cabin));
+    vec2 local=cameraPosition.xz+center.xz-vec2(${cafeX},${cafeZ});
+    if(local.x>0. && local.x<8.7 && abs(local.y)<4.82)fade=0.;
     if(fade<=.001){
       gl_Position=vec4(2.,2.,2.,1.);
       return;
@@ -137,7 +140,7 @@ function contactPoints(mesh) {
       const x=samples.getX(i)*28,z=samples.getY(i)*28
       const u=x+28*Math.round((cx-x)/28),v=z+28*Math.round((cz-z)/28)
       if(previousX!==undefined&&Math.abs(u-attr.getX(i))<.001&&Math.abs(v-attr.getZ(i))<.001)continue
-      attr.setXYZ(i,u,wall(u,v)?-100:ground(u,v)+.015,v)
+      attr.setXYZ(i,u,wall(u,v)||atCafe(u,v)?-100:ground(u,v)+.015,v)
     }
     attr.needsUpdate=true
     previousX=cx

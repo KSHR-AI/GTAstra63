@@ -13,6 +13,7 @@ import {streetGeometry} from './street-mesh.js'
 import {cullStreets} from './visibility.js'
 import {streetMaterials} from './street-materials.js'
 import {hitsObstacle,resetObstacles} from './obstacles.js'
+import {cafeGround,cafeWall} from './cafe-layout.js'
 export {height,pathCenter,windingCenter}
 
 export const clamp=T.MathUtils.clamp
@@ -27,6 +28,7 @@ export function ground(x,z){
   if(span<=22){
     if(isDrive(a,b) && Math.abs(x-windingCenter(z))<=driveHalfWidth)return h+driveRise(z,b)
     h+=pavementRise(x,z,a,b)
+    if(a===30 && b===90)return cafeGround(x,z,h)
   }
   if(span<=18 && parks.has(a+','+b)){
     h+=.01
@@ -55,7 +57,9 @@ export function wall(x,z,r=0,heading=0,base=-Infinity){
   }
   // The seaward row faces onto the promenade, with an open pedestrian arcade behind it.
   if(b===-270 && z< -275.2-r)return false
-  return Math.abs(x-a)<16+r&&Math.abs(z-b)<16+r&&!parks.has(a+','+b)
+  if(Math.abs(x-a)>=16+r||Math.abs(z-b)>=16+r)return false
+  if(a===30 && b===90 && r<=1)return cafeWall(x,z,r)
+  return !parks.has(a+','+b)
 }
 
 // A save made before props were solid may put an actor inside a post.

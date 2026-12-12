@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {gardenFinish} from './garden-paving.js'
+import {gardenGround} from './garden-ground.js'
 import {aggregate,ironFinish,weathering} from './street-grit.js'
 import {wetPaving} from './wet-paving.js'
 
@@ -440,7 +441,7 @@ export function streetMaterials(weather) {
   function surface(color,map,options={}) {
     return new T.MeshPhysicalMaterial({color,map,roughness:.95,specularIntensity:.23,side:T.DoubleSide,...options})
   }
-  const grain=paving('grain'),paint=paving('paint'),road=paving('asphalt')
+  const paint=paving('paint'),road=paving('asphalt')
   const slab=paving('sidewalk')
   const gutter=detailMap('gutter'),studs=detailMap('tactile')
   const cover=detailMap('cover'),drain=detailMap('drain')
@@ -449,7 +450,6 @@ export function streetMaterials(weather) {
   redCurb.repeat.copy(curb.repeat)
   road.repeat.setScalar(1/60)
   road.offset.set(.5,.5)
-  grain.repeat.setScalar(.6)
   slab.repeat.setScalar(1/8)
   paint.repeat.setScalar(1/7.19)
   gutter.repeat.set(1/2,1/.42)
@@ -478,7 +478,7 @@ export function streetMaterials(weather) {
     cover:surface('#ffffff',cover,{bumpMap:cover,bumpScale:.48,roughnessMap:iron,metalnessMap:iron,metalness:.91,specularIntensity:.86,alphaTest:.5}),
     patch,
     rail:surface('#f1f0ee',detailMap('rail'),{roughnessMap:steel,metalnessMap:steel,metalness:.94,specularIntensity:.85}),
-    grass:surface('#82a655',grain),
+    grass:gardenGround(weather),
     brick:gardenFinish('brick'),
     border:gardenFinish('border'),
     stone:gardenFinish('stone'),

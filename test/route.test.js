@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { height, ground, wall, parks, windingCenter, pathCenter, block } from '../src/world.js'
 import { streetGeometry } from '../src/street-mesh.js'
+import { cafeGround } from '../src/cafe-layout.js'
 
 test('Russian Hill to the pier is continuous and downhill after the crest',()=>{
   let previous = Infinity
@@ -104,6 +105,9 @@ test('rendered triangles agree with sampled ground on streets and sidewalks',()=
       const a=3*index[i], b=3*index[i+1], c=3*index[i+2]
       const x=(pos[a]+pos[b]+pos[c])/3, z=(pos[a+2]+pos[b+2]+pos[c+2])/3
       const y=(pos[a+1]+pos[b+1]+pos[c+1])/3
+      // Check the exposed floor and threshold in cafe.test.js. The original
+      // substrate still runs under them, as it does under the gardens.
+      if(kind==='sidewalk' && cafeGround(x,z,y)!==y)continue
       if(kind==='sidewalk' && parks.has(block(x)+','+block(z))){
         // Exclude the concrete substrate underneath the gardens.
         if(Math.max(Math.abs(x-block(x)),Math.abs(z-block(z)))<=18) continue

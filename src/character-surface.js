@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {cafeX,cafeY,cafeZ} from './cafe-layout.js'
 
 // Each part uses normalized bytes for roughness, fibre scatter, metalness
 // and grain contrast. The scatter byte doubles as a unique surface tag.
@@ -140,7 +141,9 @@ const detail=`
   // Evaluate exposure before the fibre normal so it stays stable in motion.
   float up = dot(nonPerturbedNormal,viewMatrix[1].xyz);
   float damp = 0.;
-  if (characterMoisture>.001 && !cornea) {
+  vec3 shopPoint=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz-vec3(${cafeX},${cafeY},${cafeZ});
+  bool sheltered=shopPoint.x>.0 && shopPoint.x<8.7 && abs(shopPoint.z)<4.82;
+  if (characterMoisture>.001 && !cornea && !sheltered) {
     float exposure = smoothstep(-.29,.83,up+.47*grain.a);
     damp = characterMoisture*(.32+.68*exposure);
     float absorb = cloth ? .37 : (hair ? .26 : (tissue ? .045 : .12));
@@ -161,6 +164,20 @@ const response=`
 `
 
 const scatter=`
+  // The counter is shaded by the upstairs floor. The broad shop window
+  // fills the face and a brass pendant leaves a warmer, sharper catchlight.
+  if(sheltered){
+    vec3 key=normalize(vec3(5.22,2.68,2.58*round(shopPoint.z/2.58))-shopPoint);
+    vec3 n=(vec4(normal,0.)*viewMatrix).xyz;
+    vec3 v=(vec4(geometryViewDir,0.)*viewMatrix).xyz;
+    float facing=max(.0,dot(n,key));
+    float hot=max(.0,dot(normalize(v+key),n));
+    vec3 warm=vec3(1.,.765,.508);
+    vec3 soft=vec3(.48,.506,.545)*max(.0,.32-.68*n.x);
+    outgoingLight+=diffuseColor.rgb*(soft+warm*(1.38*facing+.16));
+    outgoingLight+=warm*(cornea?.96:tissue?.037:.019)*pow(hot,cornea?125.:35.);
+    outgoingLight+=vec3(.13,.067,.037)*pow(max(.0,n.x),3.)*saturate(.68-dot(n,v));
+  }
   // The scene has one directional sun. Three has applied its shadow to
   // directLight.color already, including the penumbra. Reuse that result
   // so wrapped light does not leak through a hat or a building.

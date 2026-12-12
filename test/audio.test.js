@@ -616,3 +616,122 @@ test('rain clears before roads dry and fog alone produces no falling droplets',a
   tick(7)
   assert.equal(loops().length,0)
 })
+
+async function cafeScene(t,id){
+  const mock=device(t)
+  const mixer=await import('../src/audio.js?coffee='+id)
+  const p={x:8,y:50,z:90}
+  const state={p,yaw:0,cars:[],speed:0,focus:true,baristaTime:0}
+  mixer.sound('unlock')
+  const {audio}=mock
+  const tick=(time,audioTime=time)=>{
+    audio.currentTime=audioTime
+    mixer.mix({...state,time})
+  }
+  const sounds=seconds=>audio.sources.filter(s=>!s.loop&&Math.abs(s.buffer.duration-seconds)<.001)
+  const radio=()=>sounds(8/3+1.2)
+  return {audio,p,state,tick,sounds,radio,visibility:mock.visibility,sound:mixer.sound}
+}
+
+test('Sunset Coffee is local, the door rings once per swing, and tile replaces sidewalk steps',async t=>{
+  const {audio,p,state,tick,sounds,radio,sound}=await cafeScene(t,'door')
+  const count=audio.sources.length
+  tick(0)
+  assert.equal(audio.sources.length,count)
+  const street=audio.filters.find(f=>f.value===17000)
+  p.x=10.2
+  for(let i=1;i<8;i++)tick(i*.04)
+  assert.equal(radio().length,1)
+  const speaker=radio()[0].output
+  const volume=speaker.output.gain, side=speaker.output.output.pan
+  const faint=volume.value, muffled=speaker.frequency.value
+  assert.ok(faint>0&&side.value>.6)
+  sound('step')
+  const concrete=audio.samples.at(-1)
+  p.x=13.4
+  tick(.4)
+  p.x=14.3
+  tick(.5)
+  const threshold=street.value
+  p.x=15.8
+  tick(.7)
+  assert.ok(volume.value>faint*8&&speaker.frequency.value>muffled*3)
+  assert.ok(street.value<threshold&&threshold<17000)
+  sound('step')
+  assert.notEqual(audio.samples.at(-1),concrete)
+  state.yaw=Math.PI
+  tick(.8)
+  assert.ok(side.value<-.5)
+  assert.equal(sounds(1.18).length,1)
+  p.x=19
+  tick(1)
+  p.x=17
+  tick(1.2)
+  assert.equal(sounds(1.18).length,2)
+  p.x=6
+  tick(1.4)
+  assert.equal(volume.value,0)
+  assert.equal(street.value,17000)
+  assert.ok(radio()[0].stopped)
+  assert.ok(sounds(1.18).every(source=>source.stopped))
+})
+
+test('barista sounds follow the cup, the room screens out rain and a muted return stays quiet',async t=>{
+  const {audio,state,p,tick,sounds,radio,visibility}=await cafeScene(t,'counter')
+  state.weather=districtWeather('rain')
+  tick(0)
+  tick(.1)
+  const rain=audio.sources.find(s=>s.loop&&s.buffer.numberOfChannels===2)
+  const outdoor=rain.output.output.gain.value
+  p.x=18
+  tick(.2)
+  assert.ok(rain.output.output.gain.value<outdoor*.4)
+  state.baristaTime=.56
+  tick(.3)
+  tick(.4)
+  assert.equal(sounds(.85).length,1)
+  state.baristaTime=1.4
+  tick(.5)
+  assert.equal(sounds(.43).length,1)
+  tick(.6)
+  assert.equal(radio().length,1)
+  state.volume=0
+  tick(.7)
+  assert.ok(radio()[0].stopped)
+  state.volume=1
+  tick(1)
+  assert.equal(sounds(.43).length,1)
+  assert.equal(sounds(1.18).length,0)
+  document.hidden=true
+  visibility()
+  assert.ok(radio().at(-1).stopped)
+  document.hidden=false
+  visibility()
+  state.ride={a:0,p}
+  for(let i=1;i<15;i++)tick(1+i/10)
+  assert.equal(radio().length,2)
+})
+
+test('the full jazz arrangement loops in time with alternate solos and bounded peaks',async t=>{
+  const {p,tick,radio,sounds}=await cafeScene(t,'chart')
+  p.x=17
+  for(let i=0;i<90*20;i++)tick(i/20)
+  const bars=radio()
+  assert.ok(bars.length>=33)
+  assert.ok(sounds(1.95).length>=6)
+  assert.equal(sounds(1.18).length,0)
+  for(let i=1;i<bars.length;i++){
+    assert.ok(Math.abs(bars[i].when-i*8/3)<.001)
+    const data=bars[i].buffer.getChannelData(0)
+    let peak=0
+    for(const value of data)peak=Math.max(peak,Math.abs(value))
+    assert.ok(peak>.1&&peak<.9)
+  }
+  const data=i=>bars[i].buffer.getChannelData(0)
+  assert.notDeepEqual(data(0),data(16))
+  assert.deepEqual(data(0),data(32))
+  // The audio thread ran ahead while rendering stalled. A skipped minute
+  // must not be queued back into the speaker as simultaneous notes.
+  tick(90,150)
+  assert.equal(radio().length,bars.length+1)
+})

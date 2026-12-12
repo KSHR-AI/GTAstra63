@@ -7,6 +7,7 @@ import {wharfShop,wharfMaterial,marketShed} from './wharf-shops.js'
 import {cornerAddress,cornerMatrix,cornerShop} from './shopfronts.js'
 import {shopMaterial} from './shop-paint.js'
 import {paintRooms,paintDisplay,cityMaterial} from './city-windows.js'
+import {cafeAddress} from './cafe-layout.js'
 
 const colors = [
   ['#719d9a', '#f6ead6', '#254e55'], ['#c87f67', '#f6e8d4', '#733e42'],
@@ -15,8 +16,8 @@ const colors = [
   ['#c77656', '#ffdcac', '#654438'], ['#ccc6b2', '#eee7d8', '#445765']
 ]
 const masonry=['#9c6855','#ae9481','#b47860','#857d72','#beae97','#9c7466','#ab6a51','#c8beb1']
-const stores = ['PACIFIC BOOKS', 'SUNSET COFFEE', 'BAY MARKET', 'LUCKY NOODLES', 'FERRY RECORDS', 'TIDE & CO.']
-const awnings = ['#224a4b', '#a44231', '#286751', '#a53528', '#244265', '#313541']
+const stores = ['PACIFIC BOOKS', 'HILLTOP WINES', 'BAY MARKET', 'LUCKY NOODLES', 'FERRY RECORDS', 'TIDE & CO.']
+const awnings = ['#224a4b', '#523445', '#286751', '#a53528', '#244265', '#313541']
 
 // A building shares one atlas across every floor, including the angled bay panels.
 function facade(index, shop, downtown, random) {
@@ -521,6 +522,7 @@ export function buildings(scene, plots, height) {
     index ??= downtown && !shop ? 6 + Math.floor(random()*2) : Math.floor(random()*6)
     // Select the regular plot first to preserve the seeded placement of
     // houses elsewhere. Waterfront gables run perpendicular to the shore.
+    if(shop && cafeAddress(x,z))continue
     const market = shop && !downtown ? wharfShop(x,z) : undefined
     if (market !== undefined) {
       const key = 40+market

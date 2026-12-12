@@ -96,7 +96,7 @@ export function createRainAudio(context,output,{texture,gain,lowpass,pan,target}
     voices.clear()
   }
 
-  return function update(weather,ride,inside,aboard,speed,surface,street){
+  return function update(weather,ride,inside,aboard,speed,surface,street,room=0){
     if(!weather)return silence(true)
     const rain=weather.rain.value, wet=weather.wet.value
     if(rain<=.001&&(!ride||wet<=.001))return silence(false)
@@ -104,11 +104,11 @@ export function createRainAudio(context,output,{texture,gain,lowpass,pan,target}
     const time=weather.time.value
     const enclosed=ride&&inside
     const soft=surface==='grass', wood=surface==='timber'||surface==='plank'
-    const shelter=enclosed ? .33 : aboard ? .62 : .7+.3*street
+    const shelter=enclosed ? .33 : aboard ? .62 : (.7+.3*street)*(1-.73*room)
     const gust=.94+.08*Math.sin(time*.77)+.055*Math.cos(time*1.68)
     const fall=rain>.001?Math.sqrt(rain)*gust:0
-    loop('fine',fall*.19*shelter,enclosed?1190:aboard?2800:soft?3200:5740)
-    const drops=loop('large',fall*rain*.46*shelter*(soft ? .57 : wood ? 1.16 : 1),enclosed?810:wood?1650:4270)
+    loop('fine',fall*.19*shelter,enclosed?1190:aboard?2800:soft?3200:5740/(1+4*room))
+    const drops=loop('large',fall*rain*.46*shelter*(soft ? .57 : wood ? 1.16 : 1),enclosed?810:wood?1650:4270/(1+4*room))
     if(drops){
       // A broad timber deck rings lower than the tightly spaced pavers.
       const pitch=wood ? .65 : soft ? .83 : surface==='brick' ? .91 : surface==='concrete' ? 1.14 : 1

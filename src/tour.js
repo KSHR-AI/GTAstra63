@@ -76,6 +76,8 @@ export function createTour({camera,scene,player,cars,crowd,ground,pose,light,ren
    n.obj.userData.animate(t+i,1.4,false,false)
   }
   updateDrivers(camera,t)
+  scene.userData.updateLawn(camera,t)
+  scene.userData.updateCafe(camera,t)
   light(camera,camera.position,t)
   updateUmbrellas(camera,t)
   updateFootShadows(camera,driving)

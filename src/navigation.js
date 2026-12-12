@@ -2,6 +2,7 @@
 // bends from the same centre lines that place the bricks and garden walls.
 import {windingCenter,pathCenter,height} from './street-surface.js'
 import {stands} from './lookout.js'
+import {atCafe,cafeX,cafeZ} from './cafe-layout.js'
 
 export const roads=['Van Ness Ave','Polk St','Larkin St','Leavenworth St','Hyde St','Jones St','Taylor St','Mason St','Powell St']
 export const cross=['Bay St','North Point St','Beach St','Francisco St','Chestnut St','Lombard St','Greenwich St','Filbert St','Union St']
@@ -18,8 +19,10 @@ export const landmarks=[
 function viewpoint(name,stand){
   return {name,x:stand.x-Math.sign(stand.x)*1.3,z:stand.z,stand,walk:true}
 }
+const cafe={name:'Sunset Coffee',x:13.1,z:cafeZ,walk:true}
 export const sights=[
   {name:'Paloma Cinema',x:13.1,z:73.1,walk:true},
+  cafe,
   {name:'Rye & Laurel',x:-13.1,z:-133.1,walk:true},
   {name:'Tern Books',x:13.1,z:-226.9,walk:true},
   viewpoint('Sea lion dock',stands[0]),
@@ -93,6 +96,17 @@ export function waypoint(p){
   return {x,z,name:edge.name}
 }
 
+// A corner shop may snap to the cross street even though the walker is
+// already on its block. Stay on that continuous stretch of pavement.
+function sameSidewalk(p,q){
+  const block=Math.floor(q.z/60)*60
+  const street=Math.round(q.x/60)*60
+  const side=Math.sign(q.x-street)
+  const onWalk=({x,z})=>z>=block+8 && z<=block+52 &&
+    (x-street)*side>=10 && (x-street)*side<=13.6
+  return onWalk(p)&&onWalk(q)
+}
+
 // Build the shortest paths back from the destination once. While the
 // player moves, project onto the nearest street and follow the cheaper end.
 // In a car prefer the last legal parking point before a pedestrian path.
@@ -117,7 +131,22 @@ export function directions(destination,inCar){
       relax(other,node,e,costs[node.id]+e.d*weight(e))
     }
   }
-  return p=>{
+  return function guide(p){
+    // Joining the nearest street directly from a booth can send a walker
+    // through a display window. Clear the folded door on the hinge side
+    // and align with the central aisle before heading down the ramp.
+    if(!inCar && atCafe(p.x,p.z)){
+      const route=guide(cafe),steps=[p]
+      if(p.z<cafeZ-.43 && p.x<cafeX+2.4)steps.push({x:cafeX+2.4,z:p.z})
+      if(Math.abs(p.z-cafeZ)>.36)steps.push({x:steps.at(-1).x,z:cafeZ})
+      steps.push(cafe)
+      for(let i=steps.length-1;i>0;i--){
+        const from=steps[i-1],to=steps[i],meters=length(from,to)
+        route.segments.unshift({from,to,meters,name:'Café exit',walk:true})
+        route.distance+=meters
+      }
+      return route
+    }
     const start=nearest(p,inCar)
     const {a,b,d}=start.edge
     const price=d*weight(start.edge)
@@ -147,7 +176,7 @@ export function directions(destination,inCar){
       const walk=goal.edge.walk||!!destination.walk
       // On the last stretch, head directly to the door or rail. Routing
       // back to the centreline here would send the walker in a loop.
-      if(!inCar&&destination.walk&&length(p,destination)<=offset){
+      if(!inCar && destination.walk && (length(p,destination)<=offset || sameSidewalk(p,destination))){
         const meters=length(p,destination)
         const leg={from:p,to:destination,name:destination.name,walk:true,meters}
         return {segments:meters?[leg]:[],distance:meters,goal:destination,inCar}
@@ -163,6 +192,11 @@ export function instruction(route,yaw){
   const {segments,inCar,goal,distance}=route
   let meters=0,previous
   const ahead=segments[0]
+  if(ahead?.name==='Café exit'){
+    const angle=Math.atan2(ahead.to.x-ahead.from.x,ahead.from.z-ahead.to.z)-yaw
+    const symbol=Math.cos(angle)<-.72?'↶':Math.abs(Math.sin(angle))<.54?'↑':Math.sin(angle)>0?'→':'←'
+    return {symbol,text:ahead.name,meters:ahead.meters}
+  }
   if(ahead?.walk&&inCar)return {symbol:'P',text:'Continue on foot',meters:distance}
   if(ahead && ahead.name!=='Join route'){
     const x=ahead.to.x-ahead.from.x,z=ahead.to.z-ahead.from.z
