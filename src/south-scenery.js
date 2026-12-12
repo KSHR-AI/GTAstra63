@@ -5,6 +5,8 @@ import {streetGeometry} from './street-mesh.js'
 import {cullStreets,staticView} from './visibility.js'
 import {record} from './obstacles.js'
 import {pumpHouse,southEnd,southWidth} from './south-ridge.js'
+import {frontage,frontageLot} from './juniper-frontages.js'
+import {frontagePaint} from './juniper-paint.js'
 
 const stone=0xd5c1a0, brick=0x9b634e, copper=0x477e73, glass=0x304651
 const colors=[0xb58469,0xceaa87,0x9da49a,0xc7baa3,0xae8884,0x9997a2]
@@ -33,6 +35,7 @@ export function southScenery(scene,materials){
         diffuseColor.rgb *= 1. + (grain-.5)*.18 + .073*stain - .13*joint*masonry;
       `)
   }
+  frontagePaint(material)
   const plotView=staticView(scene)
   const chunks=[],geometryParts=[]
   let parts=[]
@@ -109,87 +112,6 @@ export function southScenery(scene,materials){
   }
   queueChunk()
 
-  // Make a real dark reveal in front of the masonry shell. The four
-  // splayed sides and glazing use fewer triangles than two closed boxes.
-  function opening(x,y,z,angle,width,tall,trim,pane){
-    const position=[],color=[],index=[]
-    const stoneColor=new T.Color(trim),glassColor=new T.Color(pane)
-    const reveal=stoneColor.clone().multiplyScalar(.23)
-    const outer=[[-.5,-.5],[.5,-.5],[.5,.5],[-.5,.5]]
-    function point([u,v],scale,depth){
-      return [u*width*scale,v*tall*scale,depth]
-    }
-    function quad(a,b,c,d,tint){
-      const start=position.length/3
-      position.push(...a,...b,...c,...d)
-      for(let i=0;i<4;i++)color.push(tint.r,tint.g,tint.b)
-      index.push(start,start+1,start+2,start,start+2,start+3)
-    }
-    const rim=outer.map(p=>point(p,1,.19))
-    const lip=outer.map(p=>point(p,.80,.19))
-    const well=outer.map(p=>point(p,.73,.028))
-    for(let i=0;i<4;i++){
-      const j=(i+1)%4
-      quad(rim[i],rim[j],lip[j],lip[i],stoneColor)
-      quad(lip[i],lip[j],well[j],well[i],reveal)
-    }
-    quad(...well,glassColor)
-    const geometry=new T.BufferGeometry()
-    geometry.setAttribute('position',new T.Float32BufferAttribute(position,3))
-    geometry.setAttribute('color',new T.Float32BufferAttribute(color,3))
-    geometry.setIndex(index)
-    geometry.computeVertexNormals()
-    geometry.rotateY(angle)
-    shape(geometry,0,x,y,z)
-  }
-  function facade(x,z,y,w,d,floors,i){
-    const h=floors*3.1
-    const paint=colors[i%colors.length]
-    const trim=[stone,0xdecfb4,0xc1b8a1,0xc9c0ae][i%4]
-    const plinth=[0x867566,0x8e8170,0x77776e][i%3]
-    // Measure each reveal from its exposed face, including the projecting
-    // centre bay. Keep the bay edges between neighbouring window frames.
-    const baseFace=w/2+.08,sideFace=w/2+.035,bayFace=w/2+.34
-    const hasBay=i%3===1
-    box(paint,x,y+(h-3)/2,z,w,h+3,d)
-    box(plinth,x,y+.47,z,2*baseFace,1.16,d+.16)
-    for(const side of [-1,1]){
-      box(stone,x+side*(sideFace-.43/2),y+h/2,z,.43,h,.1+d)
-      if(hasBay){
-        const bottom=3.1,top=h-.3
-        box(paint,x+side*(bayFace-.82/2),y+(top+bottom)/2,z,.82,top-bottom,d*.41)
-      }
-    }
-    box(trim,x,y+h,z,w+.55,.42+.13*(i%3),d+.55)
-    box(0x525450,x,y+h+.25,z,w-.28,.24,d-.2)
-    box(paint,x+w*(i%2?.26:-.22),y+h+1.05,z-d*.28,w*(.19+.06*(i%3)),1.8,d*.29)
-    return ()=>{
-      for(const side of [-1,1]){
-        for(let floor=0;floor<floors;floor++){
-          const level=y+1.73+floor*3.1
-          for(const offset of [-1,0,1]){
-            const u=x+offset*w*.28,v=z+offset*d*.28
-            const pane=floor===0&&offset===0?0x425851:((i+floor+offset)%3?glass:0x3e5966)
-            const breadth=1.53+.23*((i+floor)%3)
-            const centreBay=offset===0&&hasBay
-            const sill=centreBay ? 2.11 : breadth+.16
-            opening(u,level,z+side*d/2,side>0?0:Math.PI,breadth,1.92,trim,pane)
-            const face=floor===0 ? baseFace : centreBay ? bayFace : sideFace
-            opening(x+side*face,level,v,side*Math.PI/2,breadth,1.92,trim,pane)
-            const rearZ=side>0?5:4
-            box(trim,u,level,z+side*(d/2+.064),.065,1.34,.043,rearZ)
-            box(trim,u,level-.89,z+side*(d/2+.15),sill,.14,.29)
-            if((floor+i+offset)%4===0)box(0x819093,u,level+.35,
-              z+side*(d/2+.061),breadth*.63,.53,.025,rearZ)
-          }
-        }
-        if(i%3===0){
-          box(copper,x,y+2.94,z+side*(d/2+.72),w*.81,.18,1.52)
-          box(0x4d5d53,x,y+2.72,z+side*(d/2+1.39),w*.81,.34,.18)
-        }
-      }
-    }
-  }
   function tree(x,z,scale){
     const y=height(x,z)+.15
     record(x,z,.27,0,y+scale*3.6)
@@ -216,11 +138,13 @@ export function southScenery(scene,materials){
       if(x===30&&z===450)continue
       const trim=[]
       for(const sx of [-1,1])for(const sz of [-1,1]){
-        const u=x+sx*8.15,v=z+sz*8.15,n=lot*17+row*27+sx*3+sz*5+16
-        trim.push(facade(u,v,height(u,v)+.15,14.4,14.4,2+n%4,n))
+        const layout=frontageLot(row,lot,sx,sz)
+        const {shell,detail}=frontage(layout)
+        parts.push(shell)
+        trim.push(detail)
       }
       queueChunk()
-      trim.forEach(build=>build())
+      parts.push(...trim)
       for(const side of [-1,1])tree(x+side*18.4,z+(lot%2?12:-12)*side,1.04)
       queueChunk(true)
     }
@@ -301,6 +225,9 @@ export function southScenery(scene,materials){
       if((i+row)%3===0)box(0x8a8579,x+1,y+h,z-2,8,5,7)
     }
     queueChunk()
+  }
+  for(const part of geometryParts)if(!part.hasAttribute('uv')){
+    part.setAttribute('uv',new T.BufferAttribute(new Uint16Array(part.attributes.position.count*2),2,true))
   }
   const geometry=mergeGeometries(geometryParts)
   const index=geometry.index
