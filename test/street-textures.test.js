@@ -46,8 +46,23 @@ function compile(material,base=T.ShaderLib.physical){
   return shader
 }
 
+const {source,materials}=district()
+
+test('foot-level grain uses a single filtered sample of each existing finish before rain and lighting',()=>{
+  for(const name of ['asphalt','patch','white','yellow','sidewalk','rail']){
+    const material=materials[name]
+    assert.equal(material.roughnessMap,name==='rail'?material.metalnessMap:materials.asphalt.bumpMap)
+    const {fragmentShader}=compile(material)
+    const gradient=fragmentShader.indexOf('dFdx(grainUV)')
+    const gate=fragmentShader.indexOf('if(reach>0.)')
+    const sample=fragmentShader.indexOf('textureGrad(roughnessMap')
+    const wet=fragmentShader.indexOf(name==='rail'?'diffuseColor.rgb*=1.-pavingWet':'float film=')
+    assert.ok(gradient>=0 && gradient<gate && gate<sample && sample<wet,name)
+    assert.equal(fragmentShader.lastIndexOf('textureGrad(roughnessMap'),sample)
+  }
+})
+
 test('asphalt and markings preserve full-resolution masks with half the texture bytes',()=>{
-  const {source,materials}=district()
   const {asphalt,white,yellow,patch,sidewalk}=materials
   assert.equal(white.map,yellow.map)
   assert.equal(sidewalk.map.colorSpace,T.SRGBColorSpace)

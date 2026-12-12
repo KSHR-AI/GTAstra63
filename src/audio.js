@@ -447,7 +447,7 @@ function ambience(p,yaw,time,boats,weather,airflow) {
   }
 }
 
-export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,inside=false,weather,slide,baristaTime,cinema}) {
+export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,inside=false,weather,slide,baristaTime,cinema,firstPerson=false,flight}) {
   level=focus&&!globalThis.document?.hidden?unit(volume):0
   if(!context)return
   if(!level||context.state!=='running'){
@@ -470,6 +470,7 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,ins
   target(master.gain,level,.025)
   pace=Math.abs(speed)
   const walker=ride||tram?.riding?null:p
+  footsteps.update(firstPerson&&!!walker,time,pace,flight)
   const cafe=cafeAudio(walker,yaw,time,baristaTime)
   const room=Math.max(cafe,cinemaAudio(walker,cinema))
   surface=cafe>.5?'tile':surfaceAt(p.x,p.z)

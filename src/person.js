@@ -288,7 +288,7 @@ export function person(variant=0) {
   let tracker=id?null:strideTracker(root,limbs)
   const jump=id?null:jumpPose(hips,chest,head,limbs)
   if(id)for(const leg of limbs)leg.hand=leg.fore.children.find(o=>o.isMesh)
-  let phase=id*.137, last, pace=0, gait=0, relaxed=1, lastHeight
+  let phase=id*.137, last, pace=0, gait=0, relaxed=1, lastHeight, restLead=1
   function animate(time,speed=0,jumping=false,aiming=false,slope=0,seated=0,doorReach=0,side=-1,transfer=null) {
     relaxed=jumping||aiming ? 0 : 1-smoothstep(speed,1.5,4.8)
     expression(face,id,time,relaxed)
@@ -311,7 +311,9 @@ export function person(variant=0) {
     // Traffic passes local speeds. Contact tracking measures world metres,
     // so convert at the skeleton boundary, including on the first frame.
     const scale=id?root.scale.y:1
-    const actual=tracker?tracker.advance(dt,Math.abs(speed)*scale,walking&&!root.userData.rail)/scale:Math.abs(speed)
+    const travel=!id && walking && !transfer && !root.userData.rail && root.userData.firstPerson && root.userData.travel
+    const actual=tracker?tracker.advance(dt,Math.abs(speed)*scale,walking&&!root.userData.rail,travel)/scale:Math.abs(speed)
+    const forward=tracker?.forward??1,right=tracker?.right??0,across=tracker?.across??0
     if(tracker && (restart || (tracker.reset && !actual)))pace=actual
     pace=(contact || sit || latch)?0:T.MathUtils.damp(pace,actual,actual?20:13,dt)
     const turn=(tracker?.turn??0)*(1-approach)
@@ -328,25 +330,32 @@ export function person(variant=0) {
     else gait=T.MathUtils.damp(gait,actual,16,dt)
     const cadence=clamp((gait-1.6)/3.2,0,1)*(1-approach)
     const fast=clamp((gait-4.8)/4.2,0,1)
-    const period=1.02-.44*cadence-.22*fast+gaitPeriod[id]*(1-cadence)
+    // Shuffle in shorter, quicker steps. Widen the stance by half the
+    // sideways travel so the following shoe closes without crossing over.
+    const period=1.02-.44*cadence-.22*fast+gaitPeriod[id]*(1-cadence)-across*(.57-.41*cadence-.12*fast)
     const distance=tracker?Math.max(.56,gait*period):gait*period
     const advance=tracker?Math.min(3.6,actual/distance)*(jumping?0:1-sit-latch):stride/period
-    const stance=Math.min(.56-.26*cadence-.063*fast,(.766-.13*cadence)/Math.max(distance,.1))
+    const span=Math.min(.766-.13*cadence,(.345-.04*cadence)/Math.max(across,.01))
+    const stance=Math.min(.56-.26*cadence-.063*fast,span/Math.max(distance,.1))
     const reach=contact?0:distance*stance*.5*(1-sit-latch)
-    if(tracker?.departing)phase=tracker.launch(reach,distance,stance)
+    const width=.093+reach*across
+    if(tracker?.departing)phase=tracker.launch(reach,distance,stance,width)
     phase=(phase+dt*advance)%1
     if(jump)phase=jump.advance(flight,phase,stance,advance,tracker.lead,dt)
     const cycle=phase*2*Math.PI
-    const wave=Math.cos(cycle)
+    const swingCycle=Math.cos(cycle)
+    const wave=swingCycle*(forward+.24*across)
     const breath=Math.sin(time*2.8+id)*.011
     const bounce=Math.cos((phase-stance*.5)*4*Math.PI)
     const idle=tracker && walking?Math.max(1-moving,tracker.leavingStance)*(1-approach):0
-    const stagger=idle*(tracker?.lead??1)
+    restLead=travel && !tracker.reset?T.MathUtils.damp(restLead,tracker.lead,12,dt):tracker?.lead??1
+    const stagger=idle*restLead
     const sway=stride*(1-idle)
     const twist=wave*sway*.105+stagger*(.094+.023*Math.sin(time*1.5))*Math.max(0,1-Math.abs(turn))
     hips.rotation.y=turn+twist
     hips.position.x=-.009*stagger
     const hipTravel=.093*Math.sin(twist)
+    const hipWidth=travel ? .093*Math.cos(twist) : .093
     const pivot=Math.sin(grade)*.65
     const clearance=sole/Math.cos(grade)
     let height=femur+tibia+sole-.003+sway*(-.058+.036*bounce+run*(-.012-.081*bounce))
@@ -354,7 +363,7 @@ export function person(variant=0) {
     // A planted heel can be well behind the hips as a sprint slows.
     // Ease back up from that low stance when the heel releases. Do this
     // before solving either leg so both shoes still meet the street.
-    const grounded=!id && walking && !flight && !transfer && !root.userData.rail
+    const grounded=!id && walking && (!flight || travel && !flight.height) && !transfer && !root.userData.rail
     if(grounded && !tracker.reset && lastHeight!==undefined)
       height=Math.min(height,lastHeight+dt*(1.32+.19*pace))
     for(const leg of limbs){
@@ -367,22 +376,25 @@ export function person(variant=0) {
       // Resolve stance in horizontal metres, matching world movement even
       // on hills. Counter the pelvis twist and rotate the sole with the road.
       leg.step=step
-      leg.lift=stride*arc*arc*(.132+run*.295+sprint*.098)*(1.23-.8*swing)
-      leg.pitch=-arc*arc*stride*(.44+run*.78)*(1.19-swing)
-      if(tracker && walking)tracker.settle(leg,swing)
+      leg.lift=stride*arc*arc*(.132+run*.295+sprint*.098)*(1.23-.8*swing)*(1-.47*across)
+      leg.pitch=-arc*arc*stride*(.44+run*.78)*(1.19-swing)*(1-.66*across)
+      // Takeoff predicts a distance along the stride. Apply that before
+      // projecting onto the two local axes in first person.
+      if(flight && travel)jump.pushOff(leg,actual)
+      if(tracker && walking)tracker.settle(leg,swing,width)
       else leg.balance=0
-      if(flight && walking)jump.pushOff(leg,actual)
+      if(flight && walking && !travel)jump.pushOff(leg,actual)
       if(approach){
         leg.step*=1-approach
         leg.lift*=1-approach
         leg.pitch*=1-approach
       }
       leg.balance*=1-approach
-      leg.plantX=leg.s*(.093+.019*leg.balance)
+      leg.plantX=leg.s*(.093+.019*leg.balance)+(travel?leg.shift:0)
       let target=leg.step+pivot
       if(!id)target=tracker.pivot(leg,target,dt,walking && !approach && !flight?.height)
       leg.forward=target-leg.s*hipTravel
-      leg.lateral=leg.plantX-leg.s*.093-hips.position.x
+      leg.lateral=leg.plantX-leg.s*hipWidth-hips.position.x
       leg.roll=0
       if(tracker && root.userData.ground && (walking || contact?.progress<.1)){
         tracker.place(leg,target,root.userData.ground)
@@ -402,9 +414,9 @@ export function person(variant=0) {
       // recovering leg within reach by bringing the ankle up in flight.
       const extension=Math.sqrt(Math.max(0,(femur+tibia-.004)**2-leg.forward**2-leg.lateral**2))
       let excess=height-extension-leg.ankle
-      // The forward heel follows a squared arc. Ease into its reach
-      // limit before contact, especially when braking down a hill.
-      if(grounded && excess>0 && leg.step>0 && leg.lift<.16){
+      // Ease into the reaching heel's limit before contact. During a
+      // shuffle either heel may be downhill, even while braking.
+      if(grounded && excess>0 && (leg.step>0 || travel) && leg.lift<.16){
         const lower=excess*(1-smoothstep(Math.sqrt(leg.lift),.03,.4))
         height-=lower
         excess-=lower
@@ -429,6 +441,10 @@ export function person(variant=0) {
     chest.rotation.y=aiming?.16-hips.rotation.y:-twist*2.32-turn*.32
     chest.rotation.z=-.048*stride*Math.sin(cycle)-side*.15*tuck+
       stagger*(-.022+.011*Math.sin(time*1.5))+.064*clamp(turn,-1,1)
+    if(travel){
+      chest.rotation.x+=(1-forward)*(.09*run+.061*sprint)
+      chest.rotation.z-=right*sway*(.044+.094*run)
+    }
     if(contact){
       const lean=smoothstep(contact.close,0,.32)*(1-smoothstep(contact.close,.58,.92))
       chest.rotation.z-=side*.279*lean
@@ -480,11 +496,17 @@ export function person(variant=0) {
       const angle=Math.atan2(step,drop)+knee
       thigh.rotation.set(jumping?(s>0?1.16:.06):angle,-twist-s*spread,tilt,'YZX')
       shin.rotation.x=jumping?-.94:-bend
-      if(tracker)foot.rotation.set(jumping?-.34:solePitch-angle+bend,-s*balance*(s<0?.19:.072),roll-tilt,'XZY')
+      if(travel){
+        // On a wide step, undo the bent knee and sideways tilt before
+        // fitting the shoe to the road. Pitch and tilt don't commute.
+        foot.rotation.set(bend-angle,0,-tilt,'XZY')
+        foot.rotateX(solePitch).rotateZ(roll).rotateY(-s*balance*(s<0?.19:.072))
+      }else if(tracker)foot.rotation.set(jumping?-.34:solePitch-angle+bend,-s*balance*(s<0?.19:.072),roll-tilt,'XZY')
       else foot.rotation.x=jumping?-.34:solePitch-angle+bend
       const grasp=outer?latch:0
       const swing=jumping?s*.72:-.119-wave*s*sway*(.363+run*.43)-.24*run-s*stagger*.154
       arm.rotation.z=s*lerp(.112+.042*stride+breath+(.017+.009*s)*idle,.026,grasp+sit)
+      if(across)arm.rotation.z+=s*across*sway*(.16-.12*swingCycle)
       arm.rotation.x=lerp(lerp(swing,.446,grasp),.77,sit)
       fore.rotation.x=lerp(lerp(.243+.91*run+stride*(.16-.12*s*wave),.787,grasp),.816,sit)
       fore.rotation.z=-s*(.115*grasp+.27*sit+.092*idle)

@@ -735,7 +735,7 @@ export function createCockpit() {
   object.add(panel,dials,speedometer,cover,mirror)
   const standard={panel:panel.geometry,cover:cover.geometry,material}
   const kits=[standard,standard]
-  let lastVariant=-1,lastSpeed=-1,gear=0
+  let lastVariant=-1,lastSpeed=-1,gear=0,lastOpening
   function update(speed,steering,variant,time,roadPitch=0,spectrum=null) {
     lights.radioOn.value=!!spectrum
     if(spectrum)lights.spectrum.value=spectrum
@@ -764,11 +764,20 @@ export function createCockpit() {
       cover.geometry=kit.cover
       panel.material=cover.material=dials.material=speedometer.material=kit.material
       lights.accent.value.setHex(accents[variant])
-      const {x,y,z,yaw}=mirrorPose(variant)
-      mirror.position.set(x,y,z)
-      mirror.rotation.y=yaw
+      lastOpening=undefined
       lastVariant=variant
       gear=0
+    }
+    // The reflective insert shares the moving shell's pivot. Compute
+    // its absolute pose so no drift accumulates across repeated entries.
+    const door=object.parent?.getObjectByName('Left door')
+    const opening=door?.rotation.y??0
+    if(opening!==lastOpening){
+      const {x,y,z,yaw}=mirrorPose(variant)
+      mirror.position.set(x,y,z)
+      if(opening)mirror.position.sub(door.position).applyQuaternion(door.quaternion).add(door.position)
+      mirror.rotation.y=yaw+opening
+      lastOpening=opening
     }
     if(variant===2)lights.grade.value=T.MathUtils.clamp(Math.tan(roadPitch),-.30,.30)
     lights.driveMode.value=Math.abs(speed)<.1?4:speed<0?3:5
