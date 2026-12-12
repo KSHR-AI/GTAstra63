@@ -192,7 +192,7 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
           rect(x+1,y-h+5,9,2,'#efd1a999')
         }
       }
-    } else {
+    } else if(i===0 || i===3 || warm) {
       rect(16,98,137,162,'#1d16194d')
       rect(24,106,121,146,warm?'#a48154':'#45505a')
       rect(27,110,115,138,warm?'#5c4236':'#2b343a')
@@ -252,20 +252,32 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
         for(let y=48;y<500;y+=12)oval(x+side*48,y,1.7,3,'#926641')
       }
     }
-    if ([1,2,3,6].includes(i)) {
+    if(i===2) {
+      // Café-height cotton on a tension rod. The upper sash stays clear.
+      // Soft folds and a darker lower hem read from across the street.
+      rect(0,263,256,3,'#514941')
+      for(let x=0;x<256;x+=16){
+        const hem=492+3*Math.sin(x*.18)
+        wash(x,270,16,hem-270,'#ada694','#e7dfc7',true)
+        wash(x,270,16,hem-270,'#fffae62a','#514c423f')
+        rect(x,hem-9,16,3,'#f2ecd276')
+        oval(x+4,267,2.5,5,'#c9be9d')
+      }
+    }
+    if ([1,3,6].includes(i)) {
       // A row of voile scallops with uneven hems and hand-pulled pleats.
       // Full drapes fall straight. The parted ones cinch at the tieback.
-      const width=i===2?125:i===3?113:i===1?66:54
+      const width=i===3?113:i===1?66:54
       const tie=i===3||i===6
       // Let light through between the panels. The fine woven hem finishes
       // above the sill, so the potted plants and dark room show beneath it.
-      const drop=i===2?474:495
-      const fabric=i===1?'215,182,148':i===6?'192,128,92':i===3?'246,232,202':'243,244,239'
+      const drop=495
+      const fabric=i===1?'215,182,148':i===6?'192,128,92':'246,232,202'
       for(const side of [1,-1]) {
         for(let j=0;j<width;j+=2) {
           const phase=j*(i===3?.19:.25)+side*Math.sin(j*.068)+.51*Math.sin(j*.11)
           const crest=Math.sin(phase)
-          const v=(i===2?.44:.52)+.167*crest+.043*Math.sin(j*.63)
+          const v=.52+.167*crest+.043*Math.sin(j*.63)
           const x=side>0?j:256-j
           const top=16+Math.sin(j*.13)*5
           const hem=drop+5*crest+3*Math.cos(j*.52)
@@ -295,31 +307,7 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
           oval(knot-2,362,1.5,8,'#ecd9b5')
         }
       }
-      // Sheer net with a woven hem, embroidered sprigs and a scalloped
-      // return. Draw into the room tile so the lace moves behind the sash.
-      if(i===2){
-        for(let y=48;y<drop-9;y+=5)rect(0,y,256,.73,'#fef9e618')
-        for(let x=8;x<256;x+=24){
-          const hem=drop-12+5*Math.sin(x*.08)
-          for(let y=hem;y>65;y-=51){
-            const u=x+7*Math.cos(y*.07+x*.14)
-            oval(u,y+3,5,5,'#3e3a3c26')
-            oval(u+3,y-14,2,6,'#fffcec79',.61)
-            oval(u-2,y-23,2.4,7,'#fffcec77',-.52)
-            for(let k=0;k<5;k++){
-              const a=k*Math.PI*.4
-              oval(u+Math.sin(a)*5,y+Math.cos(a)*5,2.1,4.2,'#fffbed67',-a)
-            }
-            oval(u,y,2,2,'#fff5ecab')
-          }
-          oval(x,hem+9,12.3,11.6,'#ece8dabd')
-          oval(x,hem+9,7,7,'#57484248')
-          oval(x,hem+9,4.3,4.3,'#fffae991')
-        }
-        rect(0,drop-34,256,5,'#fff9e57a')
-        rect(0,drop-41,256,2,'#fff9e58a')
-      }
-      if(i===2||i===3)for(let x=0;x<=256;x+=23) {
+      if(i===3)for(let x=0;x<=256;x+=23) {
         oval(x,32,15,19,'#f4e6c879')
         oval(x,28,15,18,'#fff7e05c')
       }
@@ -511,7 +499,7 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
     Object.assign(shader.uniforms,{windowNight:night,...roomClock})
     shader.uniforms.streetReflection={value:streetEnv}
     shader.uniforms.streetFaces=elevations
-    shader.vertexShader='varying vec4 vHouse;\nvarying float vExposure,vRoomKey;\n'+shader.vertexShader.replace(
+    shader.vertexShader='attribute float houseRoom;\nvarying vec4 vHouse;\nvarying float vExposure,vRoomKey;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>',`
       #include <begin_vertex>
       vExposure = .42+.58*smoothstep(.6,10.,position.y);
@@ -525,11 +513,8 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
       // Alternate plank ends on neighbouring houses and angled bays.
       if(uv.y>.75 && fract(vHouse.w+dot(normal.xz,vec2(.379,.691)))>.5)
         vMapUv.x=1.-vMapUv.x;
-      // These cuts lie between the sash rows of all six elevations.
-      // Matching adjacent lights in a bay share one parlour.
-      float storey=min(2.,floor((position.y-1.2)/3.49));
-      vRoomKey=fract(vHouse.w*4.719+storey*.381966+
-                     floor(uv.x*8.)*.2173+dot(normal.xz,vec2(.367,.153)));`)
+      // A bay’s lights share a room key on both sides of its corners.
+      vRoomKey=fract(vHouse.w*4.719+houseRoom*.381966);`)
     shader.fragmentShader=shader.fragmentShader
       .replace('#include <common>','#include <common>\n'+glassHeader)
       .replace('#include <normal_fragment_maps>',paintRelief)
@@ -618,29 +603,27 @@ const windowFinish=`
     // Side walls become visible as the eye moves past a window.
     vec3 tangent = vec3(worldNormal.z,0.,-worldNormal.x);
     vec2 sight = vec2(dot(worldEye,tangent),worldEye.y)/max(.42,facing);
-    // Keep windows on a parlour bay coordinated. Vary shades and shelves
-    // on the unpaired return windows with the address.
-    if(room==1. || room==4. || room==5.) room=mod(room+floor(vHouse.w*6.),6.);
-    vec2 behind = pane - sight * ((room==0. || room==4.) ? vec2(.22,.135) : vec2(.072,.044));
-    // Vary the drop and the gap between the curtains without displacing
-    // their rail. Blinds in the same room share a single pull cord.
-    float clarity = saturate((vColor.g-.58)*2.2);
+    float clarity = vColor.g;
     float lift = fract(vRoomKey*5.71);
-    bool draped = room==2. || room==3.;
-    if(draped) {
-      behind.y -= (1.-behind.y)*(.16*lift-.062);
-      behind.x += (behind.x-.5)*(.25*clarity-.27+.12*lift);
-    } else if(room==4. || room==5.) {
-      // Pin the bottom of the room to the sill while the shade moves.
-      behind.y -= (1.-behind.y)*saturate(3.*behind.y)*(.48*lift-.21);
+    bool draped = room==1. || room==2. || room==3.;
+    bool blind = room==4. || room==5.;
+    // The cloth sits near the sash. Uncovered rooms show the back wall
+    // and furnishings further behind it as the player passes.
+    vec2 behind = pane - sight * (draped || blind ? vec2(.063,.036) : vec2(.18,.105));
+    if(room==1. || room==3.) {
+      // Open the panels around a shared centre and leave the rod in place.
+      behind.x += (behind.x-.5)*(.52*lift-.13);
+      behind.x += .066*(vRoomKey-.5);
+    } else if(blind) {
+      behind.y -= (1.-behind.y)*saturate(3.*behind.y)*(.6*lift-.24);
     }
     vec2 inside = min(behind,1.-behind);
     float reveal = smoothstep(-.07,.05,min(inside.x,inside.y));
     if(vHouse.w>.54) behind.x = 1.-behind.x;
     vec2 uvRoom = (vec2(room,1.)+clamp(behind,vec2(.025),vec2(.975))) * vec2(.125,.25);
     vec3 interior = textureGrad(map,uvRoom,texelDx,texelDy).rgb;
-    if(draped) interior *= mix(vec3(.82,.92,1.05),vec3(1.11,.97,.82),vRoomKey);
-    float transmittance = room>5. ? .32 : (draped ? .49 : .28);
+    if(draped) interior *= mix(vec3(.86,.94,1.04),vec3(1.09,.98,.85),vRoomKey);
+    float transmittance = draped || blind ? .60 : .31;
     // Cloth catches some daylight through the glass. Use the shadowed
     // Lambert irradiance so tree branches also shade the lace behind it.
     float sun = saturate(reflectedLight.directDiffuse.g / max(.014,diffuseColor.g));
@@ -679,17 +662,15 @@ const windowFinish=`
     vec2 edge = min(pane,1.-pane);
     float contact = (.27+.73*smoothstep(.024,.105,edge.x)) *
                     (.29+.71*smoothstep(.011,.093,edge.y));
-    // Fine rain trails and a dark putty shadow break the hard glass edge.
-    float trail = sin(pane.x*166.+vHouse.w*29.) * sin(pane.x*87.);
     // A little desaturation keeps the opposing facades legible without
     // overpowering the textiles on the other side of the glass.
     reflected = mix(reflected,vec3(dot(reflected,vec3(.24,.64,.12))),.24);
     vec3 glazing = interior*(1.-.78*fresnel)+reflected*vec3(.114,.14,.165)*
-                   ((draped ? .81 : 1.11)-.32*clarity+4.27*fresnel);
-    glazing += (.004+.003*trail)*smoothstep(.61,.96,pane.y)*(1.-.75*windowNight);
+                   ((draped || blind ? .59 : .95)+4.27*fresnel);
     float join = 1.-smoothstep(.015,.067,abs(pane.y-.542));
     glazing *= 1.-join*.43;
-    float rail = 1.-smoothstep(.008,.019,abs(pane.y-.55));
+    float railAA = clamp((abs(texelDx.y)+abs(texelDy.y))*2.,.003,.05);
+    float rail = 1.-smoothstep(max(0.,.013-railAA),.013+railAA,abs(pane.y-.55));
     vec3 putty=mix(vec3(.18,.155,.119),vec3(.014,.015,.019)+glazing*.041,windowNight);
     outgoingLight = mix(glazing*contact,putty,rail);
   } else if(vMapUv.y>.5 && vMapUv.y<.75 && vMapUv.x>.25 && vMapUv.x<.5) {
