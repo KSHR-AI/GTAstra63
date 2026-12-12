@@ -140,12 +140,12 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
   put('#ammo',ride||aboard?Math.round(Math.abs(speed)*2.237):reload?'···':ammo)
   $('#cross').style.display=aim?'block':'none'
   let prompt=ride||aboard||waiting?'':reload?'Reloading':near?'<kbd>'+action+'</kbd> Take '+vehicleName(near):''
+  if(doorHint==='blocked'&&!aboard&&!waiting)prompt='No room to open the door'
   if(stop&&!aboard&&!waiting){
     const action='<kbd>'+service+'</kbd> '+(available?'Board cable car':'Wait for cable car')
     prompt=available?action:prompt+(prompt?'<i class="divider"></i>':'')+action
   }
   if(stand)prompt='<kbd>'+action+'</kbd> Use binoculars'
-  if(doorHint==='blocked'&&!stand&&!aboard)prompt='No room to open the door'
   if(doorHint==='brake'&&ride)prompt=stoppedForExit(speed)?
     '<kbd>'+action+'</kbd> Exit':'<kbd>'+jump+'</kbd> Brake to exit'
   if(transfer)prompt=transfer.staging&&transfer.driver.seated?'Waiting for the driver':''

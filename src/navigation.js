@@ -298,22 +298,23 @@ export function directions(destination,inCar){
   }
 }
 
-export function atDestination({goal,inCar,segments},p,onFoot=!inCar,nearId){
-  if(goal.id!==undefined)return onFoot&&goal.id===nearId
+export function atDestination({goal,inCar,segments},p,onFoot=!inCar,nearId,blocked=false){
+  if(goal.id!==undefined)return onFoot&&!blocked&&goal.id===nearId
   if(goal.reached)return onFoot&&goal.reached(p.x,p.z)
   if(goal.stand)return !inCar&&standAt(p)===goal.stand
   return Math.hypot(goal.x-p.x,goal.z-p.z)<(inCar?6.5:4.3)&&!(inCar&&segments.some(s=>s.walk))
 }
 
-function walkHandoff(speed,meters){
-  return stoppedForExit(speed)
-    ? {control:'KeyE',text:'Exit and walk',meters}
-    : {control:'Space',text:'Brake to exit',meters}
+function walkHandoff(speed,meters,blocked){
+  if(!stoppedForExit(speed))return {control:'Space',text:'Brake to exit',meters}
+  if(blocked)return {symbol:'↔',text:'Reposition car',detail:'Doors blocked',meters}
+  return {control:'KeyE',text:'Exit and walk',meters}
 }
 
-export function instruction(route,yaw,speed=0){
+export function instruction(route,yaw,speed=0,blocked=false){
   const {segments,inCar,goal,distance}=route
   let meters=0,previous
+  if(!inCar&&blocked)return {symbol:'!',text:'Doors blocked',detail:'Try another car',meters:distance}
   const ahead=segments[0]
   if(!inCar&&ahead?.cue){
     const angle=Math.atan2(ahead.to.x-ahead.from.x,ahead.from.z-ahead.to.z)-yaw
@@ -328,7 +329,7 @@ export function instruction(route,yaw,speed=0){
   for(const leg of segments){
     if(inCar&&leg.walk)return meters>45
       ? {symbol:'↑',text:goal.name,meters:distance}
-      : walkHandoff(speed,distance)
+      : walkHandoff(speed,distance,blocked)
     if(previous&&leg.name!==previous.name&&previous.name!=='Join route'){
       const x=previous.to.x-previous.from.x,z=previous.to.z-previous.from.z
       const cross=x*(leg.to.z-leg.from.z)-z*(leg.to.x-leg.from.x)

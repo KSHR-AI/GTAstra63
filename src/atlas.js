@@ -259,7 +259,7 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request,labe
       list.children[i].focus()
     }
   }
-  function tick(p,yaw,ride,time,{onFoot,near,speed,pad}){
+  function tick(p,yaw,ride,time,{onFoot,near,speed,pad,doorsBlocked}){
     if(ride && active?.id!==undefined && state().cars[active.id]===ride)reset()
     if(!active){
       if(!guidance.hidden&&time>=arrivedUntil)guidance.hidden=true
@@ -274,8 +274,9 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request,labe
       route=guide(last,previous)
     }
     const nearId=active.id!==undefined&&near?state().cars.indexOf(near):undefined
-    const arrived=atDestination(route,p,onFoot,nearId)
-    const {symbol,text,meters,angle,control}=instruction(route,ride?.a??yaw,speed)
+    const blocked=doorsBlocked&&(!!ride||(nearId!==undefined&&active.id===nearId))
+    const arrived=atDestination(route,p,onFoot,nearId,blocked)
+    const {symbol,text,meters,angle,control,detail}=instruction(route,ride?.a??yaw,speed,blocked)
     const key=control&&(pad?(control==='Space'?'A':'Y'):label(control))
     function showText(selector,value){
       const el=guidance.querySelector(selector)
@@ -292,12 +293,19 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request,labe
     showText('b',arrived?'✓':bearing?'':key||symbol)
     showText('span',arrived?active.plate||active.name:text)
     const remaining=bearing&&meters<1?'< 1 m':distance(meters)
-    showText('small',arrived?'Arrived':bearing||key?remaining+' · '+active.name:remaining)
+    showText('small',arrived?'Arrived':detail??(bearing||key?remaining+' · '+active.name:remaining))
     guidance.hidden=false
+    // Recheck the selected car during the arrival toast. Passing traffic
+    // can close the last usable door before the player gets in.
+    if(arrived && active.id!==undefined){
+      if(!arrivedUntil)arrivedUntil=time+3
+      if(time>=arrivedUntil)reset()
+      return
+    }
     if(arrived){
       active=route=null
       arrivedUntil=time+3
-    }
+    }else arrivedUntil=0
     return route
   }
   button.disabled=!enabled

@@ -52,18 +52,46 @@ function beside(car,side,distance,z){
   return point
 }
 
+function doorway(car,side){
+  const points=[beside(car,side,1.384,.79),beside(car,side,2.18,.94),beside(car,side,2.18,-.32)]
+  return points.some(pt=>wall(pt.x,pt.z,.34))?null:points
+}
+
+function clearDoor(points,car,cars,clearance,tram){
+  return points!==null && !points.some(pt=>blocksTram(tram,pt,.34) ||
+    cars.some(c=>c!==car && clearance(pt,c)<1.24))
+}
+
 export function passage(car,from,cars,clearance,tram){
   const right=(from.x-car.p.x)*Math.cos(car.a)+(from.z-car.p.z)*Math.sin(car.a)
   const preferred=right>0?1:-1
   for(const side of [preferred,-preferred]){
-    const atDoor=beside(car,side,1.384,.79)
-    const outside=beside(car,side,2.18,.94)
-    const swing=beside(car,side,2.18,-.32)
-    const blocked=[atDoor,outside,swing].some(pt=>wall(pt.x,pt.z,.34) || blocksTram(tram,pt,.34) ||
-      cars.some(c=>c!==car && clearance(pt,c)<1.24))
-    if(!blocked)return {side,atDoor,outside}
+    const points=doorway(car,side)
+    if(clearDoor(points,car,cars,clearance,tram))return {side,atDoor:points[0],outside:points[1]}
   }
   return null
+}
+
+// Preview the same two doors as passage. Only the static probes depend
+// solely on pose. Traffic and the cable car can move while we stand still.
+export function createDoorCheck(cars,clearance,tram){
+  const position=new Vector3(),rotation=new Quaternion(),nearby=[]
+  let target,left,right
+  return car=>{
+    if(car!==target||!position.equals(car.p)||!rotation.equals(car.obj.quaternion)){
+      target=car
+      position.copy(car.p)
+      rotation.copy(car.obj.quaternion)
+      left=doorway(car,-1)
+      right=doorway(car,1)
+    }
+    // Furthest probe (2.38 m) + car half-spine (1.25) + clearance (1.24).
+    nearby.length=0
+    for(const other of cars){
+      if(other!==car && Math.abs(other.p.x-position.x)<5 && Math.abs(other.p.z-position.z)<5)nearby.push(other)
+    }
+    return clearDoor(left,car,nearby,clearance,tram)||clearDoor(right,car,nearby,clearance,tram)
+  }
 }
 
 const yAxis=new Vector3(0,1,0)

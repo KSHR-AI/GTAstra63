@@ -24,7 +24,7 @@ import {createCableCar} from './cable-model.js'
 import {driverCamera} from './driver-camera.js'
 import {followCamera} from './follow-camera.js'
 import {streetView,lookPitch,orientWalker} from './street-view.js'
-import {pose,beginTransfer,stepTransfer,passage,sitInCar} from './driving.js'
+import {pose,beginTransfer,stepTransfer,passage,createDoorCheck,sitInCar} from './driving.js'
 import {occupiedEntry,stepOccupiedEntry} from './driver-exit.js'
 import {hud} from './hud'
 import {cityMap} from './atlas.js'
@@ -224,6 +224,7 @@ function pedestrian(x,z,dir,alongX=false,route=null,id=crowd.length%6+1){
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 const tram=createCableLine(), coach=createCableCar()
 if(!touring)scene.add(coach.object)
+const canOpenDoor=createDoorCheck(cars,clearance,tram)
 const traffic=createTraffic({cars,crowd,pose,seed:trafficSeed,tram})
 const walker=createOnFoot(player,ground,p=>
  wall(p.x,p.z,.4)||blocksTram(tram,p)||cars.some(c=>clearance(p,c)<1.28))
@@ -960,11 +961,18 @@ function frame(now){
    else if(!drive&&!cinema.active){
     atlas.keyLabel(!!pad)
     const onFoot=!ride&&!transfer&&!walker.busy
-    const near=transfer?null:nearest()
-    const route=atlas.tick(p,yaw,ride,time,{onFoot:onFoot&&!tram.riding,near,speed,pad})
+    const near=onFoot&&!tram.riding?nearest():null
+    const vehicle=ride||near
+    const doorsBlocked=!!vehicle&&!transfer&&(!ride||stoppedForExit(speed))&&!canOpenDoor(vehicle)
+    // A failed exit must stop masking a usable door as soon as traffic moves.
+    if(!doorsBlocked&&!near?.auto)doorBlockedUntil=0
+    const brakeHint=time<brakeHintUntil
+    const blockedHint=time<doorBlockedUntil||(doorsBlocked&&(!ride||brakeHint))
+    const doorHint=blockedHint?'blocked':brakeHint?'brake':null
+    const route=atlas.tick(p,yaw,ride,time,{onFoot:onFoot&&!tram.riding,near,speed,pad,doorsBlocked})
     hud(p,yaw,ride,speed,ammo,reload,showAim,near,cars,parks,windingCenter,menu.label,!!pad,
      route,journey.status(time,onFoot),onFoot&&standAt(p),transfer,
-     time<brakeHintUntil?'brake':time<doorBlockedUntil?'blocked':null,
+     doorHint,
      slide.lock>0,onFoot&&walking()&&!sprinting(),onFoot&&canWatch(p.x,p.z))
    }
    scene.userData.seconds=time
