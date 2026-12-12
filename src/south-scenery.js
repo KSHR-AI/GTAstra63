@@ -10,7 +10,7 @@ import {cullStreets,staticView} from './visibility.js'
 import {record} from './obstacles.js'
 import {pumpHouse,southEnd,southWidth} from './south-ridge.js'
 import {frontage,frontageLot} from './juniper-frontages.js'
-import {terraces} from './juniper-terraces.js'
+import {terraces,sideBanks} from './juniper-terraces.js'
 import {frontagePaint} from './juniper-paint.js'
 import {waterworks} from './waterworks.js'
 
@@ -101,14 +101,7 @@ export function southScenery(scene,materials){
   // Inside the loop every cell is paved. Keep a coarse backing below
   // the seams and spend the saved vertices on the two street corners.
   landscape(-southWidth,southWidth,300,492,(x,z)=>height(x,z)-1.4,4,6)
-  for(const sign of [-1,1]){
-    const left=sign<0?-380:southWidth,right=sign<0?-southWidth:380
-    landscape(left,right,294,southEnd,(x,z)=>{
-      const side=T.MathUtils.smoothstep(Math.abs(x),southWidth,southWidth+38)
-      const shoulder=T.MathUtils.smoothstep(z,311,438)
-      return height(x,z)-.07-side*(1-shoulder)*46
-    })
-  }
+  sideBanks(g=>parts.push(g))
   queueChunk()
 
   function tree(x,z,scale){
