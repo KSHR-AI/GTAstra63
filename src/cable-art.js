@@ -14,7 +14,7 @@ export const panels={
 function paint(){
   const canvas=document.createElement('canvas')
   canvas.width=canvas.height=1024
-  const c=canvas.getContext('2d')
+  const c=canvas.getContext('2d',{willReadFrequently:true})
   c.textAlign='center'
   const cream='#ffefbd',gold='#edc36b',umber='#452019',pine='#103630'
   function shade(h,...colors) {

@@ -23,7 +23,7 @@ function paint(){
   const canvas=document.createElement('canvas')
   canvas.width=1200
   canvas.height=1536
-  const c=canvas.getContext('2d')
+  const c=canvas.getContext('2d',{willReadFrequently:true})
   const cream='#fbe7bb',blue='#182f42',rust='#be3c27',gold='#eba54f',jade='#164545'
   let seed=1937
   const random=()=>(seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296
@@ -345,7 +345,7 @@ function paint(){
   if(c.createPattern&&c.createImageData){
     const tile=document.createElement('canvas')
     tile.width=tile.height=192
-    const t=tile.getContext('2d')
+    const t=tile.getContext('2d',{willReadFrequently:true})
     const image=t.createImageData(192,192),pixels=image.data
     for(let i=0;i<pixels.length;i+=4){
       const light=random()>.5

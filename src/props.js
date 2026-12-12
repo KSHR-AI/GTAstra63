@@ -13,7 +13,7 @@ function paint(w,h,draw) {
   const canvas=document.createElement('canvas')
   canvas.width=w
   canvas.height=h
-  draw(canvas.getContext('2d'))
+  draw(canvas.getContext('2d',{willReadFrequently:true}))
   const map=new T.CanvasTexture(canvas)
   map.colorSpace=T.SRGBColorSpace
   map.anisotropy=4

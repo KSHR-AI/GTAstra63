@@ -347,7 +347,7 @@ function signwriting(root){
   const canvas=document.createElement('canvas')
   canvas.width=2048
   canvas.height=1024
-  const c=canvas.getContext('2d')
+  const c=canvas.getContext('2d',{willReadFrequently:true})
   const regions={},positions=[],uv=[],indices=[]
   const ink='#163d3b',wine='#702b30',paper='#fff0cd',gold='#ffd185'
   function rect(x,y,w,h,color){

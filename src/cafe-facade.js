@@ -12,7 +12,7 @@ function paint(){
   const canvas=document.createElement('canvas')
   canvas.width=2048
   canvas.height=1024
-  const c=canvas.getContext('2d')
+  const c=canvas.getContext('2d',{willReadFrequently:true})
   const gold='#f9cd80',paper='#fff0cd',red='#60222c',ink='#301b21'
   function gradient(y,h,...colors){
     const g=c.createLinearGradient(0,y,0,y+h)

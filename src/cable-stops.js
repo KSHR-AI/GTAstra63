@@ -41,7 +41,7 @@ function standard() {
 function panels(){
   const canvas=document.createElement('canvas')
   const w=canvas.width=512, h=canvas.height=512+cableStops.length*208
-  const c=canvas.getContext('2d')
+  const c=canvas.getContext('2d',{willReadFrequently:true})
   const cream='#ffedc7', gold='#d5ac61', red='#981f22', ink='#102f30'
   function circle(u,v,r,color){
     c.fillStyle=color
