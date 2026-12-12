@@ -1,4 +1,5 @@
 import {CanvasTexture,SRGBColorSpace} from 'three'
+import {terraceUV,terraceFinish,terraceTint} from './juniper-terraces.js'
 import {night} from './daylight.js'
 
 // One local atlas for all four sides of the ridge. Each 256px cell has
@@ -199,6 +200,7 @@ export function frontagePaint(material){
       #include <begin_vertex>
       vec2 cell=floor(uv*4.);
       frontage=vec3(uv,uv.x>0.?cell.x+4.*cell.y:-1.);
+      ${terraceUV}
     `)
     shader.fragmentShader=`
       varying vec3 frontage;
@@ -208,6 +210,7 @@ export function frontagePaint(material){
       #include <roughnessmap_fragment>
       float cellId=frontage.z;
       vec3 occupant=vec3(0.);
+      ${terraceFinish}
       if(cellId>=0.){
         vec3 finish=texture2D(juniperAtlas,frontage.xy).rgb;
         if(abs(cellId-${tile.brick}.)<.5)diffuseColor.rgb*=finish;
@@ -229,6 +232,9 @@ export function frontagePaint(material){
     `).replace('#include <emissivemap_fragment>',`
       #include <emissivemap_fragment>
       totalEmissiveRadiance+=occupant*juniperNight;
+    `).replace('#include <dithering_fragment>',`
+      ${terraceTint}
+      #include <dithering_fragment>
     `)
   }
 }
