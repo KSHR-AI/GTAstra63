@@ -14,6 +14,8 @@ Move or drive with WASD or the arrows. Shift sprints. Space jumps on foot and br
 
 Press **M** or click the minimap to pause and plan a route. Choose a destination under **Places**, **Hyde line**, **Sights** or **Cars**, select **Last car** after leaving a vehicle or click a street for a custom stop. Select **Set waypoint**. The minimap updates the line and distance as you move. A dashed line marks sections on foot. At the seawall, park and walk to the pier. **Clear** removes the waypoint. A waypoint lasts until arrival, restart or a new selection.
 
+When you take a car in traffic, its driver gets out and heads for the sidewalk. If only one door can open, your character waits by the fender for the driver to step clear. If both sides are blocked, try again when there's space.
+
 On **Cars**, choose a model by paint, plate and route distance. The list includes the original coupe, a sedan and the wharf wagon when parked. Vehicles you leave behind appear first, most recent first. The marker follows the parking spot, even when you change cars. Taking that vehicle clears its waypoint. A save keeps the car list and your camera choice. Older 55- and 59-car saves keep the existing vehicles and add the new ones in free bays.
 
 For a return trip, start [beside the wood-paneled Marina Estate](http://127.0.0.1:4173/?view=wagon) or walk back through the market from the pier. Drive uphill and switch to the cockpit to see the signed road grade. The estate has slower steering, longer coasting and a different engine sound from the Alta Coupe and Pacific Sedan. Add `&camera=driver` to the wagon link to start in the driver's view after entry. Use `?view=traffic` to see a passing driver near Hyde.

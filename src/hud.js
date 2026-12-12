@@ -100,7 +100,7 @@ const put=(selector,value)=>{
   if(target.textContent!==String(value))target.textContent=value
 }
 
-export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCenter,label,pad,route,journey,stand){
+export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCenter,label,pad,route,journey,stand,transfer,blocked){
   const {tram,waiting,leaving,stop,crossing,warning}=journey
   const aboard=tram.riding
   const service=pad?'RB':label('KeyT')
@@ -109,7 +109,7 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
   const move=pad?'L':'KeyW KeyA KeyS KeyD'.split(' ').map(label).join('')
   const action=pad?'Y':label('KeyE')
   const jump=pad?'A':label('Space')
-  const hints=aboard?
+  const hints=transfer?[]:aboard?
     [[pad?'R':'RMB','Look'],[pad?'X':label('KeyC'),'Camera'],[service,cue]]:ride?[[pad?'RT / LT':move,'Drive'],[jump,'Brake'],[action,'Exit']]:
     [[move,'Move'],[pad?'B':label('ShiftLeft'),'Sprint'],[jump,'Jump'],[pad?'R':'RMB','Look']]
   if(ride)hints.push([pad?'X':label('KeyC'),'Camera'])
@@ -133,6 +133,8 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
     prompt=available?action:prompt+(prompt?'<i class="divider"></i>':'')+action
   }
   if(stand)prompt='<kbd>'+action+'</kbd> Use binoculars'
+  if(blocked&&!stand&&!aboard)prompt='No room to open the door'
+  if(transfer)prompt=transfer.staging&&transfer.driver.seated?'Waiting for the driver':''
   if(warning)prompt=warning
   const line=$('#line')
   line.hidden=!aboard&&!waiting

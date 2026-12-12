@@ -349,11 +349,14 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
   }
 
   function walk(n,i,dt,time,ride,person,eye,transfer) {
+    // The exit animation already advanced the driver on the release tick.
+    if(n.seated || n.departedAt===time)return
     const {p,route} = n
     const rideSpeed2 = vx*vx+vz*vz
     n.panic = Math.max(0,(n.panic || 0)-dt)
     n.stun = Math.max(0,(n.stun || 0)-dt)
-    // A driver leaving a cross street heads for its nearest sidewalk.
+    // Keep moving away from the open door even if the nearest sidewalk
+    // is across the car. Resume normal navigation past the centre line.
     n.alongX ??= Math.abs(p.x-street(p.x))>13.5
     const axis = n.alongX ? 'x' : 'z', side = n.alongX ? 'z' : 'x'
     let remaining = n.dir>0 ? (route?.high ?? 278)-p[axis] : p[axis]-(route?.low ?? -278)
@@ -364,7 +367,9 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
     }
     const ix = street(p.x), iz = street(p.z)
     const road = street(p[side])
-    const toward = Math.sign(p[side]-road) || 1
+    const nearest = Math.sign(p[side]-road)
+    if(n.exitSide && (!n.panic || n.exitSide===nearest))n.exitSide=0
+    const toward = n.exitSide || nearest || 1
     const home = route ? routeCenter(route,p[axis]) : road + toward*10.85 + n.dir*.45
     const variation = (Math.imul(i+1+(seed|0),2654435761)>>>0)/4294967296
     const pace = (route ? 1.04 : 1.32) + .36*variation
@@ -591,7 +596,9 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
     n.look ??= 0
     // Track a passing car promptly, then settle back to centre over a stride.
     n.look += (glance-n.look)*(1-Math.exp(-(glance ? 13 : 5)*dt))
-    poseWalker(n,dt,time+variation*4,dx,dz,heading,n.look,distance2(p,eye))
+    // Keep the departing driver's gait in phase with the last step out.
+    const clock=n.departedAt===undefined?time+variation*4:time
+    poseWalker(n,dt,clock,dx,dz,heading,n.look,distance2(p,eye))
   }
 
   function update({dt,time,ride,transfer,p,camera,replay}) {

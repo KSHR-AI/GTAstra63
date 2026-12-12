@@ -23,7 +23,10 @@ export function followCamera(camera) {
   function follow({dt, player, ride, transfer, tram, yaw, pitch, speed, aiming, reduced, turning}) {
     const car = transfer?.car || ride
     const progress = transfer ? transfer.elapsed / transfer.duration : 0
-    const seated = transfer ? smoothstep(transfer.enter ? progress : 1-progress, .04, .94) : ride ? 1 : 0
+    // Widen early enough to keep the driver and both doors in frame while
+    // the player walks up. A parked car still gets the tighter follow shot.
+    const exchange = transfer?.driver ? .59*smoothstep(transfer.elapsed,0,.44) : 0
+    const seated = transfer ? Math.max(exchange,smoothstep(transfer.enter ? progress : 1-progress, .04, .94)) : ride ? 1 : 0
     if (transfer) focus.copy(player.position).lerp(car.p, seated)
     else focus.copy(ride ? ride.p : player.position)
     // Pull out gradually through a door transition, while the focus point

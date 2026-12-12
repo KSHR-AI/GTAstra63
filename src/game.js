@@ -22,6 +22,7 @@ import {createCableCar} from './cable-model.js'
 import {driverCamera} from './driver-camera.js'
 import {followCamera} from './follow-camera.js'
 import {pose,beginTransfer,stepTransfer,passage,sitInCar} from './driving.js'
+import {occupiedEntry,stepOccupiedEntry} from './driver-exit.js'
 import {hud} from './hud'
 import {cityMap} from './atlas.js'
 import {setupGraphics} from './graphics.js'
@@ -115,7 +116,7 @@ const [startX,startZ,startYaw=0,startPitch=.155]=corner
  : Object.hasOwn(views,spawn)?views[spawn]:[-1.6,74]
 player.position.set(startX,ground(startX,startZ)+.02,startZ)
 player.visible=!replay
-let transfer=null, steering=0, lookDelay=0, recent=[]
+let transfer=null, doorBlockedUntil=0, steering=0, lookDelay=0, recent=[]
 
 let ride=null,yaw=startYaw,pitch=startPitch,speed=0,time=0,jump=0,vertical=0,ammo=12,reload=0,aim=0,fire=0,step=0
 player.rotation.y=-yaw
@@ -135,7 +136,9 @@ const pavement=wetReflections(scene)
 function pedestrian(x,z,dir,alongX=false,route=null,id=crowd.length%6+1){
  const obj=person(id)
  scene.add(obj);obj.position.set(x,0,z)
- crowd.push({obj,p:obj.position,dir,alongX,route,panic:0})
+ const actor={obj,p:obj.position,dir,alongX,route,panic:0}
+ crowd.push(actor)
+ return actor
 }
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 const tram=createCableLine(), coach=createCableCar()
@@ -187,7 +190,9 @@ function restore(data,restartTrip=false){
  inside=data.inside??(params.get('camera')==='driver')
  atlas.reset()
  if(transfer)transfer.car.obj.userData.door(transfer.side,0)
+ if(transfer?.exit)transfer.car.obj.userData.door(transfer.exit.side,0)
  transfer=null
+ doorBlockedUntil=0
  scene.add(player)
  player.visible=true
  player.rotation.set(0,-data.yaw,0)
@@ -337,7 +342,7 @@ function interact(){
  const vehicle=ride||nearest()
  if(!vehicle)return
  const route=passage(vehicle,ride?ride.p:player.position,cars,clearance,tram)
- if(!route)return
+ if(!route){doorBlockedUntil=time+2;return}
  if(ride){
   scene.attach(player)
   transfer=beginTransfer(ride,player,route,false)
@@ -345,18 +350,24 @@ function interact(){
   ride=null
   sound('exit')
  }else{
-  ride=vehicle
-  const id=cars.indexOf(ride)
-  recent=recent.filter(v=>v!==id)
-  if(ride.auto){
-   pedestrian(route.outside.x,route.outside.z,ride.p.z<0?1:-1,Math.abs(Math.sin(ride.a))>.7,null,roadDriverId(id))
-   crowd.at(-1).panic=5
+  const id=cars.indexOf(vehicle)
+  if(vehicle.auto){
+   const alongX=Math.abs(Math.sin(vehicle.a))>.7
+   const direction=alongX?Math.sign(Math.sin(vehicle.a)):-Math.sign(Math.cos(vehicle.a))
+   transfer=occupiedEntry(vehicle,player,route,cars,tram,
+    ()=>pedestrian(vehicle.p.x,vehicle.p.z,direction,alongX,null,roadDriverId(id)),time)
+   if(!transfer){doorBlockedUntil=time+2;return}
+   sound('exit')
+  }else{
+   transfer=beginTransfer(vehicle,player,route,true)
+   sound('enter')
   }
+  ride=vehicle
+  recent=recent.filter(v=>v!==id)
   ride.auto=ride.velocity=0
-  transfer=beginTransfer(ride,player,route,true)
   yaw=ride.a;pitch=.19
-  sound('enter')
  }
+ doorBlockedUntil=0
  steering=speed=jump=vertical=aim=0
 }
 function refill(){
@@ -545,10 +556,11 @@ function update(dt){
  if(tram.riding){
   speed=Math.abs(tram.velocity)
  }else if(transfer){
- if(stepTransfer(transfer,player,dt,time)){
-  transfer=null
-  sound('close')
- }
+  const done=transfer.driver?stepOccupiedEntry(transfer,player,dt,time,sound):stepTransfer(transfer,player,dt,time)
+  if(done){
+   transfer=null
+   sound('close')
+  }
  }else if(ride){
  const before=speed
  const motion=vehicleMotion(ride,speed,steering,f,r,held('Space')||pad?.brake,dt)
@@ -689,7 +701,9 @@ function frame(now){
    else if(!drive){
     atlas.keyLabel(!!pad)
     const route=atlas.tick(p,yaw,ride,time)
-    hud(p,yaw,ride,speed,ammo,reload,showAim,transfer?null:nearest(),cars,parks,windingCenter,menu.label,!!pad,route,journey.status(time,!ride&&!transfer&&!jump),!ride&&!transfer&&!jump&&standAt(p))
+    const onFoot=!ride&&!transfer&&!jump
+    hud(p,yaw,ride,speed,ammo,reload,showAim,transfer?null:nearest(),cars,parks,windingCenter,menu.label,!!pad,
+     route,journey.status(time,onFoot),onFoot&&standAt(p),transfer,time<doorBlockedUntil)
    }
    scene.userData.seconds=time
    updateAudio()
