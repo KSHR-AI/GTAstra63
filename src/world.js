@@ -15,6 +15,7 @@ import {cullStreets} from './visibility.js'
 import {streetMaterials} from './street-materials.js'
 import {hitsObstacle,resetObstacles} from './obstacles.js'
 import {cafeGround,cafeWall} from './cafe-layout.js'
+import {hydeFrontages,hydePlots,hydeBarriers,hydeGround,isHydeFrontageBlock} from './hyde-frontages.js'
 import {palomaGround,palomaWall} from './paloma-layout.js'
 export {height,pathCenter,windingCenter}
 
@@ -26,6 +27,8 @@ export function ground(x,z){
   if(z<=-286)return promenadeRise(x,z)
   const a=block(x),b=block(z)
   const span=Math.max(Math.abs(x-a),Math.abs(z-b))
+  const entry=isHydeFrontageBlock(a,b) ? hydeGround(x,z,b) : undefined
+  if(entry!==undefined)return entry
   let h=height(x,z)
   if(span<=22){
     if(isDrive(a,b) && Math.abs(x-windingCenter(z))<=driveHalfWidth)return h+driveRise(z,b)
@@ -75,6 +78,20 @@ export function wall(x,z,r=0,heading=0,base=-Infinity,hit){
       if(x>w.left-rx && x<w.right+rx && z>w.front-rz && z<w.back+rz)
         return blockFace(hit,x-w.left+rx,w.right+rx-x,z-w.front+rz,w.back+rz-z)
     }
+    return false
+  }
+  if(isHydeFrontageBlock(a,b)){
+    if(hydeBarriers(a,b,(left,right,front,back)=>x>left-rx&&x<right+rx&&z>front-rz&&z<back+rz&&
+      blockFace(hit,x-left+rx,right+rx-x,z-front+rz,back+rz-z)))return true
+    // The original shops occupy the end parcels at two diagonal corners.
+    const shopZ=a<0 && b===-150 ? -139.6 : a>0 && b===-210 ? -220.4 : null
+    if(shopZ!==null && Math.abs(x)>14-rx && Math.abs(x)<25+rx && Math.abs(z-shopZ)<5.6+rz)
+      return blockFace(hit,x-(a<0?-25:14)+rx,(a<0?-14:25)+rx-x,
+        z-shopZ+5.6+rz,shopZ+5.6+rz-z)
+    // Keep the existing solid core behind the authored Hyde parcels.
+    const inner=a<0 ? -46 : 24, outer=a<0 ? -24 : 46
+    if(x>inner-rx && x<outer+rx && Math.abs(z-b)<16+rz)
+      return blockFace(hit,x-inner+rx,outer+rx-x,z-b+16+rz,b+16+rz-z)
     return false
   }
   // The seaward row faces onto the promenade, with an open pedestrian arcade behind it.
@@ -127,10 +144,13 @@ export function world(scene){
       plot(i+side*10.4,j,side*Math.PI/2)
     }
     function plot(x,z,angle){
-      plots.push({x,z,y:height(x,z)+.15,angle,downtown:i>=90&&j>=-30,shop:j===90||i===-90||i>=150||j===-270})
+      const frontage=isHydeFrontageBlock(i,j) && Math.abs(x)===30-10.4
+      const authored=frontage ? hydePlots(i,j)[z===j?1:z<j?0:2] : undefined
+      plots.push({x,z,authored,y:height(x,z)+.15,angle,downtown:i>=90&&j>=-30,shop:j===90||i===-90||i>=150||j===-270})
     }
   }
   buildings(scene,plots,height)
+  hydeFrontages(scene)
   scene.add(cornerVine(height))
   props(scene,height)
   cableMarkers(scene)
