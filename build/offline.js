@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 
 const sha256 = data => createHash('sha256').update(data)
-const integrity = data => 'sha256-' + sha256(data).digest('base64')
+export const integrity = data => 'sha256-' + sha256(data).digest('base64')
+export const packVersion = (worker, assets) => sha256(worker + JSON.stringify(assets)).digest('hex').slice(0, 16)
 
 // Run after Vite emits the HTML and resolves all chunk references, including import().
 export function offlineBuild() {
@@ -27,7 +28,7 @@ export function offlineBuild() {
         }
 
         // Stamp the page after hashing the bundle to avoid a circular dependency.
-        const version = sha256(worker + JSON.stringify(files)).digest('hex').slice(0, 16)
+        const version = packVersion(worker, files)
         const page = bundle['index.html']
         page.source = page.source.replace('</head>', `<meta name="astra-build" content="${version}"></head>`)
         files['index.html'] = integrity(page.source)

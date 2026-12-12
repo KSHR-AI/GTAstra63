@@ -17,6 +17,16 @@ The browser rechecks the downloaded files before switching. If any are missing a
 3. Restart the server on the same port and open a second game tab. Leave both open, serve a changed build at that address and bring the first tab back into focus. Wait for `window.astraUpdateAvailable` to become true. Open **Pause**, decline the update once and verify you can resume.
 4. Confirm the restart in the first tab. Compare the `astra-build` meta tag in each page head. The first tab should show the new build. The second should still play on the prior build, including while disconnected. Restart it separately when ready.
 
+## Release packages
+
+Run `npm ci`, `npm test` and `npm run release` in a clean checkout. Copy the existing build elsewhere first if you need to retain it for a rollback. The build replaces `dist/`.
+
+- Extract `Grand-Theft-Astra-6.3.zip` on the player's computer and keep the two HTML files together. Open the game directly or launch a device test from the performance page.
+- Extract `Grand-Theft-Astra-6.3-web.zip` to the root of the static site. It contains the entry page, its worker and exactly the assets in the worker manifest. Use the hosting and rollback procedure below to preserve previous assets during deployment.
+- Keep `SHA256SUMS` with the two archives. On macOS run `shasum -a 256 -c SHA256SUMS` from the directory containing all three files to check for transfer errors. Obtain the checksums from a trusted source.
+
+`npm run check-release` verifies the current files against the emitted worker and rebuilds both archives in memory. It checks the embedded game and the performance page, including its version. Run the [device checks](benchmark.md) separately for performance and browser compatibility.
+
 ## Hosting
 
 The included Node server serves the game at the origin root. It listens on `127.0.0.1:4173` by default. Set `HOST` and `PORT` to change the listener. For an HTTPS reverse proxy, use an address reachable by the proxy and keep the public origin stable. The server snapshots `dist/index.html`, `dist/sw.js` and `dist/assets/` in memory at startup and prepares Brotli and gzip variants for text and WebAssembly. Restart after each build. The page and worker revalidate with ETags. Hashed assets are immutable for a year.

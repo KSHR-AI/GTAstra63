@@ -32,6 +32,12 @@ test('the eye follows the sprung cabin, then hands the camera back on exit or a 
     assert.ok(cabin.worldToLocal(camera.position.clone()).distanceTo(new Vector3(-.4,1.16,.15))<1e-6)
     const forward=cabin.getWorldDirection(new Vector3()).negate()
     assert.ok(camera.getWorldDirection(new Vector3()).distanceTo(forward)<1e-6)
+    const original=camera.matrixWorld.clone()
+    view.portrait(true)
+    assert.deepEqual([head.visible,windowGlass.visible,cockpit.visible],[true,true,false])
+    view.portrait(false)
+    assert.deepEqual([head.visible,windowGlass.visible,cockpit.visible],[false,false,true])
+    assert.deepEqual(camera.matrixWorld,original)
     previous=obj.userData
   }
   assert.equal(followed,0)

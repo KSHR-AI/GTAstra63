@@ -1,50 +1,75 @@
 import * as T from 'three'
 
-// Per-vertex surface properties keep all pieces of a joint in one draw.
-// Channels are roughness, fibre scattering, metalness and grain contrast.
+// Each part uses normalized bytes for roughness, fibre scatter, metalness
+// and grain contrast. The scatter byte doubles as a unique surface tag.
 export const surfaces={
   cotton:[.81,.58,0,.48],
-  twill:[.8,.45,0,.51],
-  skin:[.64,.17,0,.12],
-  curl:[.66,.39,0,.56],
+  twill:[.80,.45,0,.51],
+  skin:[.55,.17,0,.12],
+  ear:[.57,.18,0,.11],
+  lip:[.42,.13,0,.18],
+  eye:[.18,.01,0,.015],
+  iris:[.14,.02,0,.055],
+  brow:[.68,.33,0,.52],
+  curl:[.61,.39,0,.56],
   hide:[.48,.21,0,.57],
   hardware:[.38,0,.62,.16],
-  rubber:[.7,.04,0,.38]
+  rubber:[.70,.04,0,.38]
+}
+const tag=kind=>Math.round(255*surfaces[kind][1])
+
+// The cast and meshes are cached across range switches. Read the district
+// uniforms through one stable binding even if the scene is reinitialized.
+let district
+export function syncCharacterWeather(weather){
+  district=weather
+}
+const moisture={
+  get value(){
+    const rain=district?.rain?.value??0,wet=district?.wet?.value??0
+    return Math.max(rain,wet*(.4+.6*wet))
+  }
 }
 
-// One repeating sample supplies weave, darker broken fibres, larger worn
-// patches, and the small normal changes of a textured surface. Linear data.
+// Four independent, tileable fields in a single linear sample. The UVs
+// repeat every 28 cm. At one metre the interlaced yarns are several pixels
+// apart, while at walking distance their detail blends into the dyed pile.
 function weaveMap(){
-  const size=128
+  const size=256
   const data=new Uint8Array(size*size*4)
   let seed=9341
   const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)-.5
-  function noise(n){
-    const grid=Float32Array.from({length:n*n},random)
-    const tap=(x,y)=>grid[x%n+n*(y%n)]
+  function noise(n,m=n){
+    const grid=Float32Array.from({length:n*m},random)
+    const tap=(x,y)=>grid[x%n+n*(y%m)]
     return (x,y)=>{
-      const u=x*n/size,v=y*n/size,i=Math.floor(u),j=Math.floor(v)
+      const u=x*n/size,v=y*m/size,i=Math.floor(u),j=Math.floor(v)
       const mix=T.MathUtils.lerp
       return mix(mix(tap(i,j),tap(i+1,j),u-i),mix(tap(i,j+1),tap(i+1,j+1),u-i),v-j)
     }
   }
-  const dye=noise(6),wear=noise(29),nap=noise(53)
-  const height=new Float32Array(size*size)
-  const byte=value=>Math.round(T.MathUtils.clamp(value,0,1)*255)
+  const dye=noise(6),wear=noise(29),nap=noise(71),strand=noise(87,14)
+  const byte=value=>Math.round(T.MathUtils.clamp(value+.5,0,1)*255)
   for(let y=0;y<size;y++)for(let x=0;x<size;x++){
-    const i=y*size+x
-    const thread=(x+y*2)%4<2?.14:-.14
-    const speck=random(), patch=dye(x,y), fuzz=nap(x,y)
-    height[i]=thread+speck*.37+fuzz*.47+wear(x,y)*.41
-    data[4*i]=byte(.5+.71*height[i]+.16*patch)
-    data[4*i+3]=byte(.5+speck*.61+patch*.34)
-  }
-  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
-    const i=y*size+x
-    data[4*i+1]=byte(.5+height[i]-height[y*size+(x+1)%size])
-    data[4*i+2]=byte(.5+height[i]-height[((y+1)%size)*size+x])
+    const i=4*(y*size+x)
+    const patch=dye(x,y), pile=nap(x,y), broken=wear(x,y)
+    const fuzz=random()
+    // Raised warp over two threads, weft over the next two. Offset each
+    // row to form a twill rib, with small irregularities in the yarn.
+    const a=Math.PI*.5*x+broken*.64,b=Math.PI*.5*y+patch*.8
+    const rib=Math.cos(a-b+broken*.74)
+    const yarn=Math.cos(a-b*.5)*.45+Math.cos(b+a*.5)*.55
+    data[i]=byte(.11*rib+.12*yarn+.38*fuzz+.26*pile+.23*broken)
+    // Fine pores, a few deeper pits, then directional strands in locks
+    // of uneven width and a lower-frequency field for damp patches.
+    const pore=random()
+    data[i+1]=byte(.48*pore+.46*pile+.21*broken-(pore<-.42?.16:0))
+    const lock=a+6.1*patch+3.5*broken+.79*pile
+    data[i+2]=byte(.119*Math.sin(lock)+.085*Math.cos(.5*lock-3.1*patch)+.195*fuzz+.16*pile+.36*strand(x,y))
+    data[i+3]=byte(.68*patch+.44*broken+.25*pile)
   }
   const map=new T.DataTexture(data,size,size)
+  map.name='Cloth, pores, hair and dye'
   map.wrapS=map.wrapT=T.RepeatWrapping
   map.minFilter=T.LinearMipmapLinearFilter
   map.magFilter=T.LinearFilter
@@ -53,44 +78,154 @@ function weaveMap(){
   return map
 }
 
+// The cornea is a shallow paraboloid. Subtract its central slope and
+// normalize by the slope at the iris rim. These coordinates follow the
+// gaze morph, while the reflection follows the deformed normal.
+const coordinates=`
+  vSurface=surface;
+  #ifdef USE_MAP
+    if (int(floor(surface.y*255.+.5))==${tag('iris')}) {
+      vec2 axis = vec2(.32*sign(position.x),.042);
+      vMapUv = (normal.xy/max(.65,-normal.z)-axis)*2.92;
+    }
+  #endif
+`
+
+const profile=`
+  int kind = int(floor(vSurface.y*255.+.5));
+  bool cloth = kind==${tag('cotton')} || kind==${tag('twill')};
+  bool hair = kind==${tag('curl')} || kind==${tag('brow')};
+  bool ear = kind==${tag('ear')}, lip = kind==${tag('lip')};
+  bool tissue = kind==${tag('skin')} || ear || lip;
+  bool iris = kind==${tag('iris')};
+  bool cornea = kind==${tag('eye')} || iris;
+  // Brow fibres run toward the temple. Keep the projection fixed to
+  // the rest pose, including on moving lids and the mouth.
+  vec2 pattern = kind==${tag('brow')} ? vMapUv.yx : vMapUv;
+  if (hair) pattern *= vec2(1.66,.77);
+  vec2 mapDX = dFdx(pattern), mapDY = dFdy(pattern);
+  vec4 grain = texture2D(map,pattern)-.5;
+  float relief = cloth ? grain.r : (hair || lip ? grain.b : grain.g);
+  float textureTone = relief+.36*grain.a;
+  diffuseColor.rgb *= 1.+textureTone*vSurface.w*1.17;
+  if (iris) {
+    // Radial pigment fibres stop short of the pupil and fade into the
+    // limbal ring. Suppress them as they approach the pixel grid.
+    float r = length(pattern);
+    float angle = atan(pattern.y,pattern.x+.00001);
+    float detail = 1.-smoothstep(.057,.19,max(length(mapDX),length(mapDY)));
+    float spokes = cos(26.*angle+sin(9.*angle+2.*r));
+    float ring = smoothstep(.77,.96,r);
+    float pigment = smoothstep(.34,.48,r)*(1.-ring);
+    diffuseColor.rgb *= 1.-.19*ring+pigment*(.13+detail*(.23*spokes+.39*grain.g));
+  }
+  if (tissue) {
+    // A little capillary mottling below the finer pore relief.
+    diffuseColor.rgb *= 1.+grain.a*vec3(.086,-.085,-.104);
+  }
+`
+
+const detail=`
+  // Differential height in metres. Use the deformed surface to obtain
+  // the gradient, so the bump follows both joint and facial motion.
+  vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition);
+  vec3 tx = cross(dy,normal), ty = cross(normal,dx);
+  vec2 across = vec2(mapDX.x,mapDY.x);
+  float det = dot(dx,tx);
+  float depth = cornea ? 0. : (tissue ? .00019 : .00136*vSurface.w);
+  vec3 grad = (tx*dFdx(relief)+ty*dFdy(relief))*depth*sign(det)/max(1e-10,abs(det));
+  normal = normalize(normal-grad*inversesqrt(max(1.,11.*dot(grad,grad))));
+
+  // Rain collects on upward-facing seams, shoulders and the hood.
+  // Evaluate exposure before the fibre normal so it stays stable in motion.
+  float up = dot(nonPerturbedNormal,viewMatrix[1].xyz);
+  float damp = 0.;
+  if (characterMoisture>.001 && !cornea) {
+    float exposure = smoothstep(-.29,.83,up+.47*grain.a);
+    damp = characterMoisture*(.32+.68*exposure);
+    float absorb = cloth ? .37 : (hair ? .26 : (tissue ? .045 : .12));
+    diffuseColor.rgb *= 1.-absorb*damp;
+    roughnessFactor *= 1.-damp*(cloth ? .41 : .24);
+  }
+`
+
+const response=`
+  // Adjust dielectric reflectance before the BRDF and environment lookup.
+  // The tear film is smoother than skin. Limit the slope contribution on
+  // the tiny iris so the sky reflection survives at conversational distance.
+  if (cornea || tissue) {
+    material.specularColor = vec3(cornea ? .021 : (lip ? .032 : .027));
+    material.specularColorBlended = material.specularColor;
+    if (cornea) material.roughness = clamp(vSurface.x+.39*geometryRoughness,.21,.41);
+  }
+`
+
+const scatter=`
+  // The scene has one directional sun. Three has applied its shadow to
+  // directLight.color already, including the penumbra. Reuse that result
+  // so wrapped light does not leak through a hat or a building.
+  #if NUM_DIR_LIGHTS > 0
+    float nl = dot(nonPerturbedNormal,directLight.direction);
+    float edge = 1.-saturate(dot(nonPerturbedNormal,geometryViewDir));
+    float behind = saturate(-dot(directLight.direction,geometryViewDir));
+    if (tissue) {
+      // Broaden the diffuse terminator furthest in red. The transmission
+      // lobe is narrow on a cheek, much wider across thin ear cartilage.
+      vec3 width = vec3(.38,.19,.106);
+      vec3 wrapped = saturate((nl+width)/(1.+width));
+      vec3 pigment = max(diffuseColor.rgb,vec3(0.));
+      vec3 scatter = (wrapped-max(nl,0.))*pigment*.195;
+      float thin = ear ? .96 : (.075+.31*edge*edge);
+      float transmission = thin*behind*smoothstep(.04,.79,-nl);
+      scatter += sqrt(pigment)*vec3(.067,.014,.007)*transmission;
+      outgoingLight += directLight.color*scatter;
+    } else if (hair || cloth) {
+      float facing = smoothstep(-.56,.26,nl);
+      float nap = vSurface.y*(.77+relief*.63+grain.a*.31)*(1.-.72*damp);
+      outgoingLight += directLight.color*facing*behind*nap*edge*edge*vec3(.115,.092,.078);
+    }
+    if (hair) {
+      // The broad specular band runs across the fibres. Reduce glints
+      // along their length, keeping the actual shadowed GGX highlights.
+      vec3 tangent = dy*across.x-dx*across.y;
+      tangent *= inversesqrt(max(1e-18,dot(tangent,tangent)));
+      float axial = dot(tangent,geometryViewDir+directLight.direction);
+      float band = 1.-smoothstep(.02,.63,abs(axial));
+      outgoingLight += reflectedLight.directSpecular*(band*.68-.39);
+    }
+  #endif
+  #if NUM_HEMI_LIGHTS > 0
+    if (cornea) {
+      // A soft opening in the sky above the street, separate from the
+      // tight solar highlight. Filter the footprint on distant eyes.
+      vec3 ray = reflect(-geometryViewDir,normal);
+      float sky = dot(ray,hemisphereLights[0].direction);
+      float spot = smoothstep(.924-.19*geometryRoughness,1.,sky);
+      outgoingLight += hemisphereLights[0].skyColor*.32*spot/(1.+4.*geometryRoughness);
+    }
+  #endif
+`
+
+let shared
 export function jacketMaterial(){
+  if(shared)return shared
   const material=new T.MeshStandardMaterial({map:weaveMap(),vertexColors:true})
   material.onBeforeCompile=shader=>{
+    shader.uniforms.characterMoisture=moisture
     const varying='varying vec4 vSurface;\n'
     shader.vertexShader='attribute vec4 surface;\n'+varying+shader.vertexShader.replace(
-      '#include <color_vertex>','#include <color_vertex>\n vSurface=surface;')
-    shader.fragmentShader=varying+shader.fragmentShader
-      .replace('#include <map_fragment>',`
-        vec4 grain=texture2D(map,vMapUv)-.5;
-        diffuseColor.rgb*=1.+grain.r*vSurface.w*1.19;
-      `)
+      '#include <color_vertex>','#include <color_vertex>\n'+coordinates)
+    shader.fragmentShader='uniform float characterMoisture;\n'+varying+shader.fragmentShader
+      .replace('#include <map_fragment>',profile)
       .replace('#include <roughnessmap_fragment>',`
-        float roughnessFactor=clamp(vSurface.x+grain.a*.34,.24,.96);
+        float variation = tissue ? .23 : .36;
+        float roughnessFactor = clamp(vSurface.x+variation*(grain.a+.53*relief),.15,.97);
       `)
       .replace('#include <metalnessmap_fragment>','float metalnessFactor=vSurface.z;')
-      .replace('#include <normal_fragment_maps>',`
-        // Build a tangent frame from the garment's fixed texture projection.
-        vec3 dx=dFdx(-vViewPosition), dy=dFdy(-vViewPosition);
-        vec2 du=dFdx(vMapUv), dv=dFdy(vMapUv);
-        vec3 tx=cross(dy,normal), ty=cross(normal,dx);
-        vec3 warp=tx*du.x+ty*dv.x, weft=tx*du.y+ty*dv.y;
-        float scale=inversesqrt(max(1e-16,max(dot(warp,warp),dot(weft,weft))));
-        normal=normalize(normal+(warp*grain.g+weft*grain.b)*scale*.48*vSurface.w);
-      `)
-      .replace('#include <opaque_fragment>',`
-        // Backlit fibres scatter the strongest at grazing view angles.
-        // Directional light and normals are both in camera space here.
-        #if NUM_DIR_LIGHTS > 0
-          vec3 key=directionalLights[0].direction;
-          float facing=1.-saturate(dot(normal,geometryViewDir));
-          float wrap=smoothstep(-.56,.26,dot(normal,key));
-          float back=saturate(-dot(key,geometryViewDir));
-          float fibres=vSurface.y*(.77+grain.r*.63+grain.a*.31);
-          outgoingLight+=directionalLights[0].color*wrap*back*fibres*
-            facing*facing*vec3(.115,.092,.078);
-        #endif
-        #include <opaque_fragment>
-      `)
+      .replace('#include <normal_fragment_maps>',detail)
+      .replace('#include <lights_physical_fragment>','#include <lights_physical_fragment>\n'+response)
+      .replace('#include <opaque_fragment>',scatter+'\n#include <opaque_fragment>')
   }
+  shared=material
   return material
 }

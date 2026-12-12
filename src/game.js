@@ -34,6 +34,9 @@ import {districtLight} from './district-light.js'
 import {setupWeather} from './weather.js'
 import {wetReflections} from './wet-reflection.js'
 import {drizzle} from './drizzle.js'
+import {footShadows} from './foot-shadows.js'
+import {syncCharacterWeather} from './character-surface.js'
+import {photoMode} from './photo-mode.js'
 import {installUmbrellas} from './umbrellas.js'
 
 const $=s=>document.querySelector(s),V=T.Vector3
@@ -66,6 +69,7 @@ if(replay||drive)document.body.classList.add('clean')
 const touring=params.has('tour')
 const scripted=!!replay||drive||touring
 const weather=setupWeather(scene,params,scripted||recording)
+syncCharacterWeather(weather)
 const light=atmosphere(scene)
 world(scene)
 districtLight(scene)
@@ -196,6 +200,39 @@ const menu=setupSettings({
  reset:()=>restore(initial)
 })
 const {settings}=menu
+let launchPhoto=params.has('photo')&&!scripted&&!recording
+const probe=new V()
+const photos=scripted||recording?null:photoMode({
+ camera,canvas,ground,
+ blocked(x,z,y){
+  probe.set(x,y,z)
+  return wall(x,z,.18,0,y)||blocksTram(tram,probe,.18)||
+    cars.some(car=>car!==ride&&y<car.p.y+1.62&&clearance(probe,car)<1.14)
+ },
+ pause(value){
+  drivingView.portrait(value)
+  pause(value)
+ },
+ draw(){
+  if(lost||context.isContextLost())return false
+  for(const {obj} of crowd)if(obj.visible)obj.userData.setRange?.(obj.position.distanceToSquared(camera.position))
+  light(camera,ride?.p??player.position,time)
+  draw()
+ }
+})
+function openPhoto(){
+ if(!photos||lost||menu.locked)return
+ if(transfer||journey.crossing||tram.riding||scope.active){
+  $('#notice').textContent='Photo mode is available on foot or in a car.'
+  return
+ }
+ if($('#settings').open)menu.toggle()
+ if(paused)return
+ const anchor=(ride?.p??player.position).clone()
+ anchor.y+=ride ? .76 : 1.48
+ photos.open(anchor,ride?.a??-player.rotation.y,!!ride)
+}
+$('#openPhoto').onclick=openPhoto
 const atlas=cityMap({parks,pause,enabled:!scripted&&!recording,
  state:()=>({position:ride?.p??player.position,tram,inCar:!!ride,cars,ride,recent,yaw,
   aboard:tram.riding&&(!journey.crossing||journey.crossing.enter),destination:journey.destination}),
@@ -332,7 +369,9 @@ function changeCamera(){
  }
 }
 onkeydown=e=>{
- if(e.repeat||scripted||window.astraReport||e.metaKey||e.ctrlKey||e.altKey)return
+ if(scripted||window.astraReport||e.metaKey||e.ctrlKey||e.altKey)return
+ if(photos?.active)return photos.key(e,menu.command(keyCode(e))==='KeyP')
+ if(e.repeat)return
  if(menu.assigning){e.preventDefault();menu.bind(keyCode(e));return}
  const command=menu.command(keyCode(e))
  const mapKey=command==='KeyM'
@@ -350,6 +389,7 @@ onkeydown=e=>{
  if(mapKey){e.preventDefault();atlas.toggle();return}
  if(!command)return
  if(command==='KeyV')return weather.cycle?.()
+ if(command==='KeyP'){e.preventDefault();return openPhoto()}
  if(command.startsWith('Arrow')||command==='Space')e.preventDefault()
  session?.input(command,true)
  if(command==='KeyG')return graphicsButton.click()
@@ -421,6 +461,7 @@ canvas.addEventListener('webglcontextlost',e=>{
 })
 canvas.addEventListener('webglcontextrestored',()=>{
  lost=false;last=performance.now()
+ photos?.refresh()
  $('#loading')?.remove()
 })
 const held=(...list)=>list.some(k=>keys.has(k))
@@ -542,47 +583,24 @@ function update(dt){
 }
 let finish
 const reflect=streetReflections(renderer,scene,camera,cars)
-// A small soft shadow fills the gap left by the finite sun shadow map at
-// the soles. Fade it out during a jump or when the player is in the cabin.
-const soles=['foot-1','foot1'].map(name=>{
- const joint=player.getObjectByName(name)
- const mesh=new T.Mesh(new T.PlaneGeometry(.45,.62),new T.ShaderMaterial({
-  transparent:true,depthWrite:false,uniforms:{opacity:{value:0}},
-  vertexShader:`varying vec2 v; void main(){v=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-  fragmentShader:`varying vec2 v; uniform float opacity;void main(){gl_FragColor=vec4(.015,.012,.012,opacity*(1.-smoothstep(.1,.5,length(v))));}`
- }))
- mesh.visible=false
- scene.add(mesh)
- return {joint,mesh}
-})
-function footShadows(){
- for(const {joint,mesh} of soles){
-  mesh.visible=!ride&&!tram.riding&&!transfer&&player.visible&&jump<.5
-  if(!mesh.visible)continue
-  const p=joint.localToWorld(mesh.position.set(0,-.086,-.054))
-  const h=ground(p.x,p.z)
-  mesh.material.uniforms.opacity.value=.64*(1-clamp((p.y-h)*2,0,1))
-  p.y=h+.018
-  mesh.rotation.set(-Math.PI/2-Math.atan((ground(p.x,p.z+.22)-ground(p.x,p.z-.22))/.44),
-    -Math.atan((ground(p.x+.15,p.z)-ground(p.x-.15,p.z))/.3),player.rotation.y,'XYZ')
- }
-}
+const updateFootShadows=footShadows(scene,player,crowd,ground)
 function drawFrame(){
  updateCrowd()
  updateDrivers(camera,time)
  updateUmbrellas(camera,time)
- precipitation(camera,time,{ride,inside:inside&&!transfer,speed,reduced:settings.reduced})
- footShadows()
+ precipitation(camera,time,{ride,inside:inside&&!transfer&&!photos?.active,speed,reduced:settings.reduced})
+ updateFootShadows(camera,!!(ride||tram.riding||transfer))
  renderer.info.reset()
  const car=ride||transfer?.car
  reflect(replay?null:car||nearest(14),car?.p??player.position)
- drivingView.reflect(renderer,scene,ride)
- scene.userData.reflectBay(renderer,camera)
+ if(!photos?.active)drivingView.reflect(renderer,scene,ride)
+ scene.userData.reflectBay(renderer,camera,photos?.active)
  scene.userData.pavementFocus=replay?null:ride?.p??player.position
- pavement(renderer,camera)
- if(scene.userData.graphics.name==='max'){
+ pavement(renderer,camera,photos?.active)
+ const focus=photos?.focus
+ if(scene.userData.graphics.name==='max'||focus){
   finish??=lens(renderer)
-  finish(scene,camera,0)
+  finish(scene,camera,0,focus)
  }else{
   finish?.release()
   finish=undefined
@@ -597,7 +615,9 @@ let showAim=false,last=performance.now(),accumulator=accelerated?0:tick
 function frame(now){
  const delta=clamp((now-last)/1000,0,.15)
  last=now
- if(!lost&&!document.hidden){
+ if(!lost&&!document.hidden&&photos?.active){
+  photos.paint()
+ }else if(!lost&&!document.hidden){
   accumulator+=accelerated?1:delta
   while(accumulator+1e-8>=tick&&!session?.done){
    pad=scripted||!document.hasFocus()?null:controller()
@@ -631,6 +651,7 @@ function frame(now){
    session?.frame(now)
    if(window.astraReport)updateAudio(false)
    $('#loading')?.remove()
+   if(launchPhoto){launchPhoto=false;openPhoto()}
   }
  }
  if(!window.astraReport)requestAnimationFrame(frame)
@@ -639,7 +660,7 @@ if(touring){
  document.body.classList.add('clean')
  beam.visible=flash.visible=false
  const render=createTour({camera,scene,player,cars,crowd,ground,pose,light,renderer,reflect,updateDrivers,
-  updateUmbrellas,precipitation,pavement})
+  updateUmbrellas,updateFootShadows,precipitation,pavement})
  const start=performance.now()
  function tourFrame(now){
   render(Math.max(0,now-start)/1000%24)

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {focusShader} from './portrait-optics.js'
 import {halation} from './halation.js'
 
 // Max and tour post processing. Reconstruct world positions from the actual depth
@@ -12,7 +13,7 @@ export function lens(renderer){
  const pass=new T.Scene(),ortho=new T.OrthographicCamera(-1,1,1,-1,0,1)
  const glow=halation(target,ortho)
  const uniforms={
-  bloom:{value:glow.texture},overcast:{value:0},
+  optics:{value:new T.Vector3()},bloom:{value:glow.texture},overcast:{value:0},
   color:{value:target.texture},depth:{value:target.depthTexture},
   size:{value:size},shutter:{value:0},history:{value:new T.Matrix4()}
  }
@@ -30,6 +31,7 @@ export function lens(renderer){
   float distanceAt(vec2 uv){
    return .06 / (1. - texture2D(depth,uv).x*.99997);
   }
+  ${focusShader}
   // Reconstruct thin edges from the resolved HDR image. Filter along
   // the edge, keeping the grain in low-contrast pavement and clothing.
   vec3 resolveEdge(vec2 uv,vec3 rgb){
@@ -69,6 +71,10 @@ export function lens(renderer){
     for(int i=1;i<=6;i++) c+=texture2D(color,uv+motion*(float(i)/6.-.5)).rgb;
     c/=7.;
    }else c=resolveEdge(uv,c);
+   #ifdef PORTRAIT
+    c=defocus(uv,c,d);
+    occ*=1.-smoothstep(1.,6.,lensRadius(d));
+   #endif
    c*=1.-occ*.083;
    c+=texture2D(bloom,uv).rgb*.133;
    // Ease the deepest shadows into a cool black point. A slight contrast
@@ -88,8 +94,17 @@ export function lens(renderer){
    #include <colorspace_fragment>
   }`
  })
- pass.add(new T.Mesh(new T.PlaneGeometry(2,2),mat))
- function finish(scene,camera,shutter){
+ const screen=new T.Mesh(new T.PlaneGeometry(2,2),mat)
+ pass.add(screen)
+ let portrait
+ function finish(scene,camera,shutter,focus){
+  if(focus){
+   // Only compile the wide-aperture variant for a still photograph.
+   portrait??=new T.ShaderMaterial({uniforms,defines:{PORTRAIT:1},
+    vertexShader:mat.vertexShader,fragmentShader:mat.fragmentShader})
+   uniforms.optics.value.fromArray(focus)
+  }
+  screen.material=focus?portrait:mat
   renderer.getDrawingBufferSize(size)
   if(target.width!==size.x||target.height!==size.y)target.setSize(size.x,size.y)
   renderer.setRenderTarget(target)
@@ -105,6 +120,7 @@ export function lens(renderer){
  finish.release=()=>{
   glow.dispose()
   target.dispose()
+  portrait?.dispose()
   mat.dispose()
   pass.children[0].geometry.dispose()
  }

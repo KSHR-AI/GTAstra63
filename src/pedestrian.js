@@ -18,9 +18,14 @@ const outfits=[
 
 export const pedestrianCount=outfits.length-1
 
+export function pedestrianStyle(id){
+  const [coat,pants,skin,hair,width,depth]=outfits[id]
+  return {coat,pants,skin,hair,width,depth}
+}
+
 export function pedestrian(id,near,tailor){
   const {loft,oval,piping,shade}=tailor
-  const [coat,pants,skin,hair,width,depth]=outfits[id]
+  const {coat,pants,skin,hair,width,depth}=pedestrianStyle(id)
   const runner=id===4, polo=id===5, jacket=id===1 || id===3
   const trim=shade(coat,.47), legWidth=runner?.86:id===2?.92:1
   const bodySides=near?16:8, sides=near?10:6

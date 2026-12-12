@@ -1,7 +1,7 @@
 const keys={
   KeyW:'Forward',KeyS:'Back',KeyA:'Left',KeyD:'Right',ShiftLeft:'Sprint',
   Space:'Jump / brake',KeyE:'Enter / exit',KeyZ:'Look left',KeyX:'Look right',
-  KeyM:'City map',KeyC:'Camera',KeyT:'Cable car',KeyV:'Weather',
+  KeyM:'City map',KeyC:'Camera',KeyT:'Cable car',KeyV:'Weather',KeyP:'Photo mode',
 }
 const keyName=code=>code.replace(/^Key|^Digit/,'').replace('ShiftLeft','Shift')
 const pref='astra.controls'
@@ -14,7 +14,7 @@ export function preferences(data={},motion=false){
   const mapping=Object.keys(keys).map(code=>data?.mapping?.[code])
   // A saved layout can already use a new binding for movement. In that case
   // give the new shortcuts unclaimed keys instead of resetting the layout.
-  for(const code of ['KeyM','KeyC','KeyT','KeyV']){
+  for(const code of ['KeyM','KeyC','KeyT','KeyV','KeyP']){
     const i=Object.keys(keys).indexOf(code)
     if(mapping[i]===undefined){
       mapping[i]=[code,'KeyV','KeyB','KeyN','KeyP',...Object.keys(keys)]
@@ -47,6 +47,7 @@ export function setupSettings({onPause,save,load,reset,hasSave,graphics,enabled}
     }
   }
   function updateBindings(){
+    $('openPhoto').querySelector('kbd').textContent=label('KeyP')
     $('conditions').querySelector('kbd').textContent=label('KeyV')
     for(const button of $('bindings').querySelectorAll('button')){
       const code=button.dataset.code

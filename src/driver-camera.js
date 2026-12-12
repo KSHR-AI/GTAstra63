@@ -59,5 +59,11 @@ export function driverCamera(camera,player,chase,weather) {
   function reflect(renderer,scene,ride) {
     if(current&&ride)mirror.render(renderer,scene,ride.obj)
   }
-  return {follow,detach,reflect}
+  function portrait(active){
+    if(!current)return
+    current.windowGlass.visible=active
+    head.visible=active
+    cockpit.object.visible=!active
+  }
+  return {follow,detach,reflect,portrait}
 }

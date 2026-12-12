@@ -62,6 +62,12 @@ test('water updates are bounded, skip Air and inland views, and restore render s
   restore()
   sample('max',3.03)
   assert.equal(renders,2)
+  const original=u.waterProjection.value.clone()
+  camera.rotation.y=.8
+  camera.updateMatrixWorld()
+  capture(renderer,camera,true)
+  assert.equal(renders,3)
+  assert.notDeepEqual(u.waterProjection.value,original)
   camera.aspect=.35
   camera.updateProjectionMatrix()
   sample('max',3.1)

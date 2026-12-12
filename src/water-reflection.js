@@ -78,7 +78,7 @@ export function shoreline(scene){
   const clear=new Color()
   let target, last=-Infinity
   function reset(){last=-Infinity}
-  return function capture(renderer,camera){
+  return function capture(renderer,camera,force=false){
     const {graphics,seconds:now}=scene.userData
     const strength=graphics?.name==='max' ? MathUtils.smoothstep(-camera.position.z,240,288) : 0
     waterReflection.value=strength
@@ -93,7 +93,8 @@ export function shoreline(scene){
     }
     // Reproject the previous frame between updates. No continuous GPU cost
     // while inland, and no second shadow or cubemap pass on the waterfront.
-    if(now>=last && now-last<1/24-.00001)return
+    // The photo camera can cross the whole pier without advancing time.
+    if(!force&&now>=last && now-last<1/24-.00001)return
     if(!sync(camera)){
       waterReflection.value=0
       reset()

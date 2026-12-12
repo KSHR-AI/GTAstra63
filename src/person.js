@@ -1,10 +1,14 @@
 import * as T from 'three'
-import { pedestrian, pedestrianCount, gaitPeriod, fingerFlex } from './pedestrian.js'
+import { pedestrian, pedestrianStyle, pedestrianCount, gaitPeriod, fingerFlex } from './pedestrian.js'
 import { driverPose,holdRail } from './driver-pose.js'
 import { strideTracker } from './player-stride.js'
 import { garment, cargoPocket, knitBand } from './character-cloth.js'
 import { jacketMaterial, surfaces } from './character-surface.js'
-import { portrait, satchel, roundedPanel, sneaker, bareHand } from './character-detail.js'
+import { sculptFace, facialMotion, expression } from './character-face.js'
+import { hairStyle } from './character-hair.js'
+import { wardrobe } from './wardrobe.js'
+import { jacketDetail } from './jacket-detail.js'
+import { satchel, roundedPanel, sneaker, bareHand } from './character-detail.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 // Each joint gets one mesh. Copies of a pedestrian share geometry and material.
@@ -13,12 +17,13 @@ const models = new Map()
 const fabric = new T.MeshStandardMaterial({vertexColors:true, roughness:.84})
 // Keep morphing hands grouped under their own shader program.
 const handFabric=fabric.clone()
-const details=new Map()
+const details=new Map(),portraits=new Map()
 
-function model(id,near=false) {
-  const coat=0xa94428, pants=0x353b49, skin=0xbe7955, hair=0x241a19
+function model(id,near=false,portrait=false) {
+  const coat=0xa94428, pants=0x353b49, skin=0xb47659, hair=0x241a19
   const hero = id === 0
-  const material=hero?jacketMaterial():fabric
+  const detailed=hero||portrait
+  const material=detailed?jacketMaterial():fabric
   const dark = 0x222127, leather = 0x393338, white = 0xffedce
   const shade = (c, f) => new T.Color(c).multiplyScalar(f)
   const root = new T.Group()
@@ -34,15 +39,15 @@ function model(id,near=false) {
   function add(node,color,g) {
     const c = new T.Color(color)
     const colors = new Float32Array(g.attributes.position.count*3)
-    const position=g.attributes.position
-    const uv=hero?new Float32Array(position.count*2):null
-    const surface=hero?new Uint8Array(position.count*4):null
+    const {position,color:tint}=g.attributes
+    const uv=detailed?new Float32Array(position.count*2):null
+    const surface=detailed?new Uint8Array(position.count*4):null
     for(let i=0;i<position.count;i++) {
       const intensity=g.attributes.intensity?.getX(i)??1
-      colors[3*i]=c.r*intensity
-      colors[3*i+1]=c.g*intensity
-      colors[3*i+2]=c.b*intensity
-      if(hero) {
+      colors[3*i]=c.r*intensity*(tint?.getX(i)??1)
+      colors[3*i+1]=c.g*intensity*(tint?.getY(i)??1)
+      colors[3*i+2]=c.b*intensity*(tint?.getZ(i)??1)
+      if(detailed) {
         for(let j=0;j<4;j++)surface[i*4+j]=Math.round(255*finish[j])
         uv[2*i]=(position.getX(i)+.72*position.getZ(i))*3.55
         uv[2*i+1]=(position.getY(i)-.35*position.getZ(i))*3.55
@@ -50,7 +55,7 @@ function model(id,near=false) {
     }
     g.setAttribute('color',new T.BufferAttribute(colors,3))
     g.deleteAttribute('intensity')
-    if(hero){
+    if(detailed){
       g.setAttribute('uv',new T.BufferAttribute(uv,2))
       g.setAttribute('surface',new T.BufferAttribute(surface,4,true))
     }
@@ -98,7 +103,8 @@ function model(id,near=false) {
     add(node,color,new T.SphereGeometry(.5,hero&&w>.05?12:8,hero&&w>.05?8:5).scale(w,h,d).rotateZ(rz).translate(x,y,z))
   }
   const tailor={loft,oval,piping,shade,add,box,finish(kind){finish=surfaces[kind]}}
-  const outfit=hero?null:pedestrian(id,near,tailor)
+  const style=portrait?pedestrianStyle(id):null
+  const outfit=hero?null:portrait?wardrobe(id,tailor,style):pedestrian(id,near,tailor)
   const hips=bone(root,'hips',0,femur+tibia+sole)
   const chest=bone(hips,'chest')
   const head=bone(chest,'head',0,.625,-.022)
@@ -125,43 +131,44 @@ function model(id,near=false) {
     knitBand(chest,shade(coat,.74),tailor)
     finish=surfaces.skin
     loft(chest,skin,[
-      [.526,.16,.16],[.607,.143,.157,-.011,0,0,.79],[.68,.137,.16,-.016,0,0,.63]
+      [.526,.16,.16,0,0,0,.4],[.58,.139,.143,-.006,0,0,.58],[.613,.133,.14,-.009,0,0,.41],[.68,.131,.15,-.013,0,0,.25]
     ])
-    portrait(head,skin,hair,tailor)
     finish=surfaces.cotton
     for(const s of [-1,1]) {
       piping(chest,white,.004,[[s*.065,.506,-.146],[s*.056,.447,-.168],[s*.058,.337,-.162]])
     }
-    piping(chest,dark,.007,[[0,.042,-.154],[0,.135,-.162],[0,.241,-.155],[0,.392,-.171],[0,.509,-.14]])
-    box(chest,white,0,.497,-.148,.015,.031,.011)
     const thread=shade(coat,.38)
     for(const s of [-1,1]) {
       // Shoulder panel seams and hand-warmer pockets.
       piping(chest,thread,.0025,[[s*.238,.488,.043],[s*.182,.443,.113],[s*.146,.363,.14]])
       piping(chest,thread,.005,[[s*.165,.239,-.09],[s*.129,.16,-.123],[s*.099,.106,-.143]])
       oval(chest,leather,s*.065,.504,-.143,.023,.024,.013)
-      box(chest,dark,s*.059,.338,-.163,.009,.026,.011)
       const yoke=[[s*.221,.403,.089],[s*.177,.399,.126],[s*.104,.395,.154],[0,.391,.171]]
       piping(chest,thread,.004,yoke)
       piping(chest,shade(coat,1.51),.002,yoke.map(([x,y,z])=>[x,y+.005,z]))
       piping(chest,thread,.004,[[s*.186,.52,.074],[s*.211,.47,.105],[s*.204,.369,.097],[s*.201,.318,.085]])
     }
     // Soft hood with a rolled edge and recessed lining.
-    add(chest,shade(coat,.94),garment(chest,[
+    const hood=garment(chest,[
       [.435,.091,.066,.177,0,.006,.4],[.453,.176,.105,.182,0,.008,.71],
       [.481,.306,.136,.153,0,.011],[.505,.33,.166,.134,0,.014,.61],
       [.524,.358,.191,.128,0,.012,1.12],[.541,.351,.257,.072,0,.009,.62],
       [.564,.341,.312,.06,0,.011,1.22],[.581,.318,.289,.055,0,.009,.6],
       [.599,.325,.311,.039,0,.009,1.24],[.621,.286,.274,.041,0,.008],
       [.625,.24,.216,.03,0,.003,.48]
-    ],'hood'))
-    oval(chest,shade(coat,.4),0,.596,.034,.258,.038,.228)
+    ],'hood')
+    add(chest,shade(coat,.94),hood)
     piping(chest,thread,.003,[[0,.448,.206],[0,.472,.213],[0,.503,.222],[0,.526,.208],[0,.574,.181]])
     for(const s of [-1,1]){
       piping(chest,shade(coat,.57),.004,[[s*.171,.55,.089],[s*.144,.536,.156],[s*.093,.499,.204],[0,.481,.219]])
-      piping(chest,shade(coat,1.26),.004,[[s*.139,.611,.075],[s*.088,.602,.154],[0,.593,.184]])
     }
+    jacketDetail(chest,coat,tailor,hood)
     satchel(chest,tailor)
+  }
+  if(detailed){
+    const tone=style?.skin??skin,locks=style?.hair??hair
+    sculptFace(head,id,tone,locks,tailor)
+    hairStyle(head,id,tone,locks,tailor)
   }
 
   for(const s of [-1,1]){
@@ -238,10 +245,10 @@ function model(id,near=false) {
     }
   }
   for(const [node,geometries] of parts){
-    const mesh = new T.Mesh(mergeGeometries(geometries),material)
-    if(near && node.name.startsWith('fore')){
-      fingerFlex(mesh.geometry,Number(node.name.slice(4)))
-    }
+    const g=mergeGeometries(geometries)
+    if(detailed && node===head)facialMotion(g,geometries)
+    if(near && node.name.startsWith('fore'))fingerFlex(g,Number(node.name.slice(4)))
+    const mesh = new T.Mesh(g,material)
     mesh.receiveShadow=hero
     mesh.castShadow=true
     node.add(mesh)
@@ -257,6 +264,7 @@ export function person(variant=0) {
   const nodes={}
   root.traverse(node=>{ if(node.name) nodes[node.name]=node })
   const {hips,chest,head,emitter,muzzle}=nodes
+  const face=head.children.find(m=>m.isMesh)
   const limbs=[-1,1].map(s=>({
     s,thigh:nodes['thigh'+s],shin:nodes['shin'+s],foot:nodes['foot'+s],
     arm:nodes['arm'+s],fore:nodes['fore'+s]
@@ -264,8 +272,10 @@ export function person(variant=0) {
   const {lerp,clamp,smoothstep}=T.MathUtils
   let tracker=id?null:strideTracker(root,limbs)
   if(id)for(const leg of limbs)leg.hand=leg.fore.children.find(o=>o.isMesh)
-  let phase=id*.137, last, pace=0, gait=0
+  let phase=id*.137, last, pace=0, gait=0, relaxed=1
   function animate(time,speed=0,jumping=false,aiming=false,slope=0,seated=0,doorReach=0,side=-1,transfer=null) {
+    relaxed=jumping||aiming ? 0 : 1-smoothstep(speed,1.5,4.8)
+    expression(face,id,time,relaxed)
     const contact=transfer?.progress>=0?transfer:null
     const approach=contact?0:transfer?.approach??0
     const restart=last===undefined || (tracker && (time<last || time-last>.3))
@@ -470,38 +480,45 @@ export function person(variant=0) {
   }
   root.userData={animate,muzzle}
   if(id){
-    // Reuse the compact default on the cable car. Swap only geometry on
-    // active walkers, retaining transforms, animation phase and draw count.
-    if(!details.has(id)){
-      const byJoint=new Map()
-      model(id,true).traverse(o=>{
-        if(o.isMesh)byJoint.set(o.parent.name,o.geometry)
-      })
-      details.set(id,byJoint)
+    // Use three sets of shared geometry. Only the closest walkers use
+    // the player's garment shader and animated face. Hysteresis keeps the
+    // head steady as the camera bobs around a transition distance.
+    function partsByJoint(cache,portrait){
+      if(!cache.has(id)){
+        const byJoint=new Map()
+        model(id,true,portrait).traverse(o=>{
+          if(o.isMesh)byJoint.set(o.parent.name,o.geometry)
+        })
+        cache.set(id,byJoint)
+      }
+      return cache.get(id)
     }
+    const near=partsByJoint(details,false),close=partsByJoint(portraits,true)
     const meshes=[]
     root.traverse(o=>{
-      if(o.isMesh)meshes.push({mesh:o,far:o.geometry,near:details.get(id).get(o.parent.name)})
+      if(o.isMesh)meshes.push({mesh:o,geometry:[o.geometry,near.get(o.parent.name),close.get(o.parent.name)]})
     })
-    let close=false
+    let level=0
     root.userData.setRange=distanceSquared=>{
-      // The coach also uses person(id), but only street walkers need
-      // contact tracking, including the staggered stop and first step.
       tracker??=strideTracker(root,limbs)
-      const next=distanceSquared<(close?19*19:16*16)
-      if(next===close)return
-      close=next
-      for(const {mesh,near,far} of meshes){
-        mesh.geometry=close?near:far
-        if(near.morphAttributes.position){
-          mesh.material=close?handFabric:fabric
-          if(close)mesh.updateMorphTargets()
-          else{
-            mesh.morphTargetInfluences=undefined
-            mesh.morphTargetDictionary=undefined
-          }
+      const next=distanceSquared<(level===2?9*9:7*7)?2:distanceSquared<(level?19*19:16*16)?1:0
+      if(next===level)return
+      level=next
+      for(const {mesh,geometry} of meshes){
+        const flex=mesh.morphTargetInfluences?.[0]
+        mesh.geometry=geometry[level]
+        const morphs=!!mesh.geometry.morphAttributes.position
+        mesh.material=level===2?jacketMaterial():morphs?handFabric:fabric
+        if(morphs){
+          mesh.updateMorphTargets()
+          if(mesh===face)expression(face,id,last??0,relaxed)
+          else if(flex!==undefined)mesh.morphTargetInfluences[0]=flex
         }
-        mesh.receiveShadow=close
+        else{
+          mesh.morphTargetInfluences=undefined
+          mesh.morphTargetDictionary=undefined
+        }
+        mesh.receiveShadow=level>0
       }
     }
   }

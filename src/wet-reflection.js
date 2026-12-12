@@ -152,7 +152,7 @@ export function wetReflections(scene){
     image.value=null
     last=-Infinity
   }
-  return function capture(renderer,camera){
+  return function capture(renderer,camera,force=false){
     const {graphics,seconds:now=weather.time.value,pavementFocus}=scene.userData
     const weight=graphics?.name==='max'?MathUtils.smoothstep(weather.wet.value,.08,.36):0
     if(!weight){
@@ -167,7 +167,7 @@ export function wetReflections(scene){
     }
     // Hold the matching projection and texture between refreshes. Hard cuts
     // and rewinds must show the new street on their very first frame.
-    const cut=eye.distanceToSquared(camera.position)>16 || Math.abs(orientation.dot(camera.quaternion))<.994
+    const cut=force||eye.distanceToSquared(camera.position)>16 || Math.abs(orientation.dot(camera.quaternion))<.994
     if(!cut && now>=last && now-last<1/24-.00001){
       strength.value=weight
       return

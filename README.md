@@ -32,6 +32,14 @@ Press **Esc** or the pause button to save, load, restart, switch graphics, reduc
 
 On a standard gamepad use the left stick to move and steer, the right stick to look, right and left triggers to accelerate and reverse, A to jump or brake, B to sprint, Y to enter or exit, X to switch cameras, RB for the cable car and Menu to pause. Select opens the map. Left and right on the directional pad switch map layers. Move up or down on the directional pad to select a destination and press A to navigate or B to go back. Some browsers need a keyboard or mouse gesture to enable sound.
 
+## Photo mode
+
+Press **P** or choose **Photo mode** from the pause menu when on foot or seated in a car. The city freezes while you compose the picture. The driver stays visible in exterior photos from the cockpit. **Esc** or the photo shortcut returns to the original camera. You can also [start in Photo Mode](http://127.0.0.1:4173/?photo).
+
+Drag or use the arrow keys to orbit. Shift-drag or use WASD to pan, scroll or press + and − to zoom, and press R to reset. On a touchscreen, use two fingers to pan and pinch. Toggle **Grid** for thirds and **Depth** to soften the background. The depth effect uses an additional rendering pass on stills in Air. It has no effect on the simulation.
+
+**Space** or **Save PNG** downloads the rendered picture without controls or grid lines, at the current drawing resolution. If the browser blocks the automatic download, use **Download again**. The shortcut to start Photo Mode can be reassigned in the keyboard settings. The framing keys inside Photo Mode are fixed. If they overlap your shortcut, use Esc to exit.
+
 ## Weather
 
 Press **V** in free roam or open **Esc → Weather** to switch between Clear, Fog and Rain. The shortcut can be remapped. Clouds, visibility, pavement, pedestrians and sound change together over several seconds of play. The road stays wet briefly after a shower. Pausing freezes the transition. The browser remembers changes when storage is available. A direct link with `?weather=clear`, `?weather=fog` or `?weather=rain` overrides that choice for the visit.
@@ -84,5 +92,7 @@ Open `/?tour` for a looping 24-second in-engine preview. It stages the player, c
 For offline capture use `/?tour&step`. Call `document.querySelector('body > canvas').renderFrame(seconds)` in ascending time order, and read the canvas immediately in the same task. For a 24 fps export sample from 0 through 575 inclusive, dividing each frame number by 24. Capture speed does not measure gameplay performance.
 
 ## Production tools
+
+Run `npm run release` to produce an offline ZIP, a static-host ZIP and `SHA256SUMS` in `dist/`. Run `npm run check-release` to check the existing files without replacing them. The [release instructions](docs/offline.md#release-packages) cover both formats and the separate browser and hardware checks.
 
 The [art exchange](docs/art.md) exports a coupe, wagon and Victorian house for inspection with named pivots, source fingerprints and geometry budgets. Both cars include door and driving animation clips. The [experimental Unreal pilot](unreal/AstraPilot/README.md) is a separate C++ and WebGPU comparison. The pilot compiles the coupe and house into the Wasm build, with vertex colors, articulated doors and four rotating wheels. Its street, driver, lighting and materials remain simplified. No engine or SDK is bundled in the repository.

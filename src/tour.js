@@ -3,7 +3,7 @@ import {lens} from "./lens.js"
 // Six continuous camera moves, each four seconds long. No external footage.
 // Sampling at a supplied time lets offline recording use the same scene as playback.
 export function createTour({camera,scene,player,cars,crowd,ground,pose,light,renderer,reflect,updateDrivers,
- updateUmbrellas,precipitation,pavement}){
+ updateUmbrellas,updateFootShadows,precipitation,pavement}){
  const finish=lens(renderer)
  const coupe=cars[0]
  const start=cars.map(c=>c.p.clone())
@@ -72,11 +72,13 @@ export function createTour({camera,scene,player,cars,crowd,ground,pose,light,ren
    if(!n.obj.visible)continue
    n.p.y=ground(n.p.x,n.p.z)+.02
    n.obj.rotation.y=n.alongX?-n.dir*Math.PI/2:n.dir>0?Math.PI:0
+   n.obj.userData.setRange?.(n.p.distanceToSquared(camera.position))
    n.obj.userData.animate(t+i,1.4,false,false)
   }
   updateDrivers(camera,t)
   light(camera,camera.position,t)
   updateUmbrellas(camera,t)
+  updateFootShadows(camera,driving)
   precipitation(camera,t,{ride:driving?coupe:null,speed:v})
   reflect(cut>=1&&cut<=3?coupe:null)
   scene.userData.reflectBay(renderer,camera)

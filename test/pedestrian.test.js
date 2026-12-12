@@ -30,7 +30,7 @@ test('close walkers share geometry without changing other pedestrians or the coa
     assert.notEqual(compact,detailed)
     assert.equal(mesh(second,'head').geometry,compact)
     assert.ok(budget(first)<=7500)
-    second.userData.setRange(3**2)
+    second.userData.setRange(9**2)
     assert.equal(mesh(second,'head').geometry,detailed)
     const fore=mesh(first,'fore-1')
     const grip=fore.geometry.morphAttributes.position[0]
