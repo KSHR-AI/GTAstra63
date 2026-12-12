@@ -2,6 +2,7 @@ import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {juniperTree} from './juniper-trees.js'
 import {juniperShadows} from './juniper-shadows.js'
+import {displayLighting} from './juniper-light.js'
 import {height} from './street-surface.js'
 import {streetGeometry} from './street-mesh.js'
 import {cullStreets,staticView} from './visibility.js'
@@ -41,6 +42,7 @@ export function southScenery(scene,materials){
   frontagePaint(material)
   const plotView=staticView(scene)
   const shadows=juniperShadows(plotView)
+  const display=displayLighting(materials.sidewalk)
   const chunks=[],geometryParts=[]
   let parts=[]
   function shape(geometry,color,x,y,z){
@@ -125,7 +127,7 @@ export function southScenery(scene,materials){
       const trim=[]
       for(const sx of [-1,1])for(const sz of [-1,1]){
         const layout=frontageLot(row,lot,sx,sz)
-        const {shell,detail}=frontage(layout)
+        const {shell,detail}=frontage(layout,display)
         shadows.building(layout.x,layout.z,layout.y,layout.width,layout.width,layout.shellHeight)
         parts.push(shell)
         trim.push(detail)

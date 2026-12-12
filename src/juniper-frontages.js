@@ -96,6 +96,7 @@ function wall(a,b,base,trim){
     }
     base(...inside,glass,cell)
     ledge(l-.16,r+.16,y-.16,y-.065,depth,depth+.235,paint)
+    return inside
   }
   function grade(u,d=0){
     const [x,,z]=p(u,0,d)
@@ -104,7 +105,7 @@ function wall(a,b,base,trim){
   return {width,p,panel,ledge,inset,grade}
 }
 
-export function frontage(lot){
+export function frontage(lot,display){
   const {x,y,z,sx,sz,id,kind,floors,trade}=lot
   const shop=kind==='shop',walkup=kind==='walkup'
   const paint=shop?[0xb26952,0x935949,0x98523d,0xb77757][trade]:plaster[id%6]
@@ -195,7 +196,8 @@ export function frontage(lot){
       else{
         for(const [i,u] of centers.entries()){
           const sill=Math.max(.4,f.grade(u)+.32)
-          f.inset(u,sill,2.56,2.29-sill,0,accent,tile.display+(i+j)%3,i===1?0x425851:0x304651)
+          const pane=f.inset(u,sill,2.56,2.29-sill,0,accent,tile.display+(i+j)%3,i===1?0x425851:0x304651)
+          display?.(j,i,pane)
           // A sloping canvas shade, with a folded edge below its ribs.
           const left=u-1.52,right=u+1.52
           trim(f.p(left,2.14,.61),f.p(right,2.14,.61),f.p(right,2.38,.23),f.p(left,2.38,.23),accent)
