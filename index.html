@@ -15,6 +15,7 @@
   <div><h2 id="location"></h2><span id="street"></span></div>
   <div id="guidance" hidden><b aria-hidden="true"></b><div><span></span><small></small></div></div>
 </section>
+<div id="line" hidden><strong>H</strong><div><small></small><b></b></div></div>
 <div id="prompt"></div><div id="cross"></div>
 <footer><div id="hints"></div><button id="graphics" type="button" aria-keyshortcuts="G"><kbd aria-hidden="true">G</kbd>Graphics <b></b></button></footer>
 <dialog id="atlas" aria-labelledby="atlasTitle">
@@ -22,6 +23,10 @@
   <div class="atlas-menu">
    <div class="eyebrow">City map <span>/</span> Paused</div>
    <h1 id="atlasTitle">San Francisco</h1>
+   <div id="atlasLayers" role="group" aria-label="Map layers">
+    <button id="placesLayer" aria-pressed="true">Places</button>
+    <button id="cableLayer" aria-pressed="false">Hyde line</button>
+   </div>
    <div id="destinations" role="group" aria-label="Places"></div>
    <div id="routeInfo" aria-live="polite">
     <b>Set a waypoint</b><span>Choose a place or click a street.</span>
@@ -65,7 +70,7 @@
   <details><summary>Keyboard and controller</summary>
     <div id="bindings"></div>
     <button id="defaults">Reset keys</button>
-    <p>Use the left stick to move and steer, right stick to look, triggers to drive or reverse, A to jump or brake, B to sprint, Y to enter or exit and X to switch the car camera. Press Menu to pause. Select opens the map. Choose a place with the directional pad and press A to follow the route or B to go back.</p>
+    <p>Use the left stick to move and steer, right stick to look, triggers to drive or reverse, A to jump or brake, B to sprint, Y to enter or exit and X to switch the car camera. At a cable car stop press RB to board. Press RB again to get off or request the next stop. Press Menu to pause. Select opens the map. Choose a place with the directional pad and press A to follow the route or B to go back.</p>
   </details>
 </dialog>
 <div id="loading" role="status"><strong><i></i>Grand Theft Astra <em>6.3</em></strong><span>Loading San Francisco</span></div>

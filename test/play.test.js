@@ -192,11 +192,12 @@ test('adding the map and cockpit shortcuts preserves previous custom bindings',(
  const old=preferences().mapping
  delete old.KeyM
  delete old.KeyC
+ delete old.KeyT
  old.KeyA='KeyM'
  old.KeyD='KeyC'
- old.KeyE='KeyV'
+ old.KeyE='KeyT'
  const settings=preferences({mapping:old})
  for(const [key,value] of Object.entries(old))assert.equal(settings.mapping[key],value)
- assert.equal(new Set(Object.values(settings.mapping)).size,11)
+ assert.equal(new Set(Object.values(settings.mapping)).size,12)
  assert.deepEqual(preferences(settings),settings)
 })

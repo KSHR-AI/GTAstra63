@@ -38,7 +38,7 @@ function bakeMap(parks,windingCenter){
   return sheet
 }
 
-function drawMap(p,yaw,ride,cars,parks,windingCenter,route){
+function drawMap(p,yaw,ride,cars,parks,windingCenter,route,tram){
   streetMap??=bakeMap(parks,windingCenter)
   const c=ctx
   c.resetTransform()
@@ -76,6 +76,17 @@ function drawMap(p,yaw,ride,cars,parks,windingCenter,route){
     c.fillStyle='#ffca59';c.fill()
     c.lineWidth=2;c.strokeStyle='#242c30';c.stroke()
   }
+  if(!tram.riding){
+    c.save()
+    c.translate(tram.p.x,tram.p.z)
+    c.rotate(yaw)
+    const r=ride?8:6
+    c.beginPath();c.arc(0,0,r,0,7);c.fillStyle='#a73424';c.fill()
+    c.lineWidth=.85;c.strokeStyle='#ffdda2';c.stroke()
+    c.fillStyle='white';c.font='bold '+1.36*r+'px Arial'
+    c.textAlign='center';c.fillText('H',0,r*.49)
+    c.restore()
+  }
   c.resetTransform();c.translate(180,180)
   c.fillStyle='#ffffff';c.strokeStyle='#14212d';c.lineWidth=4;c.lineJoin='round'
   c.beginPath();c.moveTo(0,-22);c.lineTo(15,15);c.lineTo(0,9);c.lineTo(-15,15);c.closePath();c.stroke();c.fill()
@@ -88,23 +99,42 @@ const put=(selector,value)=>{
   if(target.textContent!==String(value))target.textContent=value
 }
 
-export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCenter,label,pad,route){
+export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCenter,label,pad,route,journey){
+  const {tram,waiting,leaving,stop,crossing,warning}=journey
+  const aboard=tram.riding
+  const service=pad?'RB':label('KeyT')
+  const cue=leaving?'Cancel stop':tram.stopped?'Get off':'Request stop'
+  const available=tram.stopped&&tram.current===stop?.name
   const move=pad?'L':'KeyW KeyA KeyS KeyD'.split(' ').map(label).join('')
   const action=pad?'Y':label('KeyE')
   const jump=pad?'A':label('Space')
-  const hints=ride?[[pad?'RT / LT':move,'Drive'],[jump,'Brake'],[action,'Exit']]:
+  const hints=aboard?
+    [[pad?'R':'RMB','Look'],[pad?'X':label('KeyC'),'Camera'],[service,cue]]:ride?[[pad?'RT / LT':move,'Drive'],[jump,'Brake'],[action,'Exit']]:
     [[move,'Move'],[pad?'B':label('ShiftLeft'),'Sprint'],[jump,'Jump'],[pad?'R':'RMB','Look']]
   if(ride)hints.push([pad?'X':label('KeyC'),'Camera'])
   const token=hints.flat().join()
   if(token!==hintKey){
     hintKey=token
     $('#hints').innerHTML=hints.map(([key,name])=>'<span><kbd>'+key+'</kbd>'+name+'</span>').join('')
-    $('#status svg').style.display=ride?'none':'block'
-    put('#unit',ride?'MPH':'/ ∞')
+    $('#status svg').style.display=ride||aboard?'none':'block'
+    put('#unit',ride||aboard?'MPH':'/ ∞')
   }
-  put('#ammo',ride?Math.round(Math.abs(speed)*2.237):reload?'···':ammo)
+  put('#ammo',ride||aboard?Math.round(Math.abs(speed)*2.237):reload?'···':ammo)
   $('#cross').style.display=aim?'block':'none'
-  const prompt=ride?'':reload?'Reloading':near?'<kbd>'+action+'</kbd> Take car':''
+  let prompt=ride||aboard||waiting?'':reload?'Reloading':near?'<kbd>'+action+'</kbd> Take car':''
+  if(stop&&!aboard&&!waiting){
+    const action='<kbd>'+service+'</kbd> '+(available?'Board cable car':'Wait for cable car')
+    prompt=available?action:prompt+(prompt?'<i class="divider"></i>':'')+action
+  }
+  if(warning)prompt=warning
+  const line=$('#line')
+  line.hidden=!aboard&&!waiting
+  if(!line.hidden){
+    const status=waiting?'Waiting · '+service+' to cancel':crossing?(crossing.enter?'Boarding':'Getting off'):
+      typeof leaving==='string'?'Destination · '+leaving:tram.stopped?'At stop':leaving?'Stop requested':'Next stop'
+    put('#line small',status)
+    put('#line b',waiting?.name||(tram.stopped?tram.current:tram.next))
+  }
   if(previous!==prompt){$('#prompt').innerHTML=prompt;previous=prompt}
   put('#location',p.z<-300?'Hyde Street Pier':p.z<-205?'Fisherman’s Wharf':p.x>125?'Financial District':p.x<-105?'Pacific Heights':p.z>125?'Nob Hill':'Russian Hill')
   const x=Math.round(p.x/60),z=Math.round(p.z/60)
@@ -112,5 +142,5 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
   const bends=p.z>-120 && p.z<0 && Math.abs(p.x+30)<14
   const gardens=p.z>-120 && p.z<0 && Math.abs(p.x-30)<14
   put('#street',p.z<-286?'The waterfront':bends?'Lombard turns':gardens?'Terrace gardens':(alongX?cross[z+4]:roads[x+4])||'San Francisco')
-  drawMap(p,yaw,ride,cars,parks,windingCenter,route)
+  drawMap(p,yaw,ride,cars,parks,windingCenter,route,tram)
 }

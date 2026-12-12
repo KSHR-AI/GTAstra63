@@ -12,7 +12,11 @@ import {drive,recording,trafficSeed,createRecorder} from './recording.js'
 import {registerOffline,applyUpdate,BUILD_ID} from './offline.js'
 import {snapshot,loadSave,writeSave,stageRestart,resumeRestart} from './saves.js'
 import {createController,setupSettings} from './settings.js'
-import {createTraffic,clearance,parkedZ,strolls} from './traffic.js'
+import {createTraffic,clearance} from './traffic.js'
+import {seedDistrict} from './district.js'
+import {blocksTram,createCableLine,saveTram} from './cable-line.js'
+import {cableRide} from './cable-ride.js'
+import {createCableCar} from './cable-model.js'
 import {driverCamera} from './driver-camera.js'
 import {followCamera} from './follow-camera.js'
 import {pose,beginTransfer,stepTransfer,passage,sitInCar} from './driving.js'
@@ -54,7 +58,7 @@ scene.add(player)
 const touring=params.has('tour')
 const scripted=!!replay||drive||touring
 const spawn=drive?null:params.get('view')
-const views={pier:[0,-350],market:[0,-293],turns:[-30,3],garden:[30,-11],curb:[-3.8,36.9],
+const views={pier:[0,-350],market:[0,-293],turns:[-30,3],garden:[30,-11],curb:[-4.69,36.9],cable:[-1.28,74.8],
  wharf:[0,-282],bay:[30,-240],hyde:[0,60],downtown:[120,80]}
 const [startX,startZ]=Object.hasOwn(views,spawn)?views[spawn]:[-1.6,74]
 player.position.set(startX,ground(startX,startZ)+.02,startZ)
@@ -63,57 +67,52 @@ let transfer=null, steering=0, lookDelay=0, parked=null
 
 let ride=null,yaw=spawn==="pier"?1.06:spawn==="market"||spawn==="curb"?Math.PI:0,pitch=.155,speed=0,time=0,jump=0,vertical=0,ammo=12,reload=0,aim=0,fire=0,step=0
 player.rotation.y=-yaw
-const colors=[0xf2aa24,0x356893,0xe9e9dd,0x8d3038,0x294642,0x19202e]
 function addCar(x,z,a,variant,color,auto=0){
  const obj=car(color,variant,cars.length)
  obj.position.set(x,0,z);scene.add(obj)
  const c={obj,p:obj.position,a,auto,variant}
  cars.push(c);pose(c)
 }
-addCar(1.1,71.7,0,0,0xf0a222)
-for(let lane=0;lane<(stress?2:1);lane++)for(let i=0;i<9;i++){
- const x=i*60-240, offset=lane*38
- for(const s of [-1,1]){
- addCar(x+s*6.6,parkedZ((i*73+240+offset)%480-210+s*5),s>0?0:Math.PI,i%2,colors[(i+2)%6])
- addCar(x+s*3.4,(i*127+325+offset+s*84)%520-260,s>0?0:Math.PI,i%3,colors[i%6],6+i%4)
- addCar((i*151+275+offset+s*94)%500-250,x+s*3.2,s*Math.PI/2,(i+1)%3,colors[(i+1)%6],7+i%3)
- for(let j=0;j<4;j++) pedestrian(x+s*10.7,j*125-160+offset+i*9,s)
- }
-}
-// Append new spots after the original district so old saves keep their car IDs.
-addCar(-6.56,39,Math.PI,2,0x434a54)
-addCar(-6.57,31,Math.PI,1,0xc5c1b3)
-addCar(6.55,23,0,0,0x304858)
-addCar(6.59,-30,0,1,0x681a26)
-pedestrian(-13.8,49.2,1,true)
-pedestrian(17.6,49.7,-1,true)
-pedestrian(23.5,48.9,-1,true)
-pedestrian(10.9,35,1)
-pedestrian(-11,28,-1)
-pedestrian(-11,44,1)
-if(!touring)for(const {x,z,dir,alongX,route} of strolls(trafficSeed))pedestrian(x,z,dir,alongX,route)
+seedDistrict({stress,touring,addCar,pedestrian,trafficSeed})
 function pedestrian(x,z,dir,alongX=false,route=null){
  const obj=person(crowd.length%6+1)
  scene.add(obj);obj.position.set(x,0,z)
  crowd.push({obj,p:obj.position,dir,alongX,route,panic:0})
 }
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
-const traffic=createTraffic({cars,crowd,pose,seed:trafficSeed})
+const tram=createCableLine(), coach=createCableCar()
+if(!touring)scene.add(coach.object)
+const traffic=createTraffic({cars,crowd,pose,seed:trafficSeed,tram})
 const walkers=crowd.map(({p,dir})=>({start:p.clone(),dir}))
-const state=()=>({cars,player,ride,yaw,pitch,time})
-const initial=snapshot(state())
-initial.player={x:-1.6,z:74}
-initial.yaw=0
+// Leave the coach at the platform while the player is reading the controls
+// on the direct boarding link. Replays and captures always run to schedule.
+let awaitingPassenger=spawn==='cable'&&!recording&&!scripted
+if(spawn==='cable'){
+ traffic.rebuild({p:player.position,tramState:{stop:'Russian Hill',direction:-1}})
+ tram.riding=false
+ yaw=-2.37
+ player.rotation.y=-yaw
+ tram.dwell=8.5
+}
 let paused=false,lost=false,pad=null
 const pause=value=>{paused=value;clearInput();last=performance.now()}
 const controller=createController()
 const tracking=followCamera(camera)
 const drivingView=driverCamera(camera,player,tracking)
+const journey=cableRide(tram,coach,player,cars,crowd,camera,tracking)
+journey.reset()
+const state=()=>({cars,player,ride,yaw,pitch,time,
+ cable:tram.riding?{...saveTram(tram),side:journey.side,exterior:!journey.inside,destination:journey.destination}:undefined
+})
+const initial=snapshot(state())
+initial.player={x:-1.6,z:74}
+initial.yaw=0
 let inside=params.get('camera')==='driver'
 tracking.reset(!Object.hasOwn(views,spawn))
 
 function restore(data){
  if(!data)return false
+ awaitingPassenger=false
  drivingView.detach()
  parked=null
  if(transfer)transfer.car.obj.userData.door(transfer.side,0)
@@ -144,7 +143,8 @@ function restore(data){
  yaw=data.yaw;pitch=data.pitch;time=data.time
  if(ride)sitInCar(player,ride,time)
  else player.userData.animate(time,0)
- traffic.rebuild()
+ traffic.rebuild({p:player.position,ride,tramState:data.cable})
+ journey.reset(data.cable)
  speed=steering=jump=vertical=aim=step=fire=lookDelay=reload=0
  ammo=12
  tracking.reset(data===initial)
@@ -153,14 +153,16 @@ function restore(data){
 const menu=setupSettings({
  enabled:!scripted&&!recording,graphics:graphicsButton,
  onPause:pause,
- save:()=>transfer?'Finish entering or exiting the car first.':writeSave(state()),
+ save:()=>transfer||journey.crossing?'Finish boarding or getting out first.':writeSave(state()),
  load:()=>restore(loadSave(cars.length,initial)),hasSave:()=>!!loadSave(cars.length,initial),
  reset:()=>restore(initial)
 })
 const {settings}=menu
 const atlas=cityMap({parks,pause,enabled:!scripted&&!recording,
- state:()=>({position:ride?.p??player.position,inCar:!!ride,parked:parked?.p,yaw}),
- shortcut:()=>menu.label('KeyM')
+ state:()=>({position:ride?.p??player.position,tram,inCar:!!ride,parked:parked?.p,yaw,
+  aboard:tram.riding&&(!journey.crossing||journey.crossing.enter),destination:journey.destination}),
+ request:journey.request,
+ shortcut:()=>menu.label('KeyM'),service:()=>pad?'RB':menu.label('KeyT')
 })
 if(!scripted&&!recording){
  const resume=resumeRestart(cars.length,BUILD_ID)
@@ -180,7 +182,7 @@ if(!scripted&&!recording){
  $('#updateGame').onclick=()=>confirm(true)
  $('#later').onclick=()=>confirm(false)
  $('#restartGame').onclick=async()=>{
-  if(transfer){notice.textContent='Finish entering or exiting the car first.';return}
+  if(transfer||journey.crossing){notice.textContent='Finish boarding or getting out first.';return}
   if(!stageRestart(state(),BUILD_ID)){
    notice.textContent='Could not keep your position. Allow browser storage and try again.'
    return
@@ -204,7 +206,7 @@ const session=createRecorder({renderer,camera,scene,cars,player,build:BUILD_ID,s
  }:undefined
 })
 function updateAudio(focus=document.hasFocus()&&!paused&&!lost&&!document.hidden){
- mix({p:ride?.p??player.position,yaw,ride,cars,boats:scene.userData.boats,speed,time,focus,volume:settings.volume})
+ mix({p:ride?.p??player.position,yaw,ride,cars,tram,boats:scene.userData.boats,speed,time,focus,volume:settings.volume})
 }
 
 function nearest(best=5.2){
@@ -213,10 +215,10 @@ function nearest(best=5.2){
  return result
 }
 function interact(){
- if(transfer||replay)return
+ if(transfer||replay||tram.riding)return
  const vehicle=ride||nearest()
  if(!vehicle)return
- const route=passage(vehicle,ride?ride.p:player.position,cars,clearance)
+ const route=passage(vehicle,ride?ride.p:player.position,cars,clearance,tram)
  if(!route)return
  if(ride){
   scene.attach(player)
@@ -245,7 +247,7 @@ const beam=new T.Line(new T.BufferGeometry(),new T.LineBasicMaterial({color:0xff
 const flash=new T.Mesh(new T.IcosahedronGeometry(.12),new T.MeshBasicMaterial({color:0xfff49c}))
 scene.add(beam,flash)
 function shoot(){
- if(ride||transfer||fire>0||reload)return
+ if(ride||tram.riding||transfer||fire>0||reload)return
  if(!ammo){refill();return}
  ammo--;fire=.21;aim=1.4;sound('shoot')
  player.rotation.y=-yaw;player.userData.animate(time,0,false,true)
@@ -266,7 +268,19 @@ function shoot(){
 }
 const keyCode=e=>e.code||(/^[a-z]$/i.test(e.key)?'Key'+e.key.toUpperCase():e.key==='Shift'?'ShiftLeft':e.key)
 function leap(){
- if(!ride&&!transfer&&!jump){vertical=6;sound('jump')}
+ if(!ride&&!transfer&&!tram.riding&&!jump){vertical=6;sound('jump')}
+}
+function cableAction(){
+ if(!ride&&!transfer&&!jump)journey.interact(time)
+}
+function changeCamera(){
+ if(ride)inside=!inside
+ else if(tram.riding&&!journey.crossing){
+  journey.switchCamera()
+  // Default to the front window, or a three-quarter view of the open platform.
+  yaw=(journey.side===1?0:Math.PI)-(journey.inside?0:.72)
+  pitch=journey.inside?.17:.21
+ }
 }
 onkeydown=e=>{
  if(e.repeat||scripted||window.astraReport||e.metaKey||e.ctrlKey||e.altKey)return
@@ -287,7 +301,8 @@ onkeydown=e=>{
  if(command==='KeyH')document.body.classList.toggle('clean')
  sound('unlock');keys.add(command)
  if(command==='KeyE')interact()
- if(command==='KeyC'&&ride)inside=!inside
+ if(command==='KeyC')changeCamera()
+ if(command==='KeyT')cableAction()
  if(command==='Space')leap()
  if(command==='KeyR')refill()
  if(command==='KeyF')shoot()
@@ -350,7 +365,8 @@ const held=(...list)=>list.some(k=>keys.has(k))
 function update(dt){
  session?.beforeStep(keys,interact,pad)
  if(pad?.use)interact()
- if(pad?.camera&&ride)inside=!inside
+ if(pad?.camera)changeCamera()
+ if(pad?.cable)cableAction()
  if(pad?.jump)leap()
  if(pad?.rx||pad?.ry){
   yaw+=pad.rx*dt*2.6*settings.sensitivity
@@ -362,13 +378,15 @@ function update(dt){
  if(reload){reload=Math.max(0,reload-dt);if(!reload)ammo=12}
  if(held('Fire'))shoot()
  beam.visible=flash.visible=fire>.095
- const aiming=!ride&&(aim>0||held('Aim'))
+ const aiming=!ride&&!tram.riding&&(aim>0||held('Aim'))
  const f=held('KeyW','ArrowUp')-held('KeyS','ArrowDown')||(ride?pad?.throttle:-(pad?.y??0))||0
  const r=held('KeyD','ArrowRight')-held('KeyA','ArrowLeft')||pad?.x||0
  yaw+=dt*2.2*(held('KeyX')-held('KeyZ'))
  const p=ride?ride.p:player.position
  lookDelay=Math.max(0,lookDelay-dt)
- if(transfer){
+ if(tram.riding){
+  speed=Math.abs(tram.velocity)
+ }else if(transfer){
  if(stepTransfer(transfer,player,dt,time)){
   transfer=null
   sound('close')
@@ -405,7 +423,7 @@ function update(dt){
  else if(speed)player.rotation.y=Math.atan2(-move.x,-move.z)
  for(const axis of ['x','z']){
  const v=p[axis];p[axis]+=move[axis]*speed*dt
- if(wall(p.x,p.z,.4)||(!jump&&cars.some(c=>clearance(p,c)<1.28)))p[axis]=v
+ if(wall(p.x,p.z,.4)||blocksTram(tram,p)||(!jump&&cars.some(c=>clearance(p,c)<1.28)))p[axis]=v
  }
  const airborne=jump>0
  vertical-=17*dt;jump=Math.max(0,jump+vertical*dt)
@@ -416,11 +434,31 @@ function update(dt){
  const slope=ground(p.x+strideX,p.z+strideZ)-ground(p.x,p.z)
  player.userData.animate(time,speed,jump>0,aiming,slope)
  }
+ if(awaitingPassenger){
+  awaitingPassenger=!ride&&!transfer&&!tram.riding&&Math.hypot(p.x-startX,p.z-startZ)<.5
+  if(awaitingPassenger)tram.dwell=2.5
+ }
  traffic.update({dt,time,ride,transfer,p,camera,replay})
- drivingView.follow({dt,inside,steering,time,ride,transfer,yaw,pitch,speed,aiming,reduced:settings.reduced,
+ const wasAboard=tram.riding
+ const wasCrossing=journey.crossing
+ journey.tick(dt,time,ride||transfer||jump)
+ if(tram.riding){
+  if(wasCrossing?.enter&&!journey.crossing){
+   yaw=journey.side===1?0:Math.PI
+   pitch=.17
+  }
+  speed=Math.abs(tram.velocity)
+  journey.follow(yaw,pitch,settings.reduced,time)
+ }else{
+ if(wasAboard){
+  speed=0
+  player.rotation.set(0,-yaw,0)
+ }
+ drivingView.follow({dt,tram,inside,steering,time,ride,transfer,yaw,pitch,speed,aiming,reduced:settings.reduced,
   turning:lookDelay>0||held('KeyX','KeyZ')})
+ }
  showAim=aiming
- session?.afterStep({ride,transfer,speed,yaw,pitch,steering})
+ session?.afterStep({ride,transfer,speed,yaw,pitch,steering,tram})
 }
 let finish
 const reflect=streetReflections(renderer,scene,camera,cars)
@@ -439,7 +477,7 @@ const soles=['foot-1','foot1'].map(name=>{
 })
 function footShadows(){
  for(const {joint,mesh} of soles){
-  mesh.visible=!ride&&!transfer&&player.visible&&jump<.5
+  mesh.visible=!ride&&!tram.riding&&!transfer&&player.visible&&jump<.5
   if(!mesh.visible)continue
   const p=joint.localToWorld(mesh.position.set(0,-.086,-.054))
   const h=ground(p.x,p.z)
@@ -491,7 +529,7 @@ function frame(now){
    else if(!drive){
     atlas.keyLabel(!!pad)
     const route=atlas.tick(p,yaw,ride,time)
-    hud(p,yaw,ride,speed,ammo,reload,showAim,transfer?null:nearest(),cars,parks,windingCenter,menu.label,!!pad,route)
+    hud(p,yaw,ride,speed,ammo,reload,showAim,transfer?null:nearest(),cars,parks,windingCenter,menu.label,!!pad,route,journey.status(time,!ride&&!transfer&&!jump))
    }
    scene.userData.seconds=time
    updateAudio()
@@ -530,6 +568,7 @@ if(touring){
   const target=Math.floor(seconds*60)+1
   if(target<session.trace.steps)throw RangeError('Reload to rewind')
   while(session.trace.steps<target&&!session.done)update(tick)
+  if(!drive)updateAudio()
   scene.userData.seconds=time
   light(camera,ride?.p??player.position,time)
   draw()

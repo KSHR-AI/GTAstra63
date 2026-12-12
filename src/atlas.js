@@ -1,6 +1,8 @@
 import './atlas.css'
+import {cableStops} from './cable-line.js'
 import {directions,driveLine,instruction,landmarks,walkLine,waypoint} from './navigation.js'
 
+const platforms=cableStops.map(s=>({...s,x:-1.28}))
 const $=id=>document.getElementById(id)
 const distance=m=>Math.round(m)+' m'
 const number=i=>String(i+1).padStart(2,'0')
@@ -74,16 +76,17 @@ function drawRoute(segments){
   return result
 }
 
-export function cityMap({parks,state,pause,enabled,shortcut}){
+export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
   const dialog=$('atlas'),svg=$('cityChart'),button=$('openAtlas'),list=$('destinations')
   const info=$('routeInfo'),guidance=$('guidance')
-  let places,base,selected,index,active,guide,last,route,arrivedUntil=0
+  let transit,places,base,selected,index,active,guide,last,route,arrivedUntil=0
   const current=()=>dialog.open
   function select(place,i){
     index=i
     selected=place
-    const {position:p,yaw,inCar}=state()
-    const preview=place&&directions(place,inCar)(p)
+    const {position:p,yaw,inCar,tram,aboard}=state()
+    const stop=platforms.includes(place)
+    const preview=place&&!(aboard&&stop)?directions(place,inCar)(p):null
     const drive=preview?.segments.reduce((sum,s)=>s.walk?sum:sum+s.meters,0)
     let text='Click a street or choose a place.'
     if(preview){
@@ -91,11 +94,20 @@ export function cityMap({parks,state,pause,enabled,shortcut}){
       text=onFoot>1&&drive>1&&inCar?distance(drive)+' drive · '+distance(onFoot)+' walk':
         distance(preview.distance)+(inCar&&drive>1?' by road':' on foot')
     }
-    info.querySelector('b').textContent=place?.name||$('street').textContent||'Your location'
+    if(transit&&!place)text=aboard?'Choose a stop to get off.':'Press '+service()+' at a stop to board.'
+    if(stop&&aboard){
+      const ahead=(place.z-tram.p.z)*tram.direction
+      text=tram.stopped&&place.name===tram.current?'At this stop':
+        ahead>=0?'On the way to '+(tram.direction===1?'Union':'Wharf'):'After the turn at '+(tram.direction===1?'Union':'Wharf')
+    }
+    const location=transit?(tram.stopped?'At '+tram.current:'Next · '+tram.next):$('street').textContent
+    info.querySelector('b').textContent=place?.name||location||'Your location'
     info.querySelector('span').textContent=text
+    $('setRoute').textContent=stop&&aboard?'Get off here':'Set waypoint'
     $('setRoute').disabled=!place
     $('clearRoute').hidden=!active
-    let overlay=preview?drawRoute(preview.segments):''
+    let overlay=transit?'<path d="M-3 '+platforms[0].z+' V'+platforms.at(-1).z+'" stroke="#f2876b" stroke-width="8" fill="none"/>':''
+    if(preview)overlay+=drawRoute(preview.segments)
     const placed=[p]
     places.forEach(({x,z,name},j)=>{
       list.children[j].setAttribute('aria-pressed',String(i===j))
@@ -116,6 +128,14 @@ export function cityMap({parks,state,pause,enabled,shortcut}){
         <title>${name}</title><circle r="${j===i?18:15}"/><text y="5">${number(j)}</text>
       </g>`
     })
+    if(transit){
+      const {x,z}=tram.p
+      const offset=placed.some(q=>Math.hypot(x-47-q.x,z-q.z)<35)?-86:-47
+      overlay+='<g class="vehicle" transform="translate('+x+' '+z+')" pointer-events="none">'+
+        '<path d="M0 0 h'+offset+'" stroke="#f2876b" stroke-width="3"/>'+
+        '<circle cx="'+offset+'" r="17" fill="#872f20" stroke="#ffdfa1" stroke-width="2"/>'+
+        '<text x="'+offset+'" y="6">H</text></g>'
+    }
     if(place&&i===-1){
       overlay+=`<circle cx="${place.x}" cy="${place.z}" r="10" stroke="#121f28" stroke-width="3" fill="#ffd07c"/>`
     }
@@ -132,9 +152,17 @@ export function cityMap({parks,state,pause,enabled,shortcut}){
       base=background(parks)
       svg.innerHTML=base+'<g id="mapFeatures"></g>'
     }
-    places=landmarks.slice()
-    const parked=state().parked
-    if(parked)places.push({name:'Last car',x:parked.x,z:parked.z})
+    layer(state().aboard||platforms.includes(active))
+    dialog.showModal()
+  }
+  function layer(cable){
+    transit=cable
+    $('placesLayer').setAttribute('aria-pressed',String(!transit))
+    $('cableLayer').setAttribute('aria-pressed',String(transit))
+    list.setAttribute('aria-label',transit?'Hyde line stops':'Places')
+    places=transit?platforms:landmarks.slice()
+    const {parked,destination}=state()
+    if(parked&&!transit)places.push({name:'Last car',x:parked.x,z:parked.z})
     list.replaceChildren()
     for(const [i,place] of places.entries()){
       const item=document.createElement('button')
@@ -144,8 +172,9 @@ export function cityMap({parks,state,pause,enabled,shortcut}){
       item.onclick=()=>select(place,i)
       list.append(item)
     }
-    select(active,places.findIndex(place=>place.x===active?.x&&place.z===active?.z))
-    dialog.showModal()
+    const choice=transit?platforms.find(p=>p.name===destination||!destination&&p===active):
+      platforms.includes(active)?null:active
+    select(choice,places.findIndex(place=>place.x===choice?.x&&place.z===choice?.z))
   }
   function hide(){
     dialog.close()
@@ -153,6 +182,11 @@ export function cityMap({parks,state,pause,enabled,shortcut}){
     pause(false)
   }
   function follow(place){
+    if(state().aboard&&platforms.includes(place)){
+      request(place.name)
+      hide()
+      return
+    }
     active=place
     last=null
     route=undefined
@@ -162,6 +196,7 @@ export function cityMap({parks,state,pause,enabled,shortcut}){
   }
   function pad(p){
     if(p.pause||p.map||p.cancel)hide()
+    else if(p.left||p.right)layer(!transit)
     else if(p.jump&&selected)follow(selected)
     else if(p.up||p.down){
       const i=(index<0?(p.up?places.length-1:0):index+(p.up?-1:1)+places.length)%places.length
@@ -198,6 +233,8 @@ export function cityMap({parks,state,pause,enabled,shortcut}){
   button.disabled=!enabled
   button.onmousedown=e=>e.preventDefault()
   button.onclick=show
+  $('placesLayer').onclick=()=>layer(false)
+  $('cableLayer').onclick=()=>layer(true)
   $('closeAtlas').onclick=hide
   $('setRoute').onclick=()=>follow(selected)
   $('clearRoute').onclick=()=>follow(null)

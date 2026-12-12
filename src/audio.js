@@ -1,12 +1,13 @@
 // All samples are synthesized locally. No AudioContext exists before a gesture.
 import { block, parks } from './world.js'
 import { exposure, bayExposure, streetExposure, seeded } from './acoustics.js'
+import { createCableAudio } from './cable-audio.js'
 import { driveHalfWidth, isDrive, pathCenter, windingCenter } from './street-surface.js'
 
 let context, output, master, exterior, cabin, motor, throttle, filter, tires, intake
 let city, wind, surf, level=1, load=0, foot=.1, surface='step', pace=0
 let nextTraffic=0, gear=0, bay, bayGain, street=1
-let fieldTime=-1, launch
+let fieldTime=-1, launch, cableAudio
 const variation=seeded(631)
 const samples = new Map()
 const lastPlayed = new Map()
@@ -34,6 +35,8 @@ const layers = {
   cricket: [[.053,.012,4170,4110,.063], [.05,.011,4160,4110,.053,.042], [.04,.009,4150,4100,.082,.083]],
   halyard: [[.26,.095,526,513,.095], [.135,.064,1408,1397,.044], [.065,.093,2250,1430,.9], [.31,.049,859,845,.075,.132]],
   lap: [[.3,.095,163,73,.74], [.15,.09,640,199,.95,.036], [.24,.06,1730,420,1,.105]],
+  grip: [[.15,.087,410,198,.61], [.094,.073,1283,665,.87,.061], [.28,.089,140,78,.34,.1]],
+  rail: [[.21,.078,136,95,.29], [.067,.071,1470,611,.89,.012], [.29,.028,791,778,.021,.016]],
 }
 
 const originalEffects=event=>event==='shoot'||event==='reload'
@@ -148,12 +151,14 @@ function start(Context) {
     voices.push({id:-1,pan:position.pan,gain:volume.gain,hz:tone.frequency,
       rpm:engineTone(gain(tone,.066)).frequency,tires:noise(tone,1400)})
   }
+  cableAudio=createCableAudio(context,cabin,{pan,gain,lowpass,noise,target,play,ring})
   // Hidden tabs can stop receiving animation frames before the next mix.
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden){
       master.gain.setValueAtTime(0,context.currentTime)
       targets.set(master.gain,0)
       last.ride=null
+      cableAudio()
       context.suspend().catch(()=>{})
     }else context.resume().catch(()=>{})
   })
@@ -314,7 +319,6 @@ function traffic(p,yaw,ride,cars,now) {
 
 // Schedule the longer resonances directly on the audio thread. Each partial
 // has its own decay, leaving the fundamental audible after the strike.
-const bell=[[727,.044,1.75],[1079,.02,1.24],[1926,.011,.85],[2567,.018,.07]]
 const horn=[[145,.045,2.4],[218,.024,2],[290,.012,1.7]]
 function ring(partials,when,side,level,attack,bus=cabin) {
   const position=pan(bus,side)
@@ -389,12 +393,6 @@ function localSounds(p,yaw,time,boats) {
   }
   passingLaunch(underway,p,rightX,rightZ,time)
   const now=context.currentTime
-  if(crossed(27.3,-4)&&Math.abs(p.x)<90&&p.z<155&&p.z> -280){
-    const side=-.7*Math.sin(yaw+Math.atan2(p.x,42))
-    const amount=(.93-.62*Math.abs(p.x)/90)*(.2+.8*exposure(p,0,p.z-42))
-    ring(bell,now,side,amount,.002)
-    ring(bell,now+.34,side,amount*.73,.002)
-  }
   if(crossed(41.2,-7)&&p.z< -160){
     ring(horn,now,-.74*Math.sin(yaw+.43),unit((-p.z-105)/192),.36,bay)
   }
@@ -423,25 +421,27 @@ function ambience(p,yaw,time,boats) {
   }
 }
 
-export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[]}) {
+export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram}) {
   level=focus&&!globalThis.document?.hidden?unit(volume):0
   if(!context)return
   if(!level||context.state!=='running'){
     target(master.gain,0,.012)
+    cableAudio()
     last.ride=null
     fieldTime=time
     return
   }
   const now=context.currentTime
   target(master.gain,level,.025)
-  target(exterior.gain,ride ? .42 : 1,.17)
-  target(cabin.frequency,ride?920:17000,.11)
+  target(exterior.gain,ride ? .42 : tram?.riding ? .78 : 1,.17)
+  target(cabin.frequency,ride?920:tram?.riding?7800:17000,.11)
   pace=Math.abs(speed)
   surface=material(p.x,p.z)
   if(ride)road(p,ride,time)
   else load=0
   engine(ride?pace:-1,time)
   traffic(p,yaw,ride,cars,now)
+  cableAudio(tram,p,yaw,time)
   ambience(p,yaw,time,boats)
   last.x=p.x
   last.y=p.y

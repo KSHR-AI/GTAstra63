@@ -2,6 +2,7 @@ import {ground,wall,clamp,freePosition} from './world.js'
 import {obstaclesNear} from './obstacles.js'
 import {poseWalker} from './walker-pose.js'
 import {routeCenter} from './strolls.js'
+import {blocksTram,blocksTramCar,resetCableLine,stepCableLine} from './cable-line.js'
 export {strolls} from './strolls.js'
 
 // The painted stop bars are 12.4 m from each intersection centre. Leave
@@ -132,8 +133,9 @@ function passingLine(c,nearby,ride,person,dx,dz,heading) {
   return {obstacle,distance,angle,canPass:target!==null}
 }
 
-function clearStep(n,next,nearby,person) {
+function clearStep(n,next,nearby,person,tram) {
   if (wall(next.x,next.z,.36)) return false
+  if (tram && blocksTram(tram,next,.4)) return false
   if (person && distance2(next,person)<.65 && distance2(next,person)<distance2(n.p,person)) return false
   for (const other of nearby) {
     if (other===n) continue
@@ -164,7 +166,7 @@ function detour(n,axis,side,target,low,high) {
   return clamp(target,low,high)
 }
 
-export function createTraffic({cars,crowd,pose,seed=63}) {
+export function createTraffic({cars,crowd,pose,seed=63,tram}) {
   const grid = spatialIndex()
   const next = {x:0,z:0}
   let carCount, walkerCount, lastRide, lastX, lastZ, vx=0, vz=0
@@ -176,9 +178,23 @@ export function createTraffic({cars,crowd,pose,seed=63}) {
     carCount = cars.length
     walkerCount = crowd.length
   }
-  function rebuild() {
+  function rebuild({ride,p,tramState}={}) {
     lastRide = null
     vx = vz = 0
+    // Only migrate powered traffic from the old southbound Hyde lane.
+    // A player may have taken or parked that car since the original spawn.
+    if (tram) for (const c of cars) {
+      if (!c.auto || c===ride || Math.cos(c.a)>-.7 || Math.abs(c.p.x+3)>3.95) continue
+      for (const x of [56.6,-63.4,116.6,-123.4,176.6,-183.4,236.6,-243.4]) {
+        const spot = {x,z:c.p.z}
+        if (cars.some(other=>other!==c && distance2(other.p,spot)<36) ||
+            crowd.some(n=>distance2(n.p,spot)<9) || p && distance2(p,spot)<9) continue
+        c.p.x = x
+        c.a = Math.PI
+        pose(c)
+        break
+      }
+    }
     grid.clear()
     for (const c of cars) grid.add(c)
     // Stress spawns can extend beyond the city. Loaded cars may now
@@ -197,11 +213,14 @@ export function createTraffic({cars,crowd,pose,seed=63}) {
       n.p.z = start.z
     }
     index()
+    if (tram) resetCableLine(tram,cars,crowd,ride ? null : p,tramState)
   }
   rebuild()
 
   function blocked(point,vehicle) {
     if (carCount !== cars.length) index()
+    if (tram && blocksTramCar(tram,point,vehicle.a) &&
+        (!blocksTramCar(tram,vehicle.p,vehicle.a) || distance2(point,tram.p)<distance2(vehicle.p,tram.p))) return true
     const dx = Math.sin(vehicle.a)*1.25, dz = -Math.cos(vehicle.a)*1.25
     for (const other of grid.near(point.x,point.z,6)) {
       if (other===vehicle || Math.abs(point.x-other.p.x)>5 || Math.abs(point.z-other.p.z)>5) continue
@@ -229,6 +248,16 @@ export function createTraffic({cars,crowd,pose,seed=63}) {
     const lane = passingLine(c,nearby,ride,person,dx,dz,heading)
     let room = stopForLight(time,c,dx,dz,c.velocity ?? c.auto)
     if (!lane.canPass) room = Math.min(room,lane.distance-11)
+    if (tram && dx) {
+      // Cross traffic clears the track if already committed. Otherwise
+      // yield to a streetcar still inside a junction at a light change.
+      const crossing = (tram.p.x-x)*dx
+      const ahead = (z-tram.p.z)*tram.direction
+      if (crossing>3.4 && crossing<20 &&
+          (Math.abs(ahead)<4.8 || ahead>0 && ahead<12 && Math.abs(tram.velocity)>.1)) {
+        room = Math.min(room,crossing-4.6)
+      }
+    }
     if (person) {
       const px = person.x-x, pz = person.z-z
       const ahead = px*dx+pz*dz
@@ -339,6 +368,12 @@ export function createTraffic({cars,crowd,pose,seed=63}) {
         const distance = (ride.p[axis]+arrival*(n.alongX ? vx : vz)-p[axis])*n.dir
         if (arrival>0 && arrival<2.4 && distance>0 && distance<16) wait = true
       }
+      if (tram && n.alongX) {
+        const along = (tram.p.x-p.x)*n.dir
+        const approach = (p.z-tram.p.z)*tram.direction
+        if (along>0 && along<17 && approach> -4 &&
+            approach<4+Math.abs(tram.velocity)*(1.5+along/pace)) wait = true
+      }
     }
     if (ride && vx*vx+vz*vz>16) {
       const t = ((p.x-ride.p.x)*vx+(p.z-ride.p.z)*vz)/(vx*vx+vz*vz)
@@ -420,12 +455,12 @@ export function createTraffic({cars,crowd,pose,seed=63}) {
     next[side] = p[side]+sideways*dt
     // At a bumper the diagonal step may be blocked even when there is
     // space to step sideways. At a door the reverse can be true.
-    if (!clearStep(n,next,nearby,person)) {
+    if (!clearStep(n,next,nearby,person,tram)) {
       next[axis] = p[axis]
-      if (Math.abs(sideways)<.01 || !clearStep(n,next,nearby,person)) {
+      if (Math.abs(sideways)<.01 || !clearStep(n,next,nearby,person,tram)) {
         next[side] = p[side]
         next[axis] = p[axis]+forward*dt
-        if (!clearStep(n,next,nearby,person)) next[axis] = p[axis]
+        if (!clearStep(n,next,nearby,person,tram)) next[axis] = p[axis]
       }
     }
     const dx = next.x-p.x, dz = next.z-p.z
@@ -441,7 +476,7 @@ export function createTraffic({cars,crowd,pose,seed=63}) {
   function update({dt,time,ride,transfer,p,camera,replay}) {
     if (carCount!==cars.length || walkerCount!==crowd.length) index()
     const eye = replay ? camera.position : p
-    const person = replay ? null : transfer?.atDoor ?? (ride ? null : p)
+    const person = replay || tram?.riding ? null : transfer?.atDoor ?? (ride ? null : p)
     vx = ride && ride===lastRide ? (ride.p.x-lastX)/dt : 0
     vz = ride && ride===lastRide ? (ride.p.z-lastZ)/dt : 0
     lastRide = ride
@@ -449,6 +484,7 @@ export function createTraffic({cars,crowd,pose,seed=63}) {
       lastX = ride.p.x
       lastZ = ride.p.z
     }
+    if (tram) stepCableLine(tram,dt,time,grid.near(tram.p.x,tram.p.z,7,21),person,ride,signalPhase)
     for (const c of cars) {
       if (c===ride) continue
       if (c.auto) drive(c,dt,time,ride,person)

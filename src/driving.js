@@ -1,6 +1,7 @@
 import { Vector3, Quaternion, MathUtils } from 'three'
 import { ground, height, wall } from './world.js'
 
+import { blocksTram } from './cable-line.js'
 import { track, axle } from './car-model.js'
 const {clamp,smoothstep,lerp}=MathUtils
 const contactPoints=[
@@ -51,14 +52,14 @@ function beside(car,side,distance,z){
   return point
 }
 
-export function passage(car,from,cars,clearance){
+export function passage(car,from,cars,clearance,tram){
   const right=(from.x-car.p.x)*Math.cos(car.a)+(from.z-car.p.z)*Math.sin(car.a)
   const preferred=right>0?1:-1
   for(const side of [preferred,-preferred]){
     const atDoor=beside(car,side,1.384,.79)
     const outside=beside(car,side,2.18,.94)
     const swing=beside(car,side,2.18,-.32)
-    const blocked=[atDoor,outside,swing].some(pt=>wall(pt.x,pt.z,.34) ||
+    const blocked=[atDoor,outside,swing].some(pt=>wall(pt.x,pt.z,.34) || blocksTram(tram,pt,.34) ||
       cars.some(c=>c!==car && clearance(pt,c)<1.24))
     if(!blocked)return {side,atDoor,outside}
   }

@@ -65,3 +65,11 @@ dialog p{font-size:13px;line-height:1.5;color:#d3dbe2;margin-bottom:0;font-weigh
 @media(max-width:900px){footer{display:grid;grid-template-columns:auto auto;font-size:11px;gap:10px}#graphics{padding-left:0;border:0;text-align:left}#prompt{bottom:32%}}
 @media(max-width:560px){header{max-width:42vw}header span,#hints{display:none}footer{display:flex}#map{width:98px}h2{font-size:16px}#prompt{bottom:35%}#status{font-size:17px;gap:5px;padding-inline:8px}#status svg{width:25px}}
 .clean :is(header,section,footer,#status,#prompt,#cross,#pause){display:none!important}
+#prompt .divider{height:18px;width:1px;background:#d3dbe257;box-shadow:none;margin:0 2px;transform:none}
+#line:not([hidden]){position:absolute;pointer-events:none;top:var(--pad);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:11px;border-radius:8px;padding:9px 18px 9px 11px;background:var(--glass);backdrop-filter:blur(10px);box-shadow:0 3px 16px #0a121928;white-space:nowrap}
+#line strong{display:grid;place-items:center;font:900 18px Georgia,serif;background:#872f20;color:#ffedd3;border:2px solid #e3bd81;border-radius:50%;width:35px;height:35px}
+#line small{display:block;color:var(--accent);text-transform:uppercase;font-size:10px;letter-spacing:.14em;margin-bottom:3px}
+#line b{font-size:15px}
+@media(max-width:850px){#line:not([hidden]){top:calc(var(--pad) + 57px)}}
+@media(max-width:680px){#prompt{font-size:12px;gap:6px;padding:8px}#prompt kbd{padding:4px 6px}}
+.clean #line{display:none!important}

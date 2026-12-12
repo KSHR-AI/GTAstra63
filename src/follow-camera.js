@@ -1,4 +1,5 @@
 import { MathUtils, Vector3 } from 'three'
+import { blocksTram } from './cable-line.js'
 import { followGrade } from './driving.js'
 import { ground, wall } from './world.js'
 
@@ -17,7 +18,7 @@ export function followCamera(camera) {
     prevYaw = undefined
     opening = atCrest
   }
-  function follow({dt, player, ride, transfer, yaw, pitch, speed, aiming, reduced, turning}) {
+  function follow({dt, player, ride, transfer, tram, yaw, pitch, speed, aiming, reduced, turning}) {
     const car = transfer?.car || ride
     const progress = transfer ? transfer.elapsed / transfer.duration : 0
     const seated = transfer ? smoothstep(transfer.enter ? progress : 1-progress, .04, .94) : ride ? 1 : 0
@@ -65,7 +66,7 @@ export function followCamera(camera) {
     let limit = distance
     for (let d = .24; d <= distance + .18; d += .18) {
       test.copy(focus).addScaledVector(back, Math.min(distance,d))
-      if (test.z > -285 && wall(test.x,test.z,.22)) {
+      if (test.z > -285 && (wall(test.x,test.z,.22)||blocksTram(tram,test,.18))) {
         limit = Math.max(.22,d-.2)
         break
       }

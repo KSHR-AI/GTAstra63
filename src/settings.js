@@ -1,7 +1,7 @@
 const keys={
   KeyW:'Forward',KeyS:'Back',KeyA:'Left',KeyD:'Right',ShiftLeft:'Sprint',
   Space:'Jump / brake',KeyE:'Enter / exit',KeyZ:'Look left',KeyX:'Look right',
-  KeyM:'City map',KeyC:'Car camera',
+  KeyM:'City map',KeyC:'Camera',KeyT:'Cable car',
 }
 const keyName=code=>code.replace(/^Key|^Digit/,'').replace('ShiftLeft','Shift')
 const pref='astra.controls'
@@ -12,12 +12,12 @@ export function preferences(data={},motion=false){
   const allowed=/^(Key[A-Z]|Digit[0-9]|ShiftLeft|Space)$/
   const reserved=['KeyG','KeyH','KeyF','KeyR']
   const mapping=Object.keys(keys).map(code=>data?.mapping?.[code])
-  // A saved layout can already use M or C for movement. In that case
+  // A saved layout can already use M, C or T for movement. In that case
   // give the new shortcuts unclaimed keys instead of resetting the layout.
-  for(const code of ['KeyM','KeyC']){
+  for(const code of ['KeyM','KeyC','KeyT']){
     const i=Object.keys(keys).indexOf(code)
     if(mapping[i]===undefined){
-      mapping[i]=[code,'KeyV','KeyB','KeyN','KeyT','KeyY','KeyU','KeyI','KeyO','KeyP']
+      mapping[i]=[code,'KeyV','KeyB','KeyN',...Object.keys(keys)]
         .find(k=>!mapping.includes(k))
     }
   }
@@ -142,7 +142,7 @@ export function createController(){
     const pressed=pad.buttons.map(b=>b.pressed)
     const edge=i=>pressed[i]&&!previous[i]
     const controls={
-      map:edge(8),camera:edge(2),cancel:edge(1),up:edge(12),down:edge(13),
+      map:edge(8),camera:edge(2),cable:edge(5),cancel:edge(1),up:edge(12),down:edge(13),left:edge(14),right:edge(15),
       x:dead(pad.axes[0]||0),y:dead(pad.axes[1]||0),rx:dead(pad.axes[2]||0),ry:dead(pad.axes[3]||0),
       throttle:(pad.buttons[7]?.value||0)-(pad.buttons[6]?.value||0),
       pause:edge(9),jump:edge(0),brake:pressed[0],sprint:pressed[10]||pressed[1],use:edge(3)

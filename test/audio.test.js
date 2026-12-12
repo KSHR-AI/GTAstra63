@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mix, sound, engine } from '../src/audio.js'
 import { exposure, bayExposure, streetExposure } from '../src/acoustics.js'
+import { createCableLine, stepCableLine } from '../src/cable-line.js'
 
 // Observe the graph and scheduled values without a browser or audio device.
 function param(){
@@ -38,7 +39,7 @@ class Audio {
     return node({frequency,gain:param()})
   }
   createOscillator(){
-    const voice=node({frequency:param(),setPeriodicWave(){},start(){},stop(t){this.end=t}})
+    const voice=node({frequency:param(),setPeriodicWave(){},start(t){this.when=t},stop(t){this.end=t}})
     this.oscillators.push(voice)
     return voice
   }
@@ -242,4 +243,92 @@ test('local samples repeat across loads, and small speed changes hold the higher
     }
   }
   assert.deepEqual(await run(1),await run(2))
+})
+
+async function tramScene(t,id){
+  const mock=device(t)
+  const mixer=await import('../src/audio.js?tram='+id)
+  mixer.sound('unlock')
+  const {audio}=mock
+  const tram=createCableLine()
+  const state={p:{x:-1.6,y:51,z:74},yaw:0,tram,ride:null,speed:0,cars:[],focus:true}
+  function tick(time){
+    audio.currentTime=time
+    mixer.mix({...state,time})
+  }
+  // Only the fundamental is counted, so the other partials can vary.
+  const strikes=()=>audio.oscillators.filter(o=>o.end&&o.frequency.value===732)
+  return {audio,state,tram,tick,strikes}
+}
+
+test('Hyde bell follows actual station crossings and departure, including a delay',async t=>{
+  const {tram,tick,strikes}=await tramScene(t,'route')
+  tick(0)
+  // Hold the car at its first light through two of the former timed bells.
+  for(let frame=1;frame<=60*62;frame++){
+    const time=frame/60
+    stepCableLine(tram,1/60,time,[],null,null,()=>time<35?'red':'north')
+    tick(time)
+    if(time===34)assert.equal(strikes().length,0)
+    if(tram.stopped)assert.equal(strikes().length,1)
+  }
+  const bells=strikes()
+  assert.equal(bells.length,3)
+  assert.ok(bells[0].when>35)
+  assert.ok(Math.abs(bells[2].when-bells[1].when-.31)<.017)
+})
+
+test('tram sounds track both axles, center aboard, and fade with distance',async t=>{
+  const {state,tram,audio,tick}=await tramScene(t,'ride')
+  state.p={x:6,y:51,z:70}
+  tram.p.set(-3,51,70)
+  tick(0)
+  const rope=audio.oscillators.at(-1)
+  const body=rope.output.output, range=body.output.output, position=range.output
+  const outside=body.gain.value
+  assert.ok(position.pan.value<-.8)
+  state.yaw=Math.PI
+  tram.p.z=70.2
+  tick(.1)
+  assert.ok(position.pan.value>.8)
+  assert.equal(audio.samples.length,1)
+  tram.p.z=72
+  tick(.51)
+  tram.p.z=74
+  tick(.97)
+  assert.equal(audio.samples.length,2)
+  assert.equal(audio.samples[0],audio.samples[1])
+  tram.riding=true
+  tick(1)
+  assert.equal(position.pan.value,0)
+  assert.ok(body.gain.value>outside)
+  const aboard=range.gain.value
+  tram.riding=false
+  state.p.z=32
+  tick(1.2)
+  assert.ok(range.gain.value>0&&range.gain.value<aboard*.3)
+  state.p.z=-70
+  tick(1.4)
+  assert.equal(range.gain.value,0)
+})
+
+test('muting drops the second strike and returning to a moving tram stays quiet',async t=>{
+  const {state,tram,tick,strikes}=await tramScene(t,'mute')
+  tram.stopped=true
+  tram.velocity=0
+  tick(0)
+  tram.stopped=false
+  tick(.1)
+  assert.equal(strikes().length,1)
+  state.volume=0
+  tick(.2)
+  state.volume=1
+  tick(.3)
+  tick(.5)
+  assert.equal(strikes().length,1)
+  state.tram=null
+  tick(.6)
+  state.tram=tram
+  tick(.7)
+  assert.equal(strikes().length,1)
 })

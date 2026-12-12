@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {buildings} from './buildings.js'
+import {cableMarkers} from './cable-stops.js'
 import {props} from './props.js'
 import {bay} from './bay.js'
 import {pier} from './pier.js'
@@ -97,4 +98,5 @@ export function world(scene){
   }
   buildings(scene,plots,height)
   props(scene,height)
+  cableMarkers(scene)
 }

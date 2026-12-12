@@ -1,14 +1,16 @@
 // A save references the stable spawn order, so moving traffic can resume around
 // a car the player left behind. Reject the entire record before mutating a scene.
+import {cableStops} from './cable-line.js'
 const key='astra.free-roam'
 const version=1
 const validPosition=(v,limit)=>v && Number.isFinite(v.x)&&Math.abs(v.x)<=300 &&
   Number.isFinite(v.z)&&v.z>=limit && v.z<=300
 const position=({x,z})=>({x,z})
 
-export function snapshot({cars,player,ride,yaw,pitch,time}){
+export function snapshot({cars,player,ride,yaw,pitch,time,cable}){
   return {
     version, savedAt:Date.now(), time, yaw, pitch, ride:cars.indexOf(ride),
+    ...(cable?{cable}:{}),
     player:position(ride?ride.p:player.position),
     cars:cars.map(({p,a,auto,velocity})=>({...position(p),a,auto,velocity:velocity??0}))
   }
@@ -20,6 +22,12 @@ export function validSave(data,count){
     Math.abs(data.pitch)>1 || !validPosition(data.player,-370))return false
   if(!Number.isInteger(data.ride) || data.ride < -1 || data.ride>=count)return false
   if(data.ride!==-1 && data.cars[data.ride]?.auto!==0)return false
+  if(data.cable!==undefined){
+    const c=data.cable
+    if(data.ride!==-1||!c||!cableStops.some(s=>s.name===c.stop)||
+      c.destination!==undefined&&!cableStops.some(s=>s.name===c.destination)||
+      ![1,-1].includes(c.direction)||![1,-1].includes(c.side)||typeof c.exterior!=='boolean')return false
+  }
   return data.cars.every(c=>validPosition(c,-290)&&Number.isFinite(c.a)&&
     Number.isFinite(c.auto)&&c.auto>=0&&c.auto<=40&&Number.isFinite(c.velocity)&&Math.abs(c.velocity)<=45)
 }
