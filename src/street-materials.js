@@ -1,25 +1,6 @@
 import * as T from 'three'
 import {gardenFinish} from './garden-paving.js'
-
-// Accumulate periodic noise at scales from weather stains down to loose aggregate.
-function weathering(size,random,scales=[[128,17],[32,14],[8,13],[2,16]]){
-  const field=new Float32Array(size*size)
-  for(const [step,strength] of scales){
-    const n=size/step
-    const lattice=Float32Array.from({length:n*n},()=>strength*(random()*2-1))
-    for(let y=0;y<size;y++){
-      const a=Math.floor(y/step)*n,b=(a+n)%lattice.length,t=y%step/step
-      for(let i=0;i<n;i++){
-        const j=(i+1)%n
-        const left=lattice[a+i]*(1-t)+lattice[b+i]*t
-        const right=lattice[a+j]*(1-t)+lattice[b+j]*t
-        const offset=y*size+i*step
-        for(let k=0;k<step;k++)field[offset+k]+=left+(right-left)*k/step
-      }
-    }
-  }
-  return field
-}
+import {aggregate,ironFinish,weathering} from './street-grit.js'
 
 // Bake wheel paths and gutter grime into a single city block of road.
 function roadWear(ctx,size,random){
@@ -167,10 +148,10 @@ function paving(kind){
         // Chunks split off on the scale of centimetres, with faded grey
         // aggregate exposed around the edges of remaining paint.
         const pit=wear[i/4]+(random()-.5)*43
-        if(pit < -19 || random()<.045) pixels.data[i+3]=0
+        if(pit < -19 || wear[i/4]<-18 || random()<.045) pixels.data[i+3]=0
         grain=pit< -9 ? -97+grain*.33 : grain*.72-9
       } else if(road) {
-        grain*=.66
+        grain*=.51
         if(random()<.048)grain-=48
       } else grain*=.42
     }
@@ -184,34 +165,6 @@ function paving(kind){
   return map
 }
 
-// Millimetre-scale gravel is separate from the block-scale wheel paths.
-// The four channels carry relief, roughness, stone colour and dust coverage.
-function aggregate() {
-  const n=1024, data=new Uint8Array(n*n*4)
-  let seed=763
-  const random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
-  const grain=weathering(n,random,[[32,8],[8,18],[4,25],[2,42]])
-  const dust=weathering(n,random,[[256,47],[64,38],[16,30],[4,17]])
-  for(let i=0;i<n*n;i++){
-    const fleck=random()
-    const stone=fleck<.087 ? 114 : fleck>.85 ? -72 : (random()-.5)*111
-    const relief=grain[i]+stone*.7
-    data[i*4]=T.MathUtils.clamp(128+relief,3,251)
-    data[i*4+1]=T.MathUtils.clamp(238+dust[i]*.22-relief*.17,200,255)
-    data[i*4+2]=T.MathUtils.clamp(106+grain[i]*1.38+stone,6,255)
-    data[i*4+3]=T.MathUtils.clamp(127+dust[i]*1.24,0,255)
-  }
-  const map=new T.DataTexture(data,n,n)
-  map.wrapS=map.wrapT=T.RepeatWrapping
-  map.repeat.setScalar(1/7.73)
-  map.generateMipmaps=true
-  map.magFilter=T.LinearFilter
-  map.minFilter=T.LinearMipmapLinearFilter
-  map.anisotropy=8
-  map.needsUpdate=true
-  return map
-}
-
 // Vary the width of paint loss along each edge independently. Use a
 // different period than the islands of paint sampled in street coordinates.
 function paintEdges() {
@@ -222,7 +175,7 @@ function paintEdges() {
   for(let y=0;y<size;y++) for(let x=0;x<size;x++){
     const i=y*size+x
     const edge=Math.min(x,size-1-x)
-    data[i*4+1]=T.MathUtils.clamp((edge-5+chips[i]+random()*6)*22+126,0,255)
+    data[i*4+1]=T.MathUtils.clamp((edge-8+chips[i]*1.29+random()*7)*22+126,0,255)
   }
   const map=new T.DataTexture(data,size,size)
   map.channel=1
@@ -244,9 +197,39 @@ function asphaltDetail(shader) {
     vec2 dustUV = mat2(.31,.19,-.19,.31)*vRoughnessMapUv;
     float dust = texture2D(roughnessMap,dustUV).a;
     float mineral = texelRoughness.b;
-    vec3 gritTint = mix(vec3(.84,.87,.93),vec3(1.22,1.14,1.),dust);
-    diffuseColor.rgb *= gritTint * (.22 + 1.78*mineral) * (.58 + .84*texelRoughness.a);
+    float chips = smoothstep(.43,.92,mineral);
+    vec3 gritTint = mix(vec3(.89,.91,.96),vec3(1.24,1.12,.94),dust);
+    // Most of the glint belongs to reflected light. Keep the diffuse
+    // contrast of limestone against the binder modest in deep shade.
+    vec3 stone = vec3(.3 + mineral*1.5) + vec3(1.32,1.17,.96)*chips;
+    diffuseColor.rgb *= gritTint * stone * (.5 + texelRoughness.a);
+    #ifdef HYDE_TRACKS
+      // Irregular tar seal between asphalt and the embedded tracks.
+      vec2 p = abs((vMapUv-.5)*60.);
+      float railDistance = min(abs(p.x-3.),abs(abs(p.x-3.)-.75));
+      float seal = 1.-smoothstep(.062,.12+.066*mineral,railDistance);
+      float amount = seal*(1.-smoothstep(279.,282.,p.y));
+      diffuseColor.rgb *= 1.-amount*.54;
+      roughnessFactor = mix(roughnessFactor,.68,amount);
+    #endif
   `)
+}
+
+// Continue cracks and dark repairs through the thermoplastic paint.
+// The block map is shared, so no second crack texture or draw is needed.
+function wornPaint(material,road) {
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.streetWear={value:road}
+    shader.fragmentShader='uniform sampler2D streetWear;\n'+shader.fragmentShader.replace(
+      '#include <alphamap_fragment>',`
+      #include <alphamap_fragment>
+      float bond=texture2D(streetWear,vMapUv*(7.19/60.)+.5).r;
+      float abrasion=smoothstep(.105,.325,bond);
+      diffuseColor.a *= abrasion;
+      diffuseColor.rgb *= mix(.56,1.,abrasion);
+    `)
+  }
+  return material
 }
 
 function detailMap(kind) {
@@ -314,7 +297,12 @@ function detailMap(kind) {
     fill('#1a1714',172,0,170)
     fill('#756757',150,0,15)
     fill('#757269',351,0,12)
+    for(let i=0;i<185;i++) {
+      const u=rand()*105+56
+      fill(i%2?'#74655355':'#f0ead644',rand()>.5?u:512-u,rand()*512,.6+rand(),4+rand()*136)
+    }
     fill('#302d2a',0,0,512,2)
+    fill('#b2a18d',0,2,512,1)
   }
   if(kind==='tactile') {
     fill('#d79132')
@@ -360,7 +348,7 @@ function detailMap(kind) {
   }
   if(kind==='patch') {
     fill('#302e2d')
-    fill('#49494a',10,4,492,504)
+    fill('#4e4c4a',10,4,492,504)
     for(let i=0;i<160;i++) {
       disk('#363537',rand()<.5?10:502,rand()*512,rand()*9)
       disk('#353535',rand()*512,rand()<.5?4:508,rand()*5)
@@ -370,6 +358,11 @@ function detailMap(kind) {
   const wear=weathering(512,rand)
   for(let i=0;i<wear.length;i++) {
     if(!image.data[i*4+3]) continue
+    if(kind==='patch'){
+      const x=i%512,y=i>>9
+      const edge=Math.min(x,511-x,4*y,4*(511-y))
+      if(edge<3+wear[i]*.24+rand()*3) image.data[i*4+3]=0
+    }
     const noise=wear[i]*.55+rand()*43-21
     for(let channel=0;channel<3;channel++)image.data[i*4+channel]+=noise
   }
@@ -400,23 +393,29 @@ export function streetMaterials() {
   gutter.repeat.set(1/2,1/.42)
   studs.repeat.setScalar(1/.88)
   const grit=aggregate()
-  const porous={bumpMap:grit,bumpScale:.21,roughnessMap:grit}
-  const worn={...porous,vertexColors:true,bumpScale:.12,alphaTest:.48,alphaMap:paintEdges(),specularIntensity:.14}
-  const asphalt=surface('#717279',road,{...porous,roughness:1,specularIntensity:.2})
+  const porous={bumpMap:grit,bumpScale:.32,roughnessMap:grit}
+  const worn={...porous,vertexColors:true,bumpScale:.21,alphaTest:.51,alphaMap:paintEdges(),specularIntensity:.27}
+  const asphalt=surface('#747576',road,{...porous,roughness:.98,specularIntensity:.47})
+  asphalt.defines.HYDE_TRACKS=1
   asphalt.onBeforeCompile=asphaltDetail
+  const patchMap=detailMap('patch')
+  patchMap.channel=1
+  const patch=surface('#ffffff',patchMap,{...porous,alphaTest:.48,bumpScale:.22,roughness:.91,specularIntensity:.4})
+  patch.onBeforeCompile=asphaltDetail
+  const steel=ironFinish('rail'),iron=ironFinish('cover')
   return {
     asphalt,
-    white:surface('#e7e2d0',paint,worn),
-    yellow:surface('#f2b445',paint,worn),
+    white:wornPaint(surface('#e3dccb',paint,worn),road),
+    yellow:wornPaint(surface('#eeb34c',paint,worn),road),
     sidewalk:surface('#cfc5b8',slab,{...porous,bumpScale:.084}),
     gutter:surface('#ffffff',gutter),
     redCurb:surface('#ffffff',redCurb,{bumpMap:redCurb,bumpScale:.14}),
     curb:surface('#ffffff',curb,{bumpMap:curb,bumpScale:.14}),
     tactile:surface('#ffffff',studs,{bumpMap:studs,bumpScale:.31}),
     drain:surface('#ffffff',drain,{bumpMap:drain,bumpScale:.42,roughness:.68,metalness:.25,specularIntensity:.67}),
-    cover:surface('#ffffff',cover,{bumpMap:cover,bumpScale:.36,roughness:.58,metalness:.31,specularIntensity:.78,alphaTest:.5}),
-    patch:surface('#ffffff',detailMap('patch'),{bumpMap:grit,bumpScale:.18,roughness:.96,specularIntensity:.19}),
-    rail:surface('#dedbd9',detailMap('rail'),{roughness:.58,metalness:.18,specularIntensity:.54}),
+    cover:surface('#ffffff',cover,{bumpMap:cover,bumpScale:.48,roughnessMap:iron,metalnessMap:iron,metalness:.91,specularIntensity:.86,alphaTest:.5}),
+    patch,
+    rail:surface('#f1f0ee',detailMap('rail'),{roughnessMap:steel,metalnessMap:steel,metalness:.94,specularIntensity:.85}),
     grass:surface('#82a655',grain),
     brick:gardenFinish('brick'),
     border:gardenFinish('border'),

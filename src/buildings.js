@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import {staticView,tileIndices} from './visibility.js'
 import {houseMaterial} from './victorianPaint.js'
 import {houses,victorian,contactShadows} from './victorians.js'
 import {streetElevations} from './victorianReflections.js'
@@ -421,7 +422,7 @@ function model(index, shop, downtown, random) {
     }
   }
   const detail = finishGeometry()
-  return {mesh, detail, material: new THREE.MeshLambertMaterial({map, vertexColors:true})}
+  return {mesh, detail, roof, material: new THREE.MeshLambertMaterial({map, vertexColors:true})}
 }
 
 export function buildings(scene, plots, height) {
@@ -476,6 +477,8 @@ export function buildings(scene, plots, height) {
   }
   const shadows = height && contactShadows(sets.values(),height)
   if (shadows) scene.add(shadows)
+  const cullContact=shadows && tileIndices(shadows.geometry)
+  const view=staticView(scene)
   const batches = []
   function add(geometry, material, count) {
     const group = new THREE.InstancedMesh(geometry,material,count)
@@ -487,7 +490,7 @@ export function buildings(scene, plots, height) {
     return group
   }
   for (const {index, downtown, shop, items, wharf} of sets.values()) {
-    const {mesh, detail, material} = wharf
+    const {mesh, detail, material, roof} = wharf
       ? marketShed(index,wharfPaint ??= wharfMaterial())
       : shop || downtown
       ? model(index, shop, downtown, random)
@@ -495,11 +498,24 @@ export function buildings(scene, plots, height) {
     const group = add(mesh,material,items.length)
     group.userData.streetReflection = true
     const near = add(detail,material,items.length)
-    mesh.computeBoundingSphere()
-    detail.computeBoundingSphere()
+    mesh.computeBoundingBox()
+    detail.computeBoundingBox()
+    // Each model has four opaque vertical walls below the eaves. Exclude
+    // projections such as awnings, bay windows, trim and gables.
+    const [w,back,front,base,top]=wharf ? [4.69,-4.74,3.15,-.9,4.9]
+      : shop || downtown ? [4.91,-5.3,4.45,-4.9,roof-.1]
+      : [4.99,-5.03,3.46,-4.9,1+3*houses[index].rise]
+    const wall=new THREE.Box3(new THREE.Vector3(-w,base,back),new THREE.Vector3(w,top,front))
+    const instances=items.map(matrix=>{
+      // Only cardinal rotations keep the four surfaces on the box planes.
+      const e=matrix.elements
+      if(Math.abs(e[0]*e[8])<1e-8)view.walls.push(wall.clone().applyMatrix4(matrix))
+      return {matrix,box:mesh.boundingBox.clone().applyMatrix4(matrix).expandByScalar(.01),
+        trim:detail.boundingBox.clone().applyMatrix4(matrix).expandByScalar(.01)}
+    })
     // Keep nearby casters in the first slots. Far roofs must remain visible
     // when looking downhill but fall outside the short directional shadow map.
-    const batch={near,group,items,casters:0,count:0,shellOrder:[],trimOrder:[]}
+    const batch={near,group,items,instances,casters:0,count:0,shellOrder:[],trimOrder:[]}
     group.onBeforeShadow=()=>{group.count=batch.casters}
     group.onAfterShadow=()=>{group.count=batch.count}
     batches.push(batch)
@@ -508,53 +524,45 @@ export function buildings(scene, plots, height) {
     reflections.value = streetElevations(batches,scene.userData.sunDirection)
   }
 
-  // The full city shares a small number of geometry batches, so Three's
-  // per-mesh culling would otherwise submit every block, even behind the
-  // camera. Preserve off-screen buildings in the nearby shadow volume.
-  const frustum = new THREE.Frustum(), view = new THREE.Matrix4()
-  const sphere = new THREE.Sphere()
   const previous = scene.onBeforeRender
   scene.onBeforeRender = function(renderer, scene, camera, ...rest) {
     previous.call(this, renderer, scene, camera, ...rest)
+    if(cullContact)cullContact(view)
     const {x,z} = camera.position
-    const {detailRadius, detailShadows} = scene.userData.graphics
-    frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+    const {name,detailRadius,detailShadows} = scene.userData.graphics
     for (const batch of batches) {
-      const {near,group,items,shellOrder,trimOrder}=batch
+      const {near,group,instances,shellOrder,trimOrder}=batch
       near.castShadow = detailShadows
       let count = 0, detailCount = 0
       let shellsChanged = false, trimChanged = false
       batch.casters=0
-      for(let pass=0;pass<2;pass++)for(const matrix of items){
-        const e = matrix.elements
-        const distanceSq = (x-e[12])**2 + (z-e[14])**2
+      for(const plot of instances){
+        const {matrix,box,trim}=plot
+        const e=matrix.elements
+        const distanceSq=(x-e[12])**2+(z-e[14])**2
         const close=distanceSq<=100**2
-        if(close!==(pass===0))continue
-        if(close)batch.casters++
-        else {
-          sphere.copy(group.geometry.boundingSphere).applyMatrix4(matrix)
-          if (!frustum.intersectsSphere(sphere)) continue
-        }
-        // Plot transforms are immutable. Upload only when a slot is reused
-        // for another building as the camera crosses a visibility boundary.
-        if (shellOrder[count] !== matrix) {
-          shellOrder[count] = matrix
-          group.setMatrixAt(count,matrix)
-          shellsChanged = true
-        }
-        count++
-        if (distanceSq >= detailRadius**2) continue
-        // The shell still casts shadows. Trim that casts none can be culled independently.
-        if (!detailShadows) {
-          sphere.copy(near.geometry.boundingSphere).applyMatrix4(matrix)
-          if (!frustum.intersectsSphere(sphere)) continue
-        }
-        if (trimOrder[detailCount] !== matrix) {
-          trimOrder[detailCount] = matrix
+        // Max's cube captures need the surrounding shells in all directions.
+        const caster=close && view.shadow?.intersectsBox(box)
+        const reflect=name==='max' && close
+        plot.pass=caster ? 1 : (reflect || view.intersectsBox(box)) ? 2 : 0
+        if(distanceSq >= detailRadius**2)continue
+        if(!detailShadows && !view.intersectsBox(trim))continue
+        if(trimOrder[detailCount]!==matrix){
+          trimOrder[detailCount]=matrix
           near.setMatrixAt(detailCount,matrix)
-          trimChanged = true
+          trimChanged=true
         }
         detailCount++
+      }
+      for(let pass=1;pass<=2;pass++)for(const plot of instances){
+        if(plot.pass!==pass)continue
+        if(pass===1)batch.casters++
+        if(shellOrder[count]!==plot.matrix){
+          shellOrder[count]=plot.matrix
+          group.setMatrixAt(count,plot.matrix)
+          shellsChanged=true
+        }
+        count++
       }
       group.castShadow = batch.casters>0
       group.count = batch.count = count

@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {stone, shingles, scallops, carving, panel, boards, room, entry} from './victorianPaint.js'
+import {stone, shingles, scallops, carving, panel, boards, room, entry, spray} from './victorianPaint.js'
 
 // Local coordinates are in metres with +Z facing the street. Bays list the
 // centre, width at the wall, width of the projecting face, and first floor.
@@ -94,9 +94,9 @@ export function victorian(index,material) {
       g.quad(p(l,b,depth),p(r,b,depth),p(r,b,d),p(l,b,d),tint,boards,soffit)
       if(closed) sheet(g,r,b,l,t,depth,tint)
     }
-    function sash(u,y,width,h,ornate=false) {
+    function sash(u,y,width,h,ornate=false,curtain) {
       const l=u-width/2,r=u+width/2,top=y+h
-      const variant=nextRoom()
+      const variant=curtain ?? nextRoom()
       // Coarse casing, pane and sill remain visible across the intersection.
       sheet(shell,l-.12,y-.1,r+.12,top+.13,.021,trim,boards,[.82,.82,.64,.64])
       sheet(shell,l,y,r,top,.042,white,room(variant))
@@ -115,6 +115,10 @@ export function victorian(index,material) {
       const rail=y+h*.55
       beam(close,l,rail-.024,r,rail+.029,.105,trim,.042)
       if(ornate) {
+        // A separate bevel below the sill catches reflected light, with a
+        // narrow drip groove between the lower cap and the apron.
+        close.quad(p(l-.105,y-.154,.108),p(r+.105,y-.154,.108),
+          p(r+.141,y-.104,.224),p(l-.141,y-.104,.224),trim,boards,[.41,.41,.84,.84])
         sheet(close,l,rail-.05,r,rail-.024,.091,accent,boards,.6)
         beam(close,l-.166,top+.111,r+.166,top+.165,.247,trim,.017)
         sheet(close,l-.086,top+.019,r+.086,top+.053,.201,accent)
@@ -129,27 +133,105 @@ export function victorian(index,material) {
   const face=plane(0,front,1,front)
   const {beam,sheet,sash}=face
 
-  // Trailing geraniums on the sage corner and rose walk-up. Keep the leaves
-  // and blossoms in the trim batch so a flower box costs no additional draw.
-  function windowBox(surface,u,y) {
+  // Several intersecting crowns form a continuous mound. Opposing yaw
+  // angles keep the flowers visible on the oblique walk past the corner.
+  function planter(surface,u,y,width,depth,bloom) {
     const p=surface.point
-    surface.beam(close,u-.707,y-.31,u+.707,y-.04,.38,accent,.065,panel)
-    surface.beam(close,u-.749,y-.092,u+.749,y+.007,.407,trim)
-    let seed=492
-    const rand=()=>(seed=Math.imul(seed,48271)>>>0)/4294967296
-    for(let i=0;i<76;i++) {
-      const a=i*2.4,s=Math.sin(a),c=Math.cos(a)
-      const x=u+(rand()-.5)*1.46
-      const d=.176+rand()*.292
-      const h=y+.04+rand()*.19-Math.max(0,d-.358)*3.6
-      const size=.088+rand()*.057
-      const leaf=(dx,dy,dz)=>p(x+(dx*c-dy*s)*size,h+(dy*c+dx*s)*size,d+dz*size)
-      const col=['#536322','#36502d','#334523','#70833a'][i%4]
-      close.quad(leaf(-.94,0,0),leaf(0,-.81,.4),leaf(1.04,0,.47),leaf(0,.83,.4),col)
-      if(i%3===0) {
-        const tint=i%2?'#e54e78':'#9b2944'
-        close.quad(leaf(-.44,.07,.83),leaf(.04,-.47,.85),leaf(.53,0,.89),leaf(0,.56,.81),tint)
+    const count=Math.ceil(width/.42)
+    for(let i=0;i<count;i++) {
+      const x=u+width*((i+.5)/count-.5),dir=i%2?1:-1
+      const lift=.09*Math.sin(i*4.15+u)
+      const h=.28+.16*Math.abs(Math.cos(x*4))
+      for(const [tile,z,lo,hi,half,yaw] of [
+        [0,depth-.14,-.14,.58,.409,-dir*.153],
+        [3,depth+.046,-h,.159,.317,dir*.059],
+        [bloom,depth+.055,-.157,.634,.419,dir*.118]
+      ]) {
+        const bottom=y+lo+lift,top=y+hi+lift
+        close.quad(p(x-half,bottom,z-yaw),p(x+half,bottom,z+yaw),
+          p(x+half-.041,top,z+yaw-.08),p(x-half+.041,top,z-yaw-.08),white,spray(tile),[.69,.80,1,1])
       }
+    }
+  }
+
+  function windowBox(surface,u,y,width=1.48,bloom=2) {
+    const l=u-width/2,r=u+width/2
+    surface.beam(close,l,y-.342,r,y-.04,.382,accent,.02,panel)
+    surface.beam(close,l-.042,y-.097,r+.042,y+.007,.409,trim)
+    for(const x of [l+.165,r-.165]) {
+      surface.beam(close,x-.041,y-.47,x+.041,y-.309,.324,iron)
+      surface.beam(close,x-.026,y-.36,x+.026,y+.012,.395,iron,.375)
+    }
+    planter(surface,u,y,width,.391,bloom)
+  }
+
+  // Tapered terracotta with a rolled lip perched on a low masonry stair
+  // cheek. Carry each plinth below the datum to follow the sidewalk grade.
+  function porchPot(s,step) {
+    const cx=door+s*1.58,cz=front+1.608-step*.39
+    const y=.19+step*.244
+    beam(close,cx-.302,-.866,cx+.302,y,cz-front+.301,'#b29d89',cz-front-.302,stone,true)
+    beam(close,cx-.342,y,cx+.342,y+.052,cz-front+.335,trim,cz-front-.335,boards,true)
+    const point=(r,h,i)=>[cx+Math.cos(i*Math.PI/4)*r,y+h,cz+Math.sin(i*Math.PI/4)*r]
+    const clay=index===5?'#ad7652':'#c88158'
+    for(let i=0;i<8;i++) {
+      for(const [r,a,R,b,col] of [[.19,.053,.276,.463,clay],[.317,.456,.312,.561,'#d49970'],[.312,.561,.256,.561,'#95604d']]) {
+        close.quad(point(r,a,i+1),point(r,a,i),point(R,b,i),point(R,b,i+1),col,boards,[.58,.64,1,.89])
+      }
+    }
+    planter(face,cx,y+.552,.491,cz-front+.041,index===1?1:0)
+    // Folded spear leaves above the trailing stems.
+    for(let i=0;i<19;i++) {
+      const t=i*2.4,r=.14+.342*i/19,h=1.36-.29*i/19+.108*Math.sin(i*7)
+      const leaf=(radius,height,dx)=>[
+        cx+radius*Math.cos(t)-dx*Math.sin(t),y+height,cz+radius*Math.sin(t)+dx*Math.cos(t)]
+      const tint=['#91a461','#495523','#718844','#536932'][i%4]
+      close.quad(leaf(.025,.514,0),leaf(r*.65,h-.187,.079),leaf(r,h,0),leaf(r*.65,h-.187,-.078),
+        tint,boards,[.44,.74,1,.89])
+    }
+  }
+
+  // Project a scrolled cartouche out of each bay apron. A chamfer round
+  // the recessed panel and a fluted centre catch light at different angles.
+  function cartouche(surface,y) {
+    const p=surface.point,m=surface.length/2
+    const tone=index===5 || index===2 ? trim : wall
+    for(const s of [-1,1]) {
+      const a=.09+s*.015
+      const b=m-.141
+      const x=m+s*b
+      surface.sheet(close,Math.min(m,x),y+.135,Math.max(m,x),y+.187,.061,accent)
+      surface.sheet(close,Math.min(m,x),y+.598,Math.max(m,x),y+.64,.061,tone)
+      surface.sheet(close,x-.023,y+.137,x+.023,y+.631,.066,accent)
+      const leaves=[p(m+s*.154,y+.318,a),p(m+s*.505,y+.431,.083),
+        p(m+s*.375,y+.49,.079),p(m+s*.18,y+.401,.132)]
+      if(s<0)leaves.reverse()
+      close.quad(...leaves,tone,boards,[.61,1,.88,.74])
+    }
+    const hub=p(m,y+.391,.155)
+    function rim(i) {
+      const a=i*Math.PI/8,v=i%2?.146:.209
+      return p(m+Math.cos(a)*v*1.36,y+.39+Math.sin(a)*v,.086)
+    }
+    for(let i=0;i<16;i++)close.triangle(hub,rim(i),rim(i+1),tone,boards)
+  }
+
+  // Canvas sunshade over the wide, three-light ground-floor display on the
+  // rose walk-up. All edges and the flower shelves stay inside the lot.
+  function displayShade(left,right,y) {
+    for(let k=0;k<15;k++) {
+      const l=left+k*(right-left)/15,r=left+(k+1)*(right-left)/15
+      const cloth=k%2?'#e6d5af':'#435f58'
+      const a=[l,y-.53,4.851],b=[r,y-.53,4.851],c=[r,y,3.57],d=[l,y,3.57]
+      close.quad(a,b,c,d,cloth,boards,[1,1,.68,.68])
+      close.quad(b,a,d,c,cloth,boards,.44)
+      sheet(close,l,y-.675,r,y-.53,1.391,cloth)
+      close.triangle([.5*(l+r),y-.739,4.851],[r,y-.675,4.851],[l,y-.675,4.851],cloth,boards)
+    }
+    beam(close,left,y-.543,right,y-.472,1.376,iron,1.287,boards,true)
+    for(const x of [left+.072,right-.072]) {
+      beam(close,x-.02,y-.583,x+.02,y-.512,1.34,iron,.036,boards,true)
+      beam(close,x-.036,y-.64,x+.036,y,.148,iron)
     }
   }
 
@@ -176,7 +258,11 @@ export function victorian(index,material) {
       side.sheet(shell,0,y,span,y+rise,0,wall,siding(span,117*level),[.94,.94,.83,.83])
       const places=index%2===0?[.17,.48,.79]:[.23,.57,.755]
       for(const fraction of places) side.sash(fraction*span,y+.89,1.03,rise*.54)
-      if(side===right && index===0 && level===0) windowBox(side,span*places[0],y+.8)
+      if(side===right && index===0 && level===0) {
+        windowBox(side,span*places[0],y+.792,2.062)
+        windowBox(side,span*places[1],y+.764,1.394,0)
+      }
+      if(side!==right && index===1 && level===0) windowBox(side,span*places[2],y+.81,1.61,1)
     }
     for(const u of [.026,span-.195]) side.beam(close,u,base,u+.17,roof,.1,trim)
     // Sewer stack, collars and downspout straps.
@@ -199,7 +285,23 @@ export function victorian(index,material) {
       const facets=[plane(a,front,b,bay),plane(b,bay,c,bay),plane(c,bay,d,front)]
       if(level===0) {
         for(const f of facets) foundation(f,0,f.length)
-        facets[1].sheet(shell,.17,base-1.11,outer-.17,base-.26,.034,accent,panel,.76)
+        const cellar=facets[1]
+        cellar.sheet(shell,.17,base-1.11,outer-.17,base-.26,.034,accent,panel,.76)
+        if(index===1 || index===0) {
+          // The full basement lights emerge under the bay on the downhill side.
+          cellar.sheet(close,.31,-.32,outer-.31,base-.359,.059,'#1e252b')
+          for(const side of [-1,1]) {
+            const u=outer/2+side*(outer-.65)/4
+            const span=(outer-.99)/4
+            cellar.sheet(close,u-span,-.21,u+span,base-.428,.079,'#546471')
+            cellar.sheet(close,u-span,.34,u+span,.396,.096,iron)
+          }
+          for(let k=0;k<=12;k++) {
+            const u=.337+(outer-.674)*k/12
+            cellar.beam(close,u-.016,-.24,u+.016,base-.315,.146,iron,.084,boards,false,true)
+          }
+          cellar.beam(close,.214,base-.362,outer-.214,base-.266,.17,accent,.056)
+        }
       }
       if(level===first && first>0) {
         shell.quad([a,y-.12,front],[d,y-.12,front],[c,y-.12,bay],[b,y-.12,bay],accent,boards,.54)
@@ -211,17 +313,22 @@ export function victorian(index,material) {
       for(const f of facets) {
         const span=f.length
         f.sheet(shell,0,y,span,y+rise,0,wall,siding(span,level*94),[1,1,.81,.81])
-        f.sheet(shell,0,y+.105,span,y+.683,.021,index===5?trim:wall,panel)
-        f.sheet(shell,0,y+rise-.515,span,y+rise-.13,.023,trim,carving)
+        f.sheet(shell,0,y+.105,span,y+.683,.021,index===5?trim:wall,panel,[1,1,.74,.74])
+        f.sheet(shell,0,y+rise-.515,span,y+rise-.13,.023,trim,carving,[1,1,.6,.6])
         // At a mitred corner the mouldings overlap slightly at their tips.
         f.beam(shell,-.05,y-.128,span+.05,y+.051,.18,trim)
         f.beam(close,-.047,y+.051,span+.047,y+.11,.122,accent)
         f.beam(close,-.056,y+.664,span+.056,y+.733,.19,trim)
         f.beam(close,-.064,y+rise-.203,span+.064,y+rise-.139,.212,accent)
+        if(f===facets[1]) cartouche(f,y)
         if(span>2.35) {
-          for(const off of [.25,.75]) f.sash(span*off,y+.813,span/2-.34,rise-1.46,true)
+          const curtains=index===1 ? (level===2?2:3) : undefined
+          for(const off of [.25,.75]) f.sash(span*off,y+.813,span/2-.34,rise-1.46,true,curtains)
         } else f.sash(span/2,y+.813,span-.43,rise-1.46,true)
       }
+      if(index===1 && level===1) windowBox(facets[1],outer/2,y+.695,outer-.37,2)
+      if(index===0 && !level) windowBox(facets[1],outer/2,y+.694,outer-.33,1)
+      if(index===3 && level===1 && cx>0) windowBox(facets[1],outer/2,y+.679,outer-.323,1)
       for(const x of [b,c]) {
         beam(close,x-.092,y+.09,x+.092,y+rise-.207,1.52,trim,1.28)
         beam(close,x-.136,y+.11,x+.136,y+.305,1.558,accent,1.23)
@@ -237,10 +344,18 @@ export function victorian(index,material) {
       const span=a-edge
       if(span>1.65) {
         const count=span>5.5?3:span>3.24?2:1
+        const display=index===4 && !level
+        if(display)displayShade(edge+.16,a-.16,y+3.024)
         for(let k=0;k<count;k++) {
           const u=edge+span*(k+.5)/count
+          if(display) {
+            sash(u,y+.315,span/count-.303,2.403,true,1+k)
+            windowBox(face,u,y+.213,1.792,k%2?2:1)
+            continue
+          }
           sash(u,y+.763,Math.min(1.28,span/count-.65),rise*.57,true)
-          if(index===4 && level===1) windowBox(face,u,y+.65)
+          if(index===4 && level===1) windowBox(face,u,y+.65,1.59,2)
+          if(index===5 && !level && k===0) windowBox(face,u,y+.656,1.82,1)
         }
       }
       edge=b
@@ -262,8 +377,13 @@ export function victorian(index,material) {
     beam(close,door-1.104,top-.056,door+1.104,top+.009,d+.033,trim,d-.08)
   }
   for(const s of [-1,1]) {
+    if(index===1 || index===5 || (index===0 && s===1)) porchPot(s,s===1?1:0)
     const x=door+s*1.071
     beam(close,door+s*.098-.024,base+.96,door+s*.098+.024,base+1.25,.141,oak)
+    if(s===1) {
+      beam(close,door+.256,base+.702,door+.586,base+.795,.116,oak,.061)
+      sheet(close,door+.284,base+.73,door+.558,base+.763,.12,iron)
+    }
     beam(close,x-.141,base,x+.141,base+2.96,.74,trim,.32,boards,true)
     beam(close,x-.195,base,x+.195,base+.64,.785,accent,.26,panel,true)
     beam(close,x-.22,base+.64,x+.22,base+.75,.819,trim,.26,boards,true)

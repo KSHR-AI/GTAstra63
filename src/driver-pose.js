@@ -33,6 +33,12 @@ function grip(chest,limb,weight){
   twoLinks(limb.arm,limb.fore,-limb.fore.position.y,.337,1,weight)
 }
 
+// The same two-link solve holds the passenger at the brass stanchion.
+export function holdRail(chest,limbs,worldPoint){
+  target.copy(worldPoint)
+  grip(chest,limbs.find(l=>l.s===1),1)
+}
+
 // Ankle paths in cabin metres. The inboard shoe crosses the sill while
 // the other foot still supports the body. Reverse the same tracks to exit.
 const inside=[

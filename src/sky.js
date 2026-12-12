@@ -43,7 +43,7 @@ function cloudField(){
 // Single source for direct light, cloud rims, reflections and water glints.
 export function atmosphere(scene){
  const noon = new URLSearchParams(globalThis.location?.search).get('light') === 'noon'
- const direction = (noon ? new T.Vector3(.18,.94,.29) : new T.Vector3(-.331,.263,-.906)).normalize()
+ const direction = (noon ? new T.Vector3(.18,.94,.29) : new T.Vector3(-.55,.39,-.765)).normalize()
  scene.userData.sunDirection = direction
  scene.userData.noon = noon
  scene.userData.streetEnv = scene.environment = streetLight(direction,noon)
@@ -52,7 +52,7 @@ export function atmosphere(scene){
  // The filtered panorama already supplies diffuse light. Add only a small
  // residual sky and warm bounce to hold detail on the shaded side of the street.
  scene.add(new T.HemisphereLight(0xcde1ff,0xffdfc6, noon ? .6 : .58))
- const sun = new T.DirectionalLight(noon ? 0xfff2e0 : 0xffd2a0, noon ? 2.79 : 4.52)
+ const sun = new T.DirectionalLight(noon ? 0xfff2e0 : 0xffd2a0, noon ? 2.79 : 4.28)
  sun.castShadow = true
  const extent = 44
  Object.assign(sun.shadow.camera,{left:-extent,right:extent,top:extent,bottom:-extent,near:1,far:210})

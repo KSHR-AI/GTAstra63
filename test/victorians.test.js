@@ -73,3 +73,18 @@ test('the reflection bake places each frontage in its own street elevation',asyn
     assert.equal(face[3],0)
   }
 })
+
+test('plant cutouts belong to close trim and fit the single house atlas',()=>{
+  const plant=(uv,i)=>uv.getX(i)>.25 && uv.getX(i)<.5 && uv.getY(i)>.5 && uv.getY(i)<.75
+  for(const index of [0,1,3,4,5]) {
+    const {mesh,detail}=victorian(index)
+    const hasPlants=g=>{
+      const uv=g.attributes.uv
+      for(let k=0;k<uv.count;k++)if(plant(uv,k))return true
+      return false
+    }
+    assert.equal(hasPlants(mesh),false)
+    assert.equal(hasPlants(detail),true)
+    assert.ok((mesh.index.count+detail.index.count)/3<=7000)
+  }
+})

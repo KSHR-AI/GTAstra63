@@ -34,7 +34,18 @@ function finish(color,brake,distant=false,plate) {
     shader.uniforms.registration={value:plate || new Int32Array(6)}
     const varying='varying vec3 vFinish; varying vec3 vPanel; varying float vClearance; uniform int registration[6];\n'
     shader.vertexShader='attribute vec3 finish; '+varying+
-      shader.vertexShader.replace('#include <begin_vertex>',`
+      shader.vertexShader.replace('#include <beginnormal_vertex>',`
+        #include <beginnormal_vertex>
+        #if defined(STANDARD) && !defined(ASTRA_WHEEL)
+          // A few tenths of a degree of springback in the stamped panels.
+          // Vary the slope in part space so highlights stay anchored when
+          // a door swings out or the car rolls under cornering load.
+          if (finish.z == -1.) {
+            vec3 crown = sin(position.zxy * vec3(5.3,6.1,8.) + position.yzx * vec3(2.,3.2,2.3));
+            objectNormal = normalize(objectNormal + crown * vec3(.011,.014,.008));
+          }
+        #endif
+      `).replace('#include <begin_vertex>',`
         #include <begin_vertex>
         vFinish = finish;
         vPanel = position;
@@ -68,25 +79,47 @@ function finish(color,brake,distant=false,plate) {
           float grain = fract((seed.x + seed.y) * seed.z);
           float fine = 1. - smoothstep(.005,.018,footprint);
           float dirt = 0.;
+          float occlusion = 1.;
           #ifdef ASTRA_WHEEL
             float r = length(vPanel.yz);
             float angle = atan(vPanel.y,vPanel.z);
+            // Block light under the arch, behind the spokes and down in
+            // the contact patch. Apply this to specular highlights too.
+            occlusion = mix(.28,1.,smoothstep(.002,.113,vClearance))
+              * (1.-.71*smoothstep(.42,.69,vClearance))
+              * mix(.32,1.,smoothstep(.065,.111,vPanel.x));
             if (r > .228) {
               // Herringbone grooves continue over the edge into the shoulder.
               float grooves = cos(64.*angle + 79.*abs(vPanel.x));
-              float rubber = 1. + (.6*grain-.26)*fine;
-              rubber *= 1. - .48*smoothstep(.8,.98,grooves)*smoothstep(.296,.329,r)*fine;
+              float rubber = 1. + (.53*grain-.22)*fine;
+              float tread = smoothstep(.292,.335,r);
+              float fade = 1.-smoothstep(.009,.03,footprint);
+              rubber *= 1. - .64*smoothstep(.61,.97,grooves)*tread*fade;
+              float ridge = abs(r-.27);
+              rubber += (.38*cos(461.*r)+.14*cos(103.*angle))*fade*(1.-smoothstep(.009,.03,ridge));
               diffuseColor.rgb *= rubber;
-              diffuseColor.rgb += vec3(.022,.014,.008) * smoothstep(.248,.318,r)*grain*fine;
-              diffuseColor.rgb *= mix(.28,1.,smoothstep(.004,.12,vClearance));
+              diffuseColor.rgb += vec3(.042,.025,.013)*tread*(.21+grain*fine);
+            } else {
+              dirt = .21*(1.-smoothstep(.072,.179,r)) + .06*grain*fine;
             }
           #else
             if (enamel || vFinish.y > .6) {
-              float low = 1. - smoothstep(.17,.57,vPanel.y);
-              float fleck = smoothstep(.73,1.,grain)*fine;
-              dirt = low*(.14 + fleck*.46);
-              diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.3,.206,.137),dirt*.67);
-              diffuseColor.rgb *= 1. + (.08*grain-.04)*fine;
+              // Dirt collects behind the wheels and on the lower valance.
+              // Use a second, coarser grain that survives at chase distance.
+              vec3 flecks = fract(floor(vPanel * 52.) * vec3(.103,.109,.097));
+              flecks += dot(flecks,flecks.zxy+19.19);
+              float speck = fract((flecks.x + flecks.z) * flecks.y);
+              float coarse = 1.-smoothstep(.013,.037,footprint);
+              float deposit = smoothstep(.79,.99,speck)*coarse;
+              float low = 1. - smoothstep(.16,.61,vPanel.y);
+              float streak = sin(dot(vPanel,vec3(5.2,7.9,2.5)));
+              dirt = low*(.2 + .075*streak + deposit*.45) + .022*deposit;
+              diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.22,.133,.069),dirt*.69);
+              if (enamel) {
+                float flake = (.14*grain-.07)*fine+.047*(speck-.5)*coarse;
+                diffuseColor.rgb *= 1. + flake + .032*streak;
+              }
+              occlusion = mix(.49,1.,smoothstep(.17,.485,vPanel.y));
             }
             if (vFinish.z < -4.5 && registration[0]!=0) {
               vec2 text = (vPanel.xy - vec2(-.182,.552)) * vec2(6./.364,1./.111);
@@ -107,12 +140,14 @@ function finish(color,brake,distant=false,plate) {
               // and a darker bevel around each cell of the six-light cluster.
               vec2 p = vec2(mod(abs(vPanel.x)-.269,.18)-.09,vPanel.y-.617);
               vec2 uv = p / vec2(.077,.083);
-              vec2 bead = fract(p/.012)-.5;
-              float prism = mix(1.,1.38-3.22*dot(bead,bead)+grain*.32,fine);
-              float halo = 1. - smoothstep(.09,1.17,length(uv*vec2(.88,1.16)+vec2(.12,.23)));
-              float bands = .52 + .48*cos(uv.y*10.+2.9);
-              glow = (.059 + halo*(.33 + .79*bands) + 2.4*brake) * prism;
-              diffuseColor.rgb *= vec3(.81 + .19*halo,1. + halo*3.4,1.);
+              vec2 bead = fract(p/vec2(.016,.014))-.5;
+              float prism = mix(1.,.55+1.18*(1.-smoothstep(.08,.29,dot(bead,bead)))+.38*(grain-.5),fine);
+              float halo = 1. - smoothstep(.08,1.22,length(uv*vec2(.83,1.24)+vec2(.11,.29)));
+              float bands = .51 + .49*cos(uv.y*10.+2.9);
+              float rim = 1.-smoothstep(.81,1.,max(abs(uv.x),abs(uv.y)));
+              glow = (.023 + halo*(.27 + 1.19*bands) + (1.45+halo*1.25)*brake)*prism;
+              diffuseColor.rgb *= vec3(.8 + .2*halo,1. + halo*4.5,1.);
+              occlusion *= (.46+.54*rim)*(1.-.42*smoothstep(.22,1.,uv.y));
             }
           #endif
         #endif
@@ -127,13 +162,17 @@ function finish(color,brake,distant=false,plate) {
           if (enamel) {
             vec3 eye = normalize(vViewPosition);
             float grazing = 1. - clamp(dot(eye,normal),0.,1.);
-            float coat = (.125 + .48*pow(grazing,3.)) * (1.-dirt);
-            vec3 reflected = getIBLRadiance(eye,normal,.083+dirt*.27);
-            vec3 flake = mix(paint,vec3(1.),.72+.22*grazing);
-            outgoingLight = outgoingLight * (1.-.32*coat) + reflected * flake * coat * 1.19;
+            float coat = (.066 + .86*pow(grazing,5.)) * (1.-dirt);
+            vec3 reflected = getIBLRadiance(eye,normal,.055+dirt*.32);
+            // Keep the gold flake below a neutral clear surface. The latter
+            // replaces more of the base as the panel turns edge-on.
+            outgoingLight = mix(outgoingLight,reflected,coat);
           } else if (vFinish.y > .6) {
-            outgoingLight *= 1.32 - dirt*.36;
+            outgoingLight *= 1.05 - dirt*.31;
           }
+        #endif
+        #ifdef STANDARD
+          outgoingLight *= occlusion;
         #endif
         #include <opaque_fragment>
       `)
@@ -143,7 +182,7 @@ function finish(color,brake,distant=false,plate) {
 
 function glazing() {
   const glass=new T.MeshStandardMaterial({
-    color:0x1f3445,roughness:.075,metalness:.19,transparent:true,opacity:.37,
+    color:0x17242d,roughness:.072,metalness:.07,transparent:true,opacity:.29,
     depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
   })
   glass.onBeforeCompile=shader=>{
@@ -153,7 +192,7 @@ function glazing() {
       diffuseColor.a += .54 * grazing * grazing;
       #ifdef USE_ENVMAP
         vec3 mirror = getIBLRadiance(eye,normal,.052);
-        outgoingLight += mirror * (.17 + .32*grazing*grazing);
+        outgoingLight += mirror * (.17 + .61*grazing*grazing);
       #endif
       #include <opaque_fragment>
     `)

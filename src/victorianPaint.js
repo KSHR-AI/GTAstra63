@@ -2,7 +2,8 @@ import * as T from 'three'
 
 // All six houses use one atlas. Rectangles are in canvas pixels, top left first.
 // Inset each swatch a few pixels so the nearest mip levels have a gutter.
-export const stone = [6, 520, 1012, 490]
+export const stone = [6, 520, 490, 490]
+export const spray = i => [518 + (i%2)*256, 518 + Math.floor(i/2)*256, 244, 244]
 export const shingles = [1030, 520, 500, 490]
 export const scallops = [1542, 520, 500, 490]
 export const carving = [1544, 1544, 496, 151]
@@ -67,13 +68,27 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
       }
     }
   }
+  // Broader weathering remains visible across the street. Mineral runs
+  // form just under a seam. Paint lifted at the lip exposes an older coat.
+  for(let i=0;i<78;i++) {
+    const x=rand()*2048,y=Math.floor(rand()*15)*25,w=17+rand()*71
+    const stain=c.createRadialGradient(x,y,1,x,y,w)
+    stain.addColorStop(0,'#85573926')
+    stain.addColorStop(1,'#ab836300')
+    rect(x-w,y-w*.42,2*w,w*1.4,stain)
+    for(let j=0;j<16;j++) {
+      const u=x+rand()*w
+      wash(u,y+2,rand()*7,20+rand()*110,'#73593d37','#73593d00')
+      rect(u,y+rand()*5,2+rand()*27,.5+rand()*2,'#b29b7c75')
+    }
+  }
   wash(0,0,2048,84,'#30242a8d','#33253100')
   wash(0,463,2048,49,'#33253100','#42312a44')
   // Chipped sandstone, slate courses and ornamental shingle siding.
   rect(0,512,2048,512,'#68635f')
   for (let y=512;y<1024;y+=40) {
-    for (let x=-rand()*120;x<1024;) {
-      const w = 79+rand()*68
+    for (let x=-rand()*60;x<512;) {
+      const w = 42+rand()*36
       const tint = 180+Math.floor(rand()*40)
       rect(x,y,w-2,38,`rgb(${tint},${tint-6},${tint-15})`)
       rect(x,y,w-2,2,'#fcfceb88')
@@ -94,6 +109,43 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
     oval(x,y,26,26,'#847e77')
     oval(x,y-3,25,25,rand()<.5?'#e9e4df':'#f7f5f1')
   }
+  // Four separate cutouts fill the spare half of the stone tile. A dark,
+  // self-shaded core sits behind each crown. The outermost leaves project
+  // beyond the rim, so overlapping sprays can form a continuous planted box.
+  for(let tile=0;tile<4;tile++) {
+    c.save()
+    c.translate(512+256*(tile%2),512+256*Math.floor(tile/2))
+    c.clearRect(0,0,256,256)
+    const trailing=tile===3
+    for(let i=0;i<510;i++) {
+      const angle=rand()*Math.PI*2,r=Math.sqrt(rand())
+      const x=128+Math.cos(angle)*103*r
+      const y=trailing ? 36+rand()*(139+42*Math.sin(x*.17)+32*Math.sin(x*.054))
+                       : 137+Math.sin(angle)*93*r
+      const rotation=angle+.9*(rand()-.5)
+      const light=12+(1-y/256)*19+r*7+rand()*13
+      const leaf='hsl('+(71+rand()*42)+' 41% '+light+'%)'
+      oval(x,y+3,11,7,'#17231a')
+      oval(x,y,12,6,leaf,rotation)
+      oval(x,y-2,8,1.2,'#e7ec9042',rotation)
+    }
+    if(tile===1||tile===2) {
+      for(let i=0;i<25;i++) {
+        const angle=i*2.4,r=rand()**.38
+        const x=128+Math.sin(angle)*93*r,y=100+Math.cos(angle)*63*r
+        const size=4+rand()*5
+        oval(x,y+6,size*1.8,size*1.5,'#59222b')
+        const tint=tile===1?['#f39c63','#f6d4a1','#fff6dd']:['#bc194f','#eb3f69','#ff80a4']
+        for(let j=0;j<6;j++) {
+          const a=j*Math.PI/3
+          oval(x+size*Math.cos(a),y+size*Math.sin(a),size*.89,size*.68,tint[j%3],a)
+        }
+        oval(x,y,3,3,'#fada7c')
+      }
+    }
+    c.restore()
+  }
+
   // Interiors only. Rails stay in front of the moving parallax layer.
   for (let i=0;i<8;i++) {
     c.save()
@@ -144,14 +196,35 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
       }
     }
     if ([1,2,3,6].includes(i)) {
-      const width = i===2 ? 134 : i===3 ? 82 : 53
-      for (let x=0;x<256;x+=3) {
-        const edge=Math.min(x,256-x)
-        if (edge>width) continue
-        const v=.42+.19*Math.sin(x*.34)+.08*Math.sin(x*.55)
-        rect(x,0,3,512,`rgba(232,223,205,${v})`)
-        if (i===2 || i===3) for(let y=0;y<512;y+=16) rect(x,y+Math.cos(x*.23)*4,3,3,'#fff9e465')
+      // A row of voile scallops with uneven hems and hand-pulled pleats.
+      // Full drapes fall straight. The parted ones cinch at the tieback.
+      const width=i===2?133:i===3?86:i===1?71:46
+      const tie=i===3||i===6
+      for(const side of [1,-1]) {
+        for(let j=0;j<width;j+=2) {
+          const phase=j*.267+Math.sin(j*.076)
+          const v=.42+.18*Math.sin(phase)+.09*Math.sin(j*.63)
+          const x=side>0?j:256-j
+          const top=34+Math.sin(j*.13)*5
+          const hem=500+5*Math.sin(phase)+4*Math.cos(j*.52)
+          const end=tie?x-side*j*.19:x
+          const fold=tie?x-side*j*.42:x
+          c.strokeStyle='rgba(246,240,224,'+v+')'
+          c.lineWidth=2
+          c.beginPath()
+          c.moveTo(x,top)
+          c.bezierCurveTo(x+side*3,186,fold,274,fold,333)
+          c.quadraticCurveTo(fold,366,end,hem)
+          c.stroke()
+          for(let y=0;y<5;y++)oval(end,hem-4-y*5,1,2,'#fff6d760')
+        }
+        if(tie)rect(side>0?0:254-width*.6,330,width*.6,9,'#ba9966b2')
       }
+      for(let x=0;x<=256;x+=25) {
+        oval(x,46,17,19,'#f4e6c87d')
+        oval(x,39,17,18,'#fff7e05c')
+      }
+      wash(0,0,256,40,'#2f262330','#fff0d19b')
     }
     if (i===4 || i===5) {
       const stop=i===4?140:324
@@ -188,18 +261,43 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
   rect(1536,1536,512,512,'#d5d0c7')
   frame(1546,1711,491,190,9)
   frame(1546,1544,491,151,8)
-  // Cast plaster ornament between belt courses.
+  // Quarter-round mouldings on the aprons. Use successive deep and light
+  // contours so recessed plaster survives a reduction to a 30-pixel panel.
+  for(const y of [1723,1868]) {
+    wash(1560,y,464,22,'#3c2e21a6','#fffbed')
+    rect(1560,y+23,464,3,'#49332493')
+  }
+  wash(1570,1747,444,119,'#918073','#f9f4e9')
+  for(const side of [-1,1]) {
+    const x=1792+side*187
+    wash(x-11,1737,22,142,'#725e52','#fff7db',true)
+    for(const y of [1765,1849]) {
+      oval(x,y,10,10,'#4f403c')
+      oval(x-1,y-2,7,7,'#e8d9c3')
+    }
+  }
+  // Carved scrolls and rosettes between belt courses.
   for (let n=0;n<2;n++) {
-    const y=1618+n*4
+    const y=1623-n*7
     const ink=n?'#fbf7ef':'#635848'
     for (let i=0;i<12;i++) {
       const a=i*Math.PI/6
       oval(1792+Math.cos(a)*23,y+Math.sin(a)*23,21,7,ink,a)
     }
     oval(1792,y,14,14,ink)
-    for (const s of [-1,1]) for(let i=1;i<7;i++) {
-      oval(1792+s*(54+21*i),y-9,27,9,ink,-s*.58)
-      oval(1792+s*(54+21*i),y+9,27,9,ink,s*.58)
+    for (const sign of [-1,1]) {
+      c.lineWidth=10
+      c.strokeStyle=ink
+      c.beginPath()
+      c.moveTo(1792+sign*34,y)
+      c.bezierCurveTo(1792+sign*88,y-84,1792+sign*139,y+68,1792+sign*189,y+21)
+      c.bezierCurveTo(1792+sign*229,y-26,1792+sign*158,y-53,1792+sign*169,y-6)
+      c.stroke()
+      for(let i=0;i<4;i++) {
+        oval(1792+sign*(59+25*i),y+21,18,8,ink,-sign*.69)
+        oval(1792+sign*(66+25*i),y-16,21,7,ink,sign*.75)
+      }
+      oval(1792+sign*171,y-7,10,10,ink)
     }
   }
   // The moulding tile runs along the long axis of each board. Darker edge
@@ -226,7 +324,7 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
   const map=new T.CanvasTexture(canvas)
   map.colorSpace=T.SRGBColorSpace
   map.anisotropy=4
-  const material=new T.MeshLambertMaterial({map,vertexColors:true})
+  const material=new T.MeshLambertMaterial({map,vertexColors:true,alphaTest:.36})
 
   if(streetEnv) material.onBeforeCompile = shader => {
     shader.uniforms.streetReflection={value:streetEnv}
@@ -283,6 +381,11 @@ const paintRelief=`
   #include <normal_fragment_maps>
   float course = (1.-vMapUv.y)*(2048./25.);
   float resolved = 1.-smoothstep(.15,.62,fwidth(course));
+  // The deepest cuts in the frieze and stippled paint recess into the wood.
+  vec2 cuts=vec2(dFdx(diffuseColor.g),dFdy(diffuseColor.g));
+  if(vMapUv.y<.25 && vMapUv.x>.75) {
+    normal = normalize(normal - vec3(cuts*resolved*.83,0.));
+  }
   if(vMapUv.y>.75) {
     float lip = 1.-smoothstep(.04,.24,fract(course));
     vec3 up = mat3(viewMatrix)*vec3(0.,1.,0.);
@@ -308,11 +411,12 @@ const windowFinish=`
     vec2 behind = pane - sight * (room<2. ? vec2(.22,.135) : vec2(.072,.044));
     vec2 inside = min(behind,1.-behind);
     float reveal = smoothstep(-.07,.05,min(inside.x,inside.y));
-    if(room<6.) room = mod(room+floor(vHouse.w*6.),6.);
+    if(room<6. && (room<2. || room>3.)) room = mod(room+floor(vHouse.w*6.),6.);
     if(vHouse.w>.54) behind.x = 1.-behind.x;
     vec2 uvRoom = (vec2(room,1.)+clamp(behind,vec2(.025),vec2(.975))) * vec2(.125,.25);
     vec3 interior = textureGrad(map,uvRoom,texelDx,texelDy).rgb;
-    interior *= mix(.22,1.,reveal) * (room>5. ? .51 : .36);
+    float transmittance = room>5. ? .43 : (room==2. || room==3. ? .55 : .29);
+    interior *= mix(.22,1.,reveal) * transmittance;
     // Each half of a double-hung sash sits at a subtly different angle.
     vec3 paneNormal = normalize(worldNormal+vec3(0.,pane.y>.55 ? .006 : -.005,0.));
     vec3 reflected = streetLightInGlass(reflect(-worldEye,paneNormal));
@@ -320,9 +424,15 @@ const windowFinish=`
     vec2 edge = min(pane,1.-pane);
     float contact = (.45+.55*smoothstep(.02,.14,edge.x)) *
                     (.48+.52*smoothstep(.008,.126,edge.y));
-    vec3 glazing = interior*(1.-.75*fresnel)+reflected*vec3(.115,.152,.18)* (1.+3.9*fresnel);
+    // Fine rain trails and a dark putty shadow break the hard glass edge.
+    float trail = sin(pane.x*166.+vHouse.w*29.) * sin(pane.x*87.);
+    vec3 glazing = interior*(1.-.75*fresnel)+reflected*vec3(.127,.157,.188)* (1.+3.9*fresnel);
+    glazing += (.004+.003*trail)*smoothstep(.61,.96,pane.y);
     float rail = 1.-smoothstep(.008,.019,abs(pane.y-.55));
     outgoingLight = mix(glazing*contact,vec3(.18,.155,.119),rail);
+  } else if(vMapUv.y>.5 && vMapUv.y<.75 && vMapUv.x>.25 && vMapUv.x<.5) {
+    // Soft transmitted daylight through leaves and flower petals.
+    outgoingLight += diffuseColor.rgb * vec3(.20,.16,.17);
   }
   #include <opaque_fragment>
 `

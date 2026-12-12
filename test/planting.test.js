@@ -7,7 +7,7 @@ import {props} from '../src/props.js'
 
 test('tree meshes have valid faces, normals and cutout coordinates',()=>{
   const a=new T.Vector3(), b=new T.Vector3(), c=new T.Vector3()
-  for(const mesh of [frondMesh(),palmMesh(),sprayMesh()]) {
+  for(const mesh of [frondMesh(),frondMesh(true),palmMesh(),sprayMesh()]) {
     const {position,uv,normal}=mesh.attributes
     assert.ok(uv.array.every(v=>v>=0 && v<=1))
     for(let i=0;i<position.count;i++)
@@ -19,6 +19,20 @@ test('tree meshes have valid faces, normals and cutout coordinates',()=>{
       c.fromBufferAttribute(position,indices[i+2]).sub(a)
       assert.ok(b.cross(c).lengthSq()>1e-12,mesh.name)
     }
+  }
+})
+
+test('young fronds rise above the arch and older fronds drop below the crown',()=>{
+  for (const young of [false,true]){
+    const {position,uv}=frondMesh(young).attributes
+    const rib=[]
+    for(let i=0;i<position.count;i++)if(uv.getX(i)===.5)
+      rib.push(new T.Vector3().fromBufferAttribute(position,i))
+    rib.reverse()
+    assert.equal(rib[0].length(),0)
+    const tip=rib.at(-1)
+    if(young)assert.ok(tip.y>3 && tip.z<3.5)
+    else assert.ok(tip.y<-.75 && tip.z>4)
   }
 })
 
@@ -42,18 +56,21 @@ test('Air trims distant foliage and preserves three full crowns above the Hyde c
   camera.updateMatrixWorld()
   props(scene,height)
   const palm=scene.children.find(m=>m.geometry.name==='Date palm frond')
+  const spear=scene.children.find(m=>m.geometry.name==='Palm spear')
   const spray=scene.children.find(m=>m.geometry.name==='Broadleaf spray')
   const matrix=new T.Matrix4(),v=new T.Vector3()
   function sample(name){
     scene.userData.graphics={name}
     scene.onBeforeRender(null,scene,camera)
     const crowns=[0,0,0]
-    for(let i=0;i<palm.count;i++){
-      palm.getMatrixAt(i,matrix)
+    const shoots=[0,0,0]
+    for(const mesh of [palm,spear])for(let i=0;i<mesh.count;i++){
+      mesh.getMatrixAt(i,matrix)
       const {x,z}=v.setFromMatrixPosition(matrix)
       if(Math.abs(x)>14 || z<25 || z>49)continue
-      crowns[x<0?0:z<35?1:2]++
-      const p=palm.geometry.attributes.position
+      const counts=mesh===palm?crowns:shoots
+      counts[x<0?0:z<35?1:2]++
+      const p=mesh.geometry.attributes.position
       for(let j=0;j<p.count;j++){
         v.fromBufferAttribute(p,j).applyMatrix4(matrix)
         assert.ok(v.y-height(v.x,v.z)>4,'clearance above the hill')
@@ -61,11 +78,13 @@ test('Air trims distant foliage and preserves three full crowns above the Hyde c
         assert.ok(x<0?v.x<-.4:v.x>-.2,'clear view between palms')
       }
     }
-    return {crowns,fronds:palm.count,sprays:spray.count}
+    return {crowns,shoots,fronds:palm.count,sprays:spray.count,spears:spear.count}
   }
   const max=sample('max'),air=sample('air')
   assert.ok(max.crowns.every(n=>n>=36))
+  assert.ok(max.shoots.every(n=>n>=10))
   assert.deepEqual(air.crowns,max.crowns)
-  assert.ok(air.fronds<max.fronds && air.sprays<max.sprays)
+  assert.deepEqual(air.shoots,max.shoots)
+  assert.ok(air.fronds<max.fronds && air.sprays<max.sprays && air.spears<max.spears)
   assert.deepEqual(sample('max'),max)
 })

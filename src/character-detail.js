@@ -1,43 +1,8 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 
-// Small repeatable twill, with dirt at two larger scales. Linear intensity
-// multiplies the dyed vertex colors. The one map is shared across all joints.
-export function jacketMaterial() {
-  const size=128
-  const pixels=new Uint8Array(size*size*4)
-  let seed=9341
-  const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)-.5
-  function noise(n) {
-    const grid=Float32Array.from({length:n*n},random)
-    const tap=(x,y)=>grid[x%n+n*(y%n)]
-    return (x,y)=>{
-      const u=x*n/size,v=y*n/size,i=Math.floor(u),j=Math.floor(v)
-      const mix=T.MathUtils.lerp
-      return mix(mix(tap(i,j),tap(i+1,j),u-i),mix(tap(i,j+1),tap(i+1,j+1),u-i),v-j)
-    }
-  }
-  const blotch=noise(7), nap=noise(32)
-  for(let y=0;y<size;y++) for(let x=0;x<size;x++) {
-    const thread=(((x+y*2)%4)<2?9:-9)
-    const stain=blotch(x,y)
-    const light=202+thread+71*random()+109*nap(x,y)+53*stain
-    const p=(y*size+x)*4
-    pixels[p]=Math.min(255,light)
-    pixels[p+1]=Math.min(255,light-12*stain)
-    pixels[p+2]=Math.min(255,light-21*stain)
-    pixels[p+3]=255
-  }
-  const map=new T.DataTexture(pixels,size,size)
-  map.wrapS=map.wrapT=T.RepeatWrapping
-  map.minFilter=T.LinearMipmapLinearFilter
-  map.magFilter=T.LinearFilter
-  map.generateMipmaps=true
-  map.needsUpdate=true
-  return new T.MeshStandardMaterial({map,vertexColors:true,roughness:.72,color:new T.Color(1.29,1.29,1.29)})
-}
-
-export function portrait(head,skin,hair,{loft,oval,piping,shade,add}) {
+export function portrait(head,skin,hair,{loft,oval,piping,shade,add,finish}) {
+  finish('skin')
   // The jaw sits forward of the ear canal. Bring the eye sockets in below
   // the brows and leave space between cheek and temple for the sideburns.
   loft(head,skin,[
@@ -62,44 +27,74 @@ export function portrait(head,skin,hair,{loft,oval,piping,shade,add}) {
   oval(head,0x824638,0,.053,-.118,.065,.016,.014)
   piping(head,0x482320,.002,[[.035,.053,-.117],[0,.055,-.126],[-.035,.053,-.117]])
 
+  finish('curl')
   // Fade from bare nape to a dark crown. The back lies close to the skull.
   loft(head,hair,[
-    [.028,.108,.093,.027,0,.004,5.4],[.052,.161,.121,.038,0,.003,3.1],
+    [.021,.098,.087,.017,0,.007,9.4],[.052,.158,.116,.038,0,.006,4.7],
     [.083,.185,.145,.049,0,0,2.1],
     [.119,.208,.165,.045,0,0,1.85],[.151,.224,.204,.025,0,.004,1.25],
     [.185,.231,.254,.005,0,.006,1],[.223,.232,.253,.003],
     [.264,.191,.212],[.284,.124,.143]
   ],24)
   oval(head,hair,0,.254,-.006,.202,.112,.221)
-  // Stagger short curved locks in rings. Vary the root and tip radii so the
-  // highlights follow the flow of the hair without a row of identical curls.
-  for(let k=0;k<4;k++){
-    const count=22-5*k
-    for(let i=0;i<count;i++){
-      const a=(i+k*.47)*Math.PI*2/count
-      const r=.101-k*k*.0085
-      const y=.194+k*.026+Math.sin(i*17.33+k)*.011
-      const twist=.27*Math.cos(5.38*i)+.24
-      const point=(angle,radius,h)=>new T.Vector3(
-        radius*Math.cos(angle)+.014*k/3,h,1.12*radius*Math.sin(angle)-.012*k/3)
-      const path=new T.CatmullRomCurve3([
-        point(a-.12,r-.009,y-.032),point(a,r+.009,y),
-        point(a+twist*.47,r+.008,y+.021),point(a+twist,r-.009,y+.032)])
-      const lock=new T.TubeGeometry(path,5,.022+.004*Math.sin(a*7),5,false)
-      const p=lock.attributes.position
-      const vertex=new T.Vector3()
-      const highlights=[]
-      for(let j=0;j<p.count;j++) {
-        const t=Math.floor(j/6)/5
-        vertex.fromBufferAttribute(p,j).lerp(path.getPointAt(t),.67*t**4)
-        p.setXYZ(j,vertex.x,vertex.y,vertex.z)
-        highlights.push(.62+1.42*Math.sin(Math.PI*t)**2+.22*Math.cos(j*2.51))
+  add(head,hair,curls())
+}
+
+// Distribute locks over an ellipsoidal scalp, then sweep a tapering curl
+// through the tangent plane of each follicle. Thin paired strands at some
+// tips break up the hairline. Each lock shares the head material and draw.
+function curls(){
+  const pos=[],tones=[],idx=[]
+  const radial=new T.Vector3(),across=new T.Vector3(),up=new T.Vector3()
+  const root=new T.Vector3(),center=new T.Vector3(),vertex=new T.Vector3()
+  const count=94
+  for(let i=0;i<count;i++){
+    const a=i*2.399963
+    const h=(i+.5)/count, r=Math.sqrt(1-h*h)
+    const seed=Math.sin(13.94*i+2.9)
+    const phase=3*Math.sin(i*11.137)
+    radial.set(r*Math.cos(a),h,r*Math.sin(a))
+    across.set(-Math.sin(a),0,Math.cos(a))
+    up.crossVectors(across,radial)
+    root.set(radial.x*.11,.186+radial.y*.107,radial.z*.12-.004)
+    const coarse=.015+seed*.003
+    const length=.02+.006*Math.cos(3.2*i)
+    const twist=i%3===0?-1:1
+    for(let strand=0;strand<(i%3===0?2:1);strand++){
+      const sides=strand?3:5
+      for(let k=0;k<=6;k++){
+        const t=k/6
+        const curl=phase+twist*4.9*t
+        const rise=Math.sin(t*Math.PI)
+        const distance=(strand?.034:.027)*rise-.011+.005*seed
+        center.copy(root).addScaledVector(radial,distance)
+          .addScaledVector(across,length*Math.sin(curl)+.013*(t-.5))
+          .addScaledVector(up,.013*Math.cos(curl)+.031*(t-.5))
+        const radius=(strand?.0024:coarse)*(.56+.53*rise-.47*t*t)
+        const start=pos.length/3
+        for(let j=0;j<sides;j++){
+          const angle=(j+.5)*Math.PI*2/sides
+          const ct=Math.cos(angle),st=Math.sin(angle)
+          vertex.copy(center).addScaledVector(radial,radius*ct)
+            .addScaledVector(across,radius*st*Math.sin(curl))
+            .addScaledVector(up,radius*st*Math.cos(curl))
+          pos.push(vertex.x,vertex.y,vertex.z)
+          tones.push((.84+.26*seed)*(1.08+rise*(.92+.89*ct))*(strand?1.8:1))
+          if(k){
+            const m=start+j,n=start+(j+1)%sides
+            if(twist<0)idx.push(m-sides,m,n,m-sides,n,n-sides)
+            else idx.push(m-sides,n,m,m-sides,n-sides,n)
+          }
+        }
       }
-      lock.setAttribute('intensity',new T.Float32BufferAttribute(highlights,1))
-      lock.computeVertexNormals()
-      add(head,shade(hair,.86+.33*(i%4)),lock)
     }
   }
+  const g=new T.BufferGeometry()
+  g.setAttribute('position',new T.Float32BufferAttribute(pos,3))
+  g.setAttribute('intensity',new T.Float32BufferAttribute(tones,1))
+  g.setIndex(idx)
+  g.computeVertexNormals()
+  return g
 }
 
 export function roundedPanel(node,color,x,y,z,w,h,d,r,add,tilt=0){
@@ -108,50 +103,73 @@ export function roundedPanel(node,color,x,y,z,w,h,d,r,add,tilt=0){
   add(node,color,g.rotateZ(tilt).translate(x,y,z))
 }
 
-export function satchel(chest,{add,box,piping,shade}) {
-  const leather=0x473a31, edge=0x242325, brass=0xbb945e
+export function satchel(chest,{add,box,piping,shade,finish}) {
+  finish('hide')
+  const leather=0x4b4038, edge=0x272627, brass=0xceab71
   function panel(color,x,y,z,w,h,d,r) {
+    finish(color===brass?'hardware':'hide')
     if(r<=.004) {
       box(chest,color,...path([[x,y,z]])[0],w,h,d,.42)
     } else roundedPanel(chest,color,...path([[x,y,z]])[0],w,h,d,r,add,.42)
   }
   const path=points=>points.map(([x,y,z])=>[
-    -.042+x*Math.cos(.42)-y*Math.sin(.42),.183+x*Math.sin(.42)+y*Math.cos(.42),.185+z])
-  panel(edge,0,0,0,.315,.212,.119,.027)
-  panel(leather,0,0,.037,.291,.198,.097,.024)
+    -.048+x*Math.cos(.42)-y*Math.sin(.42),.166+x*Math.sin(.42)+y*Math.cos(.42),.175+z])
+  panel(edge,0,0,0,.298,.226,.113,.028)
+  panel(leather,0,0,.037,.292,.214,.097,.024)
   panel(edge,0,-.017,.075,.259,.148,.055,.017)
   // A soft envelope flap bows over its contents. Scuff exposed edges
   // while leaving the undercut around the fasteners dark.
-  const flap=new RoundedBoxGeometry(.272,.129,.026,3,.012)
-  const posFlap=flap.attributes.position
-  const wear=[]
-  for(let i=0;i<posFlap.count;i++){
-    const x=posFlap.getX(i)/.136,y=posFlap.getY(i)/.0645
-    const bow=(1-x*x)*(1-y*y)
-    posFlap.setZ(i,posFlap.getZ(i)+.013*bow)
-    wear.push(.88+.58*bow+.21*Math.sin(3*x+1.3*y)+.25*Math.abs(y)**8)
+  panel(0x332922,0,.021,.097,.277,.139,.018,.008)
+  const face=[],triangles=[],wear=[]
+  const cols=20,rows=11
+  for(let j=0;j<=rows;j++){
+    const v=j/rows
+    for(let i=0;i<=cols;i++){
+      const u=i/cols*2-1
+      const dome=(1-u*u)*Math.sin(v*Math.PI)
+      const roll=Math.sin(u*13+v*4)*Math.abs(u)**3
+      const crease=Math.exp(-(((v+.18*u-.66)/.11)**2))
+      const y=-.042+.13*v-.005*(1-u*u)*(1-v)
+      const z=.107+.016*dome+.002*roll-.002*crease
+      face.push(...path([[u*.134*(1-.05*(1-v)**8),y,z]])[0])
+      wear.push(.82+.53*dome+.32*Math.abs(u)**8+.21*roll-.23*crease)
+      if(i && j){
+        const k=j*(cols+1)+i
+        triangles.push(k-cols-2,k-cols-1,k,k-cols-2,k,k-1)
+      }
+    }
   }
-  flap.setIndex(Array.from({length:posFlap.count},(_,i)=>i))
+  const flap=new T.BufferGeometry()
+  flap.setAttribute('position',new T.Float32BufferAttribute(face,3))
   flap.setAttribute('intensity',new T.Float32BufferAttribute(wear,1))
-  add(chest,shade(leather,1.32),flap.rotateZ(.42).translate(...path([[0,.023,.097]])[0]))
-  panel(0x85654e,0,.078,.108,.253,.005,.005,.002)
+  flap.setIndex(triangles)
+  flap.computeVertexNormals()
+  add(chest,shade(leather,1.17),flap)
+  panel(0x85654e,0,.082,.111,.253,.004,.005,.002)
+  panel(edge,.128,.079,.041,.041,.072,.024,.005)
+  panel(brass,.128,.093,.059,.056,.023,.013,.002)
+  panel(edge,.128,.093,.063,.043,.012,.013,.002)
   panel(brass,-.132,.062,.082,.014,.021,.015,.003)
   panel(edge,-.134,.036,.09,.017,.049,.014,.003)
   panel(brass,-.134,.021,.1,.014,.009,.007,.003)
-  panel(brass,0,-.02,.12,.038,.009,.006,.002)
+  panel(brass,0,-.028,.116,.038,.009,.006,.002)
   for(const s of [-1,1]){
     panel(edge,s*.109,-.049,.097,.021,.067,.019,.004)
     panel(0x6c5744,s*.144,.035,.051,.018,.081,.012,.004)
     panel(brass,s*.144,.03,.059,.009,.012,.005,.002)
+    finish('hide')
     piping(chest,edge,.004,path([[s*.135,.06,.076],[s*.14,.01,.072],[s*.13,-.074,.068],[0,-.092,.069]]))
     panel(brass,s*.109,-.047,.108,.024,.012,.007,.002)
-    panel(brass,s*.112,.056,.111,.008,.008,.004,.002)
-    piping(chest,0x6e5744,.002,path([[s*.124,.07,.111],[s*.125,-.018,.112],[s*.112,-.032,.112],[0,-.033,.114]]))
+    panel(brass,s*.112,.056,.114,.009,.009,.006,.002)
+    finish('hide')
+    piping(chest,0x79604a,.00165,path([[s*.124,.07,.111],[s*.125,-.018,.112],[s*.112,-.036,.112],[0,-.038,.114]]))
+    piping(chest,0x19171a,.004,path([[s*.138,.064,.101],[s*.136,-.026,.104],[s*.114,-.043,.105],[0,-.047,.106]]))
   }
+  finish('twill')
   const strap=new T.CatmullRomCurve3([
-    [.001,.248,.225],[.067,.342,.171],[.105,.427,.167],[.15,.498,.175],[.181,.542,.083]
+    [-.009,.246,.222],[.054,.324,.179],[.102,.42,.171],[.15,.498,.175],[.181,.542,.083]
   ].map(p=>new T.Vector3(...p)))
-  const webbing=new T.TubeGeometry(strap,20,.032,8,false)
+  const webbing=new T.TubeGeometry(strap,20,.036,8,false)
   const pos=webbing.attributes.position
   for(let i=0;i<pos.count;i++) {
     const center=strap.getPointAt(Math.floor(i/9)/20)
@@ -171,8 +189,10 @@ export function satchel(chest,{add,box,piping,shade}) {
       return [p.x+s*.019,p.y-s*.011,p.z+.009]
     })
   }
-  box(chest,brass,.093,.397,.179,.071,.035,.016,-.49)
-  box(chest,edge,.093,.397,.182,.056,.021,.016,-.49)
+  finish('hardware')
+  box(chest,brass,.101,.404,.184,.075,.036,.016,-.49)
+  finish('twill')
+  box(chest,edge,.101,.404,.187,.06,.022,.016,-.49)
 }
 
 // The last is wider at the ball of the foot. Pinch the inner arch, flatten

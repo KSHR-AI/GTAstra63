@@ -9,6 +9,25 @@ import { clearance } from '../src/traffic.js'
 
 const hand=(actor,side)=>actor.getObjectByName('fore'+side).localToWorld(new Vector3(0,-.337,0))
 
+test('hero surfaces share a material and stay within one draw per visible joint',()=>{
+  const actor=person()
+  const materials=new Set(),finishes=new Set()
+  let draws=0
+  actor.traverseVisible(node=>{
+    if(!node.isMesh)return
+    draws++
+    materials.add(node.material)
+    const {surface,position,normal}=node.geometry.attributes
+    assert.equal(surface.count,position.count)
+    assert.ok(surface.normalized && surface.itemSize===4)
+    assert.ok(position.array.every(Number.isFinite) && normal.array.every(Number.isFinite))
+    for(let i=0;i<surface.count;i++)finishes.add(surface.getX(i))
+  })
+  assert.equal(draws,13)
+  assert.equal(materials.size,1)
+  assert.ok(finishes.size>=7)
+})
+
 test('driver fits the coupe with hands on the wheel and feet above the floor',()=>{
   const actor=person()
   actor.position.set(-.4,-.04,.18)

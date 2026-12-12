@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 import { car } from '../src/car.js'
 import { axle, radius, track } from '../src/car-model.js'
+import { streetReflections } from '../src/reflections.js'
+import { height } from '../src/street-surface.js'
 
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,`${a} differs from ${b}`)
 
@@ -48,6 +50,34 @@ test('the hero reflection probe affects all polished parts without changing traf
     if(node.isMesh && node.material.isMeshStandardMaterial)assert.equal(node.material.envMap,cube)
   })
   for(const material of traffic.userData.reflectionMaterials)assert.equal(material.envMap,null)
+})
+
+test('the road under the coupe reflects the same hill and texture across probe moves',()=>{
+  const scene=new T.Scene()
+  scene.fog=new T.Fog(0xffffff)
+  scene.userData.sunDirection=new T.Vector3(1,1,1)
+  scene.userData.graphics={name:'max'}
+  const road=new T.Mesh(new T.PlaneGeometry(),new T.MeshBasicMaterial({map:new T.Texture()}))
+  road.name='asphalt'
+  scene.add(new T.DirectionalLight(),road)
+  const obj=car()
+  const hero={obj,p:obj.position}
+  let surface
+  const renderer={
+    domElement:new EventTarget(),extensions:{has:()=>false},coordinateSystem:T.WebGLCoordinateSystem,
+    getRenderTarget:()=>null,setRenderTarget(){},
+    render(local){surface=local.children.find(node=>node.material?.map===road.material.map)}
+  }
+  const reflect=streetReflections(renderer,scene,new T.PerspectiveCamera(),[hero])
+  for(const z of [0,72]){
+    hero.p.set(0,height(0,z),z)
+    reflect(hero)
+    const {position,uv}=surface.geometry.attributes
+    const centre=(position.count-1)/2
+    assert.equal(position.getY(centre),Math.fround(height(0,z)))
+    close(uv.getX(centre),0)
+    close(uv.getY(centre),z)
+  }
 })
 
 test('steering and sprung roll preserve independent wheel contact heights',()=>{
@@ -128,21 +158,26 @@ test('registrations follow vehicle IDs without duplicating the body mesh',()=>{
   assert.equal(car(0x91542f,1,1).userData.plate,models[1].userData.plate)
 })
 
-test('sedan and wagon retain their profiles in one distant draw within the vehicle budget',()=>{
-  for(const variant of [1,2]) {
+test('all three body styles retain their profiles and material batches within the vehicle budget',()=>{
+  for(const variant of [0,1,2]) {
     const [near,far]=car(0xffffff,variant).levels.map(level=>level.object)
-    let triangles=0
+    let triangles=0, draws=0
     near.traverse(node=>{
-      if(node.isMesh)triangles+=node.geometry.index.count/3*(node.isInstancedMesh?node.count:1)
+      if(!node.isMesh)return
+      assert.ok(!Array.isArray(node.material))
+      draws++
+      triangles+=node.geometry.index.count/3*(node.isInstancedMesh?node.count:1)
     })
+    assert.ok(draws<=9)
     assert.ok(triangles<25000)
     assert.ok(far.isMesh && far.geometry.index.count/3<3000)
     const roofHeight=object=>new T.Box3().setFromObject(object,true).max.y
     const roof=roofHeight(near)
     assert.ok(Math.abs(roof-roofHeight(far))<.02)
-    assert.ok(variant===2 ? roof>1.62 : roof>1.47 && roof<1.53)
+    const [low,high]=[[1.39,1.43],[1.47,1.53],[1.62,1.68]][variant]
+    assert.ok(roof>low && roof<high)
     const rearGlass=near.getObjectByName('Cabin').children.find(m=>m.material.transparent)
     const rear=new T.Box3().setFromObject(rearGlass,true).max.z
-    assert.ok(variant===2 ? rear>1.95 : rear<1.7)
+    assert.ok(Math.abs(rear-[1.50,1.66,2][variant])<.035)
   }
 })

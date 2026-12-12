@@ -1,8 +1,9 @@
 import * as T from 'three'
-import { driverPose } from './driver-pose.js'
+import { driverPose,holdRail } from './driver-pose.js'
 import { strideTracker } from './player-stride.js'
-import { garment } from './character-cloth.js'
-import { jacketMaterial, portrait, satchel, roundedPanel, sneaker, bareHand } from './character-detail.js'
+import { garment, cargoPocket } from './character-cloth.js'
+import { jacketMaterial, surfaces } from './character-surface.js'
+import { portrait, satchel, roundedPanel, sneaker, bareHand } from './character-detail.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 // Each joint gets one mesh. Copies of a pedestrian share geometry and material.
@@ -10,7 +11,7 @@ const femur=.438, tibia=.426, sole=.086
 const models = new Map()
 const fabric = new T.MeshStandardMaterial({vertexColors:true, roughness:.84})
 const wardrobe = [
-  [0xb14a2d, 0x343c4b, 0xbe7955, 0x271d1b],
+  [0xa94428, 0x353b49, 0xbe7955, 0x241a19],
   [0xe6ae3a, 0x33425c, 0x794435, 0x251819],
   [0x486c87, 0x262b38, 0xe3ac89, 0xad7544],
   [0x328476, 0x56453e, 0xbb8262, 0x261919],
@@ -34,24 +35,30 @@ function model(id) {
     parent.add(node)
     return node
   }
+  let finish=surfaces.cotton
   function add(node,color,g) {
     const c = new T.Color(color)
     const colors = new Float32Array(g.attributes.position.count*3)
     const position=g.attributes.position
     const uv=hero?new Float32Array(position.count*2):null
+    const surface=hero?new Uint8Array(position.count*4):null
     for(let i=0;i<position.count;i++) {
       const intensity=g.attributes.intensity?.getX(i)??1
       colors[3*i]=c.r*intensity
       colors[3*i+1]=c.g*intensity
       colors[3*i+2]=c.b*intensity
       if(hero) {
-        uv[2*i]=(position.getX(i)+.72*position.getZ(i))*5
-        uv[2*i+1]=(position.getY(i)-.35*position.getZ(i))*5
+        for(let j=0;j<4;j++)surface[i*4+j]=Math.round(255*finish[j])
+        uv[2*i]=(position.getX(i)+.72*position.getZ(i))*3.55
+        uv[2*i+1]=(position.getY(i)-.35*position.getZ(i))*3.55
       }
     }
     g.setAttribute('color',new T.BufferAttribute(colors,3))
     g.deleteAttribute('intensity')
-    if(hero) g.setAttribute('uv',new T.BufferAttribute(uv,2))
+    if(hero){
+      g.setAttribute('uv',new T.BufferAttribute(uv,2))
+      g.setAttribute('surface',new T.BufferAttribute(surface,4,true))
+    }
     else g.deleteAttribute('uv')
     if(!parts.has(node)) parts.set(node,[])
     parts.get(node).push(g)
@@ -96,25 +103,27 @@ function model(id) {
   function oval(node,color,x,y,z,w,h,d,rz=0) {
     add(node,color,new T.SphereGeometry(.5,hero&&w>.05?12:8,hero&&w>.05?8:5).scale(w,h,d).rotateZ(rz).translate(x,y,z))
   }
-  const tailor={loft,oval,piping,shade,add,box}
+  const tailor={loft,oval,piping,shade,add,box,finish(kind){finish=surfaces[kind]}}
   const hips=bone(root,'hips',0,femur+tibia+sole)
   const chest=bone(hips,'chest')
   const head=bone(chest,'head',0,.625,-.022)
   head.scale.set(.82,.825,.87)
   chest.scale.set(.94,1,.95)
+  finish=surfaces.twill
   if(hero) loft(hips,shade(pants,.79),[
     [-.082,.208,.17,.006],[-.06,.322,.226,.014],[-.009,.37,.262,.006],
     [.043,.376,.248,.007],[.103,.346,.236]
   ],20)
   else oval(hips,pants,0,.012,.012,.36,.232,.26)
+  finish=surfaces.cotton
   cloth(chest,coat,hero?[
     [.018,.424,.324,0,0,.003,.73],[.063,.416,.324,0,0,.012,.79],
     [.079,.437,.324,0,0,.012],[.102,.418,.316,0,0,.015,.85],
     [.14,.432,.329,0,0,.018,1.12],[.159,.419,.304,0,0,.019,.78],
-    [.225,.409,.296,0,0,.014,.95],[.26,.439,.308,0,0,.017,.86],
-    [.279,.436,.321,0,0,.016],[.31,.454,.312,0,0,.014,.88],
-    [.389,.51,.341,0,0,.007],[.414,.514,.322,0,0,.004,.82],
-    [.421,.518,.338],[.469,.541,.33],[.507,.514,.309],[.533,.437,.27],[.55,.347,.219],
+    [.225,.396,.296,0,0,.014,.95],[.26,.413,.308,0,0,.017,.86],
+    [.279,.419,.321,0,0,.016],[.31,.44,.312,0,0,.014,.88],
+    [.389,.497,.341,0,0,.007],[.414,.506,.322,0,0,.004,.82],
+    [.421,.512,.338],[.469,.525,.33],[.507,.487,.309],[.533,.408,.27],[.56,.316,.221],
     [.57,.217,.193]
   ]:[
     [.015,.38,.28],[.056,.422,.314],[.088,.442,.333],[.11,.436,.31],
@@ -126,11 +135,13 @@ function model(id) {
     [.002,.446,.34,0,0,.004,.69],[.029,.448,.342,0,0,.006],
     [.035,.448,.339,0,0,.006,1.32],[.046,.423,.322,0,0,.006,.72]
   ]:[[.014,.387,.29],[.055,.429,.315]])
+  finish=surfaces.skin
   loft(chest,skin,hero?[
-    [.526,.161,.16],[.607,.158,.161,-.011,0,0,.79],[.68,.146,.167,-.016,0,0,.63]
+    [.526,.16,.16],[.607,.143,.157,-.011,0,0,.79],[.68,.137,.16,-.016,0,0,.63]
   ]:[[.526,.161,.16],[.66,.155,.16,-.021]])
   if(hero) {
     portrait(head,skin,hair,tailor)
+    finish=surfaces.cotton
     for(const s of [-1,1]) {
       piping(chest,white,.004,[[s*.065,.506,-.146],[s*.056,.447,-.168],[s*.058,.337,-.162]])
     }
@@ -150,10 +161,10 @@ function model(id) {
     }
     // Soft hood with a rolled edge and recessed lining.
     add(chest,shade(coat,.94),garment(chest,[
-      [.441,.104,.073,.171,0,.006,.46],[.46,.204,.109,.177,0,.008,.81],
+      [.435,.091,.066,.177,0,.006,.4],[.453,.176,.105,.182,0,.008,.71],
       [.481,.306,.136,.153,0,.011],[.505,.33,.166,.134,0,.014,.61],
       [.524,.358,.191,.128,0,.012,1.12],[.541,.351,.257,.072,0,.009,.62],
-      [.564,.359,.312,.06,0,.011,1.22],[.581,.334,.289,.055,0,.009,.67],
+      [.564,.341,.312,.06,0,.011,1.22],[.581,.318,.289,.055,0,.009,.6],
       [.599,.325,.311,.039,0,.009,1.24],[.621,.286,.274,.041,0,.008],
       [.625,.24,.216,.03,0,.003,.48]
     ],'hood'))
@@ -187,6 +198,7 @@ function model(id) {
     const thigh=bone(hips,'thigh'+s,.093*s,0)
     const shin=bone(thigh,'shin'+s,0,-femur)
     const foot=bone(shin,'foot'+s,0,-tibia)
+    finish=surfaces.twill
     cloth(thigh,pants,hero?[
       [-.484,.114,.108],[-.461,.139,.151,0,0,.004,.79],[-.423,.15,.17,0,0,.007],
       [-.389,.154,.173,-.006,0,.01,.82],[-.377,.156,.181,-.006,0,.009],
@@ -210,26 +222,28 @@ function model(id) {
       loft(foot,dark,[[-.052,.14,.309,-.055],[-.014,.137,.291,-.049],
         [.037,.135,.175,-.007],[.075,.123,.144]])
     }else{
+      finish=surfaces.rubber
       sneaker(foot,s,tailor)
+      finish=surfaces.twill
       piping(thigh,shade(pants,.56),.003,[[s*.09,-.062,.032],[s*.084,-.247,.014],[s*.073,-.39,.02]])
-      oval(thigh,0x968370,s*.116,-.177,.029,.008,.014,.014)
       loft(shin,shade(pants,.52),[[-.399,.111,.119],[-.368,.124,.133]])
-      roundedPanel(thigh,shade(pants,.78),s*.085,-.215,.021,.044,.161,.157,.017,add)
-      roundedPanel(thigh,shade(pants,1.18),s*.09,-.163,.021,.047,.055,.172,.013,add)
+      cargoPocket(thigh,s,pants,tailor)
     }
     const arm=bone(chest,'arm'+s,s*.248,.481)
     const fore=bone(arm,'fore'+s,0,-.306)
+    finish=surfaces.cotton
     cloth(arm,coat,hero?[
       [-.36,.094,.107],[-.329,.138,.149,0,0,.006,.8],
       [-.304,.147,.153,0,0,.009],[-.283,.139,.143,0,0,.01,.71],
-      [-.254,.155,.165,0,0,.014],[-.231,.151,.151,0,0,.012,.81],
-      [-.194,.16,.169,0,0,.008],[-.099,.166,.181,0,0,.011,.86],
-      [-.05,.175,.188,0,0,.005],[0,.16,.178,0,-s*.008],[.03,.143,.151,0,-s*.022],[.052,.103,.108,0,-s*.037],[.062,.067,.064,0,-s*.051]
+      [-.254,.148,.16,0,.005*s,.011],[-.231,.146,.157,0,.005*s,.01,.83],
+      [-.194,.153,.167,0,.002*s,.008],[-.099,.16,.177,0,-.005*s,.009,.86],
+      [-.05,.166,.184,0,-s*.009,.005],[0,.151,.178,0,-s*.017],
+      [.026,.136,.15,0,-s*.032],[.044,.112,.128,0,-s*.052],[.062,.085,.074,0,-s*.067]
     ]:[[-.365,.109,.119],[-.309,.146,.149],[-.281,.138,.143],[-.233,.154,.159],
       [-.103,.16,.183],[-.011,.157,.173],[.039,.103,.117],[.053,.038,.05]])
     cloth(fore,coat,hero?[
-      [-.243,.098,.11],[-.226,.135,.139,0,0,.005,.86],
-      [-.191,.136,.138,0,0,.012],[-.172,.119,.128,0,0,.012,.75],
+      [-.243,.094,.107],[-.226,.119,.128,0,0,.005,.83],
+      [-.193,.13,.134,0,0,.011],[-.172,.119,.128,0,0,.009,.75],
       [-.133,.133,.141,0,0,.009],[-.11,.13,.139,0,0,-.006,.78],
       [-.087,.151,.156,0,0,-.009],[-.065,.14,.146,0,0,-.011,.68],
       [-.038,.146,.155,0,0,-.009],[.011,.144,.144]
@@ -238,19 +252,22 @@ function model(id) {
     loft(fore,shade(coat,.45),[[-.273,.095,.099],[-.23,.112,.117]])
     if(!hero) oval(fore,skin,0,-.313,-.008,.099,.147,.105)
     else {
+      finish=surfaces.skin
       bareHand(fore,s,skin,tailor)
+      finish=surfaces.cotton
       piping(arm,shade(coat,.48),.003,[[s*.045,-.026,.079],[s*.047,-.136,.072],[s*.044,-.239,.066],[s*.04,-.304,.065]])
       piping(fore,shade(coat,.47),.003,[[s*.04,-.012,.067],[s*.037,-.127,.058],[s*.025,-.214,.067]])
       loft(fore,shade(coat,.7),[[-.264,.095,.102],[-.257,.104,.11]])
       if(s===-1) {
-        box(arm,dark,-.076,-.129,0,.018,.078,.087)
-        box(arm,white,-.084,-.126,0,.008,.015,.062)
-        box(arm,white,-.084,-.146,-.013,.008,.009,.036)
+        box(arm,dark,-.071,-.129,0,.017,.078,.087)
+        box(arm,white,-.078,-.126,0,.008,.015,.062)
+        box(arm,white,-.078,-.146,-.013,.008,.009,.036)
         loft(fore,dark,[[-.289,.107,.118],[-.259,.112,.12]])
         roundedPanel(fore,dark,-.051,-.273,0,.019,.045,.048,.007,add)
         box(fore,0x426373,-.059,-.273,0,.005,.034,.039)
       }
     }
+    finish=surfaces.rubber
     if(s===1){
       const fx=bone(fore,'emitter',0,-.317,-.058)
       box(fx,0x232839,0,-.062,0,.074,.211,.08)
@@ -294,7 +311,7 @@ export function person(variant=0) {
     const wheel=tracker && sit?(contact?.cabin??root.parent)?.getObjectByName('Steering wheel'):null
     const steer=wheel?clamp(wheel.rotation.z,-1,1)*sit:0
     const walking=!jumping && !aiming && !(sit || latch || contact)
-    const actual=tracker?tracker.advance(dt,Math.abs(speed),walking):Math.abs(speed)
+    const actual=tracker?tracker.advance(dt,Math.abs(speed),walking&&!root.userData.rail):Math.abs(speed)
     if(tracker && (restart || (tracker.reset && !actual)))pace=actual
     pace=(contact || sit || latch)?0:T.MathUtils.damp(pace,actual,actual?20:13,dt)
     const turn=(tracker?.turn??0)*(1-approach)
@@ -307,7 +324,7 @@ export function person(variant=0) {
     const period=1.02-.44*run-.22*sprint
     const distance=tracker?Math.max(.56,pace*period):pace*period
     const advance=tracker?Math.min(3.6,actual/distance)*(jumping?0:1-sit-latch):stride/period
-    if(tracker?.departing)phase=.5+(actual<2?.18:.072)
+    if(tracker?.departing)phase=actual<2?.18:.072
     phase=(phase+dt*advance)%1
     // Shorten the stance at speed instead of capping step length, which
     // would skid the planted shoe. A cubic swing matches velocity at both ends.
@@ -317,14 +334,15 @@ export function person(variant=0) {
     const wave=Math.cos(cycle)
     const breath=Math.sin(time*2.8+id)*.011
     const bounce=Math.cos((phase-stance*.5)*4*Math.PI)
-    const idle=tracker && walking?(1-moving)*(1-approach):0
-    const twist=wave*stride*.105+idle*(-.088+.027*Math.sin(time*1.5))
+    const idle=tracker && walking?Math.max(1-moving,tracker.leavingStance)*(1-approach):0
+    const twist=wave*stride*.105+idle*(.094+.023*Math.sin(time*1.5))*Math.max(0,1-Math.abs(turn))
     hips.rotation.y=turn+twist
+    hips.position.x=-.009*idle
     const hipTravel=.093*Math.sin(twist)
     const pivot=Math.sin(grade)*.65
     const clearance=sole/Math.cos(grade)
     let height=femur+tibia+sole-.003+stride*(-.058+.036*bounce+run*(-.012-.081*bounce))
-    height-=idle*(.017+.004*Math.cos(time*2.8))
+    height-=idle*(.022+.003*Math.cos(time*2.8))
     for(const leg of limbs){
       const t=(phase+(leg.s<0?.5:0))%1
       const swing=clamp((t-stance)/(1-stance),0,1)
@@ -345,6 +363,7 @@ export function person(variant=0) {
       }
       const target=leg.step+pivot
       leg.forward=target-leg.s*hipTravel
+      leg.plantX=leg.s*(.093+.019*idle)
       leg.roll=0
       if(tracker && root.userData.ground && (walking || contact?.progress<.1)){
         tracker.place(leg,target,root.userData.ground)
@@ -375,7 +394,7 @@ export function person(variant=0) {
     chest.rotation.x=lerp(lerp(-.035-run*.14-sprint*.086-grade*stride*.43+breath,-.33,latch),.112,sit)-.53*tuck
     chest.rotation.y=aiming?.16-hips.rotation.y:-twist*2.32-turn*.32
     chest.rotation.z=-.048*stride*Math.sin(cycle)-side*.15*tuck+
-      idle*(.033+.014*Math.sin(time*1.5))+.064*clamp(turn,-1,1)
+      idle*(-.022+.011*Math.sin(time*1.5))+.064*clamp(turn,-1,1)
     if(contact){
       const lean=smoothstep(contact.close,0,.32)*(1-smoothstep(contact.close,.58,.92))
       chest.rotation.z-=side*.279*lean
@@ -416,19 +435,24 @@ export function person(variant=0) {
           solePitch-=.147*clearConsole
         }
       }
+      // Sink onto the weight-bearing leg in the resting stance. The
+      // ankles stay on the contact plane even as the pelvis moves across.
+      const lateral=idle*(s*.019+.009)
+      const tilt=idle?Math.atan2(lateral,drop):0
+      if(idle)drop=Math.hypot(drop,lateral)
       const bend=Math.acos(clamp((drop**2+step**2-femur**2-tibia**2)/(2*femur*tibia),-1,1))
       const knee=Math.atan2(tibia*Math.sin(bend),femur+tibia*Math.cos(bend))
       const angle=Math.atan2(step,drop)+knee
-      thigh.rotation.set(jumping?(s>0?1.16:.06):angle,-twist-s*spread,0,'YXZ')
+      thigh.rotation.set(jumping?(s>0?1.16:.06):angle,-twist-s*spread,tilt,'YZX')
       shin.rotation.x=jumping?-.94:-bend
-      foot.rotation.x=jumping?-.34:solePitch-angle+bend
-      foot.rotation.z=roll
+      if(tracker)foot.rotation.set(jumping?-.34:solePitch-angle+bend,-s*idle*(s<0?.19:.072),roll-tilt,'XZY')
+      else foot.rotation.x=jumping?-.34:solePitch-angle+bend
       const grasp=outer?latch:0
-      const swing=jumping?s*.72:-.119-wave*s*stride*(.363+run*.43)-.24*run+s*idle*.12
-      arm.rotation.z=s*lerp(.112+.042*stride+breath+.012*idle*s,.026,grasp+sit)
+      const swing=jumping?s*.72:-.119-wave*s*stride*(.363+run*.43)-.24*run-s*idle*.154
+      arm.rotation.z=s*lerp(.112+.042*stride+breath+(.017+.009*s)*idle,.026,grasp+sit)
       arm.rotation.x=lerp(lerp(swing,.446,grasp),.77,sit)
       fore.rotation.x=lerp(lerp(.243+.91*run+stride*(.16-.12*s*wave),.787,grasp),.816,sit)
-      fore.rotation.z=-s*(.115*grasp+.27*sit)
+      fore.rotation.z=-s*(.115*grasp+.27*sit+.092*idle)
       if(contact){
         arm.rotation.x+=.79*tuck
         arm.rotation.z+=s*.23*tuck
@@ -440,6 +464,7 @@ export function person(variant=0) {
         fore.rotation.x=.09
       }
     }
+    if(root.userData.rail)holdRail(chest,limbs,root.userData.rail)
     if(tracker && (contact || wheel))driverPose(hips,chest,limbs,side,contact,wheel)
   }
   root.userData={animate,muzzle}

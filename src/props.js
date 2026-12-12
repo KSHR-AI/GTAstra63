@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {staticView} from './visibility.js'
 import {planting} from './planting.js'
 import {garden} from './garden.js'
 import {record} from './obstacles.js'
@@ -20,13 +21,14 @@ function paint(w,h,draw) {
 
 // Keep a single draw per mesh type. Cache half-blocks of static matrices
 // and repack only when a block enters or leaves the view or shadow volume.
-function streetBatches(scene,height) {
+function streetBatches(scene) {
   const matte=new T.MeshLambertMaterial()
   const transform=new T.Object3D()
   const builders=[],cells=new Map()
-  const frustum=new T.Frustum(), view=new T.Matrix4()
+  const view=staticView(scene), bounds=new T.Box3()
   function batch(geometry,material=matte,cast=true,distance=Infinity) {
     const groups=new Map()
+    geometry.computeBoundingBox()
     let count=0
     builders.push(()=>{
       const mesh=new T.InstancedMesh(geometry,material,count)
@@ -53,8 +55,11 @@ function streetBatches(scene,height) {
         let changed=false
         for(const block of blocks){
           const limit=block.distance*scale
-          const pass=!block.cell.visible || block.cell.distanceSq>=limit*limit ? 0 :
-            cast && block.cell.near ? 1 : 2
+          const {cell,box}=block
+          const reflect=!air && mesh.userData.streetReflection && cell.near
+          const pass=cell.distanceSq>=limit*limit ? 0 :
+            cast && cell.near && view.shadow?.intersectsBox(box) ? 1 :
+            (reflect || view.intersectsBox(box)) ? 2 : 0
           if(pass!==block.pass){changed=true;block.pass=pass}
         }
         if(!changed)return
@@ -83,14 +88,16 @@ function streetBatches(scene,height) {
       transform.updateMatrix()
       const cx=Math.floor(x/30)*30+15,cz=Math.floor(z/30)*30+15
       const key=cx+1024*cz
-      if(!cells.has(key))cells.set(key,{
-        sphere:new T.Sphere(new T.Vector3(cx,height(cx,cz)+5,cz),29)
-      })
+      if(!cells.has(key))cells.set(key,{x:cx,z:cz})
       const bucket=key*2+Number(detail)
       if(!groups.has(bucket))groups.set(bucket,{
-        cell:cells.get(key),distance:detail?138:distance,matrices:[],colors:[]
+        cell:cells.get(key),box:new T.Box3(),distance:detail?138:distance,matrices:[],colors:[]
       })
       const block=groups.get(bucket)
+      // Include the maximum breeze displacement of the animated leaf tips.
+      bounds.copy(geometry.boundingBox)
+      if(material.alphaTest)bounds.expandByScalar(.1)
+      block.box.union(bounds.applyMatrix4(transform.matrix))
       transform.matrix.toArray(block.matrices,block.matrices.length)
       new T.Color(color).toArray(block.colors,block.colors.length)
       count++
@@ -101,12 +108,10 @@ function streetBatches(scene,height) {
     const updates=builders.map(build=>build())
     scene.onBeforeRender=function(renderer,scene,camera,...rest){
       previous.call(this,renderer,scene,camera,...rest)
-      frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
       for(const cell of cells.values()){
-        const {x,z}=cell.sphere.center
+        const {x,z}=cell
         cell.distanceSq=(x-camera.position.x)**2+(z-camera.position.z)**2
         cell.near=cell.distanceSq<105**2
-        cell.visible=cell.near || frustum.intersectsSphere(cell.sphere)
       }
       const air=scene.userData.graphics?.name==='air'
       for(const update of updates)update(air)
@@ -119,7 +124,7 @@ function streetBatches(scene,height) {
 export function props(scene,height) {
   let seed=63
   const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
-  const {batch,install}=streetBatches(scene,height)
+  const {batch,install}=streetBatches(scene)
   const box=batch(new T.BoxGeometry())
   const post=batch(new T.CylinderGeometry(.5,.5,1,9))
   const cone=batch(new T.CylinderGeometry(.25,.5,1,8,1,true))

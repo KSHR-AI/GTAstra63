@@ -9,7 +9,7 @@ import {
 export function streetGeometry(parks) {
   const batches = new Map()
   function grid(kind, xs, zs, point, flip) {
-    if(!batches.has(kind)) batches.set(kind,{pos:[],uv:[],indices:[],paintUV:[],tones:[]})
+    if(!batches.has(kind)) batches.set(kind,{pos:[],uv:[],indices:[],detailUV:[],tones:[]})
     const {pos,uv,indices,tones} = batches.get(kind)
     const stride = xs.length
     for(let j=0;j<zs.length;j++) for(let i=0;i<stride;i++) {
@@ -34,7 +34,12 @@ export function streetGeometry(parks) {
         // so chipping follows its edges on either street orientation.
         const across=w<d ? (u-left)/w : (v-front)/d
         const along=w<d ? v : u
-        batches.get(kind).paintUV.push(across,along+.68*x+.37*z)
+        batches.get(kind).detailUV.push(across,along+.68*x+.37*z)
+      }
+      if(kind==='patch'){
+        // Asphalt aggregate stays at road scale even on a long trench.
+        batches.get(kind).detailUV.push((u-left)/w,(v-front)/d)
+        return [u,v,h]
       }
       return [u,v,h,local?(u-left)/w:u,local?(v-front)/d:v]
     })
@@ -196,18 +201,18 @@ export function streetGeometry(parks) {
   function markings(i,j) {
     for(const sign of [-1,1]){
       if(i<270){
-        rect('yellow',i+30+sign*.17,j===-270?j+1:j,.12,j===-270?33:35,.007)
+        rect('yellow',i+30+sign*.086,j===-270?j+1:j,.12,j===-270?33:35,.007)
         rect('white',i+30+sign*5.8,j===-270?j+1:j,.1,j===-270?33:35,.007)
         if(j>-270 || sign>0) rect('white',i+30+sign*3,j+sign*17.6,5.5,.32,.007)
       }
       if(j<270){
         // Leave a break in the lane divider across the garden drives.
         if(i===-30 && j>=-150 && j<=-30) {
-          for(const side of [-1,1]) for(const [kind,offset] of [['yellow',.17],['white',5.8]]) {
+          for(const side of [-1,1]) for(const [kind,offset] of [['yellow',.086],['white',5.8]]) {
             rect(kind,i+side*11.25,j+30+sign*offset,12.5,.12,.007)
           }
         } else {
-          rect('yellow',i,j+30+sign*.17,35,.12,.007)
+          rect('yellow',i,j+30+sign*.086,35,.12,.007)
           rect('white',i,j+30+sign*5.8,35,.1,.007)
         }
         rect('white',i-sign*17.6,j+30+sign*3,.32,5.5,.007)
@@ -234,7 +239,12 @@ export function streetGeometry(parks) {
   }
   // Service cut through the older surface at the crest.
   // A smaller utility lid fits between the two steel channels.
-  rect('cover',-2.62,73.55,.59,.59,.011,true)
+  const lid=Array.from({length:49},(_,i)=>i*Math.PI/24)
+  grid('cover',lid,[[.005,.01],[.204,.01],[.22,.008],[.237,.014],[.25,.014],[.282,.007],[.297,.006]],
+    (angle,[r,h])=>{
+      const x=r*Math.cos(angle), z=r*Math.sin(angle)
+      return [-2.62+x,73.55+z,h,.5+x/.59,.5+z/.59]
+    })
   rect('patch',-4.86,71.4,1.18,5.7,.004,true)
   // A narrower recessed cable channel lies between two polished rail heads.
   // Keep the bottom of the recess above the crossing paint.
@@ -242,21 +252,24 @@ export function streetGeometry(parks) {
   for(const side of [-1,1]) for(const x of [2.25,3,3.75]) {
     if(x===3) {
       grid('rail',[-1,-.39,-.32,.32,.39,1],trackRows,(u,z)=>
-        [side*x+u*.062,z,Math.abs(u)<.39 ? .009 : .014,u*.5+.5,z/12])
+        [side*x+u*.062,z,Math.abs(u)<.39 ? .009 : Math.abs(u)===1 ? .011 : .014,u*.5+.5,z/12])
     } else {
       const inside=side*Math.sign(3-x)
-      grid('rail',[-.08,.017,.056,.08],trackRows,(u,z)=>
-        [side*x+inside*u,z,u===.056 ? .009 : .014,u<.056?(u+.08)*3.1:.62+(u-.056)*15,z/12])
+      // A rounded rail crown breaks up the reflection. The running line
+      // and the cable channel retain the original track gauge.
+      const crown=[[-.08,.009,.0],[-.039,.013,.14],[0,.014,.26],[.017,.012,.31],
+        [.024,.009,.37],[.056,.009,.64],[.08,.012,.98]]
+      grid('rail',crown,trackRows,([d,h,u],z)=>[side*x+inside*d,z,h,u,z/12])
     }
   }
   const result = new Map()
-  for(const [kind,{pos,uv,indices,paintUV,tones}] of batches) {
+  for(const [kind,{pos,uv,indices,detailUV,tones}] of batches) {
     const geometry = new T.BufferGeometry()
     geometry.setAttribute('position',new T.Float32BufferAttribute(pos,3))
     geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
     if(tones.length) geometry.setAttribute('color',new T.Uint8BufferAttribute(tones,3,true))
-    if(paintUV.length) {
-      geometry.setAttribute('uv1',new T.Float32BufferAttribute(paintUV,2))
+    if(detailUV.length) geometry.setAttribute('uv1',new T.Float32BufferAttribute(detailUV,2))
+    if(kind==='white'||kind==='yellow') {
       // Paint wears fastest where the two tire paths cross a stop bar or
       // zebra stripe. Bake the fade at vertices once, before traffic starts.
       const tone=new Uint8Array(pos.length)

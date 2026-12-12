@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {height} from './street-surface.js'
 
 // Capture the actual neighbourhood from roof height. The normal scene's
 // environment still supplies diffuse bounce and the wide roughness lobes.
@@ -9,8 +10,15 @@ const radiance = T.ShaderChunk.envmap_physical_pars_fragment.replace(
   `vec3 base = envMapColor.rgb * envMapIntensity;
    if (streetWeight <= 0. || roughness > .56) return base;
    vec3 point = cameraPosition - (vec4(vViewPosition,0.) * viewMatrix).xyz;
+   // Parallax matters most for the road just outside the rocker panels.
+   // A roof-height probe would otherwise reflect the lane lines several
+   // metres too far away. Fade to the street radius near the horizon.
    float span = mix(16.,80.,smoothstep(.35,.95,reflectVec.y));
-   float lod = clamp(roughness*9.-.32,0.,5.);
+   float down = -dot(reflectVec,roadPlane.xyz);
+   float clearance = dot(vec4(point,1.),roadPlane);
+   float hit = max(.18,clearance)/max(.06,down);
+   span = mix(span,min(span,hit),smoothstep(.04,.26,down));
+   float lod = clamp(log2(1.+75.*roughness*roughness)-.36,0.,6.);
    vec3 street = textureLod(streetMap,reflectVec+(point-streetOrigin)/span,lod).rgb;
    if (streetBlend < 1.) {
      vec3 prev = textureLod(streetPrevious,reflectVec+(point-streetLastOrigin)/span,lod).rgb;
@@ -30,9 +38,53 @@ function coat(material, uniforms) {
       '#include <envmap_physical_pars_fragment>',
       `uniform samplerCube streetMap,streetPrevious;
        uniform vec3 streetOrigin,streetLastOrigin;
+       uniform vec4 roadPlane;
        uniform float streetWeight,streetBlend;
        ` + radiance)
   }
+}
+
+// The low doors and bumper face down into the road. Keep one draw for the
+// lower hemisphere. Sample the real hill and asphalt, with a simplified
+// version of the crossing bars and lane markings in street-mesh.js.
+function reflectedStreet(world) {
+  const asphalt = world.getObjectByName('asphalt')?.material
+  const geometry = new T.PlaneGeometry(144,144,36,36).rotateX(-Math.PI/2)
+  const material = new T.MeshBasicMaterial({color:0x65636b,map:asphalt?.map ?? null})
+  const {position,uv} = geometry.attributes
+  material.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>',`
+      #include <map_fragment>
+      #ifdef USE_MAP
+        vec2 cell = abs(fract(vMapUv)-.5)*60.;
+        float across = min(cell.x,cell.y);
+        float along = max(cell.x,cell.y);
+        float width = max(.025,fwidth(across));
+        float lane = smoothstep(12.,12.7,along);
+        float centre = 1.-smoothstep(.043,.068+width,abs(across-.17));
+        float edge = 1.-smoothstep(.035,.065+width,abs(across-5.8));
+        float bar = 1.-smoothstep(.15,.28+width,abs(fract(across+.5)-.5));
+        float crossing = bar * (1.-smoothstep(1.2,1.4,abs(along-10.))) * step(across,6.4);
+        diffuseColor.rgb += (vec3(.42,.21,.036)*centre*lane+
+          vec3(.47,.44,.38)*(crossing+edge*lane))*(1.-smoothstep(.15,.9,width));
+      #endif
+    `)
+  }
+  const mesh = new T.Mesh(geometry,material)
+  mesh.frustumCulled = false
+  function place(origin) {
+    // Snap the grid in world space so grade breaks stay put between captures.
+    const x = Math.round(origin.x/4)*4, z = Math.round(origin.z/4)*4
+    if (mesh.position.x===x && mesh.position.z===z && uv.version) return
+    mesh.position.set(x,0,z)
+    for (let i=0;i<position.count;i++) {
+      const a = x+position.getX(i), b = z+position.getZ(i)
+      position.setY(i,height(a,b))
+      uv.setXY(i,a,b)
+    }
+    position.needsUpdate = uv.needsUpdate = true
+  }
+  return {mesh,place}
 }
 
 // Reuse the same meshes, atlas UVs and street transforms as the main camera.
@@ -46,9 +98,8 @@ function localScene(world) {
   const direct = new T.DirectionalLight(sun.color,sun.intensity)
   direct.position.copy(world.userData.sunDirection)
   scene.add(direct,new T.HemisphereLight(0xc9dfff,0xffcf9a,1.05))
-  const road = new T.Mesh(new T.PlaneGeometry(180,180),new T.MeshBasicMaterial({color:0x686466}))
-  road.rotation.x = -Math.PI / 2
-  scene.add(road)
+  const road = reflectedStreet(world)
+  scene.add(road.mesh)
   const batches = []
   for (const source of world.children) {
     if (!source.isInstancedMesh || !source.userData.streetReflection) continue
@@ -61,8 +112,7 @@ function localScene(world) {
   }
   function place(origin) {
     sky?.position.copy(origin)
-    road.position.copy(origin)
-    road.position.y -= 1.32
+    road.place(origin)
     for (const {source,mesh} of batches) {
       const matrices = source.instanceMatrix.array
       let count = 0
@@ -96,7 +146,9 @@ export function streetReflections(renderer, scene, camera, cars) {
   const streetLastOrigin = new T.Uniform(new T.Vector3())
   const streetPrevious = new T.Uniform(null)
   const streetBlend = new T.Uniform(1)
-  const shared = {streetMap,streetOrigin,streetLastOrigin,streetPrevious,streetBlend}
+  const roadPlane = new T.Uniform(new T.Vector4())
+  const up = new T.Vector3()
+  const shared = {streetMap,streetOrigin,streetLastOrigin,streetPrevious,streetBlend,roadPlane}
   for (const car of cars) {
     const streetWeight = new T.Uniform(0)
     car.reflection = streetWeight
@@ -106,7 +158,7 @@ export function streetReflections(renderer, scene, camera, cars) {
   function start() {
     local ??= localScene(scene)
     const type = renderer.extensions.has('EXT_color_buffer_float') ? T.HalfFloatType : T.UnsignedByteType
-    targets = [0,1].map(()=>new T.WebGLCubeRenderTarget(128,{
+    targets = [0,1].map(()=>new T.WebGLCubeRenderTarget(192,{
       type,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter
     }))
     rig = new T.CubeCamera(.15,1800,targets[0])
@@ -184,6 +236,8 @@ export function streetReflections(renderer, scene, camera, cars) {
       // Release the old map before reusing it as the next capture target.
       if (streetBlend.value===1) streetPrevious.value = null
     }
+    up.set(0,1,0).applyQuaternion(car.obj.quaternion)
+    roadPlane.value.set(up.x,up.y,up.z,-up.dot(car.p))
     capture(car,seconds)
     // Share one sky and street capture with adjacent traffic. Walking past
     // the interaction radius shouldn't switch the parked car's paint.

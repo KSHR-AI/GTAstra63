@@ -52,13 +52,13 @@ export function strideTracker(root,limbs){
   // Recover the airborne foot first. Keep the loaded foot planted until
   // the other can take the weight, then step into a staggered stance.
   function settle(leg){
-    const rest=-leg.s*.089
+    const rest=leg.s*.139
     if(moving && elapsed<.12){
       // Start over the leading shoe. During push-off its world position
       // stays fixed, while the trailing foot unweights and comes forward.
       const t=smoothstep(elapsed,0,.12)
       leg.step=lerp(leg.from-Math.min(distance,.31),leg.step,t)
-      leg.lift=lerp(leg.height,leg.lift,t)+(leg.s>0?.08:0)*Math.sin(Math.PI*t)
+      leg.lift=lerp(leg.height,leg.lift,t)+(leg.s<0?.08:0)*Math.sin(Math.PI*t)
       leg.pitch=lerp(leg.toe,leg.pitch,t)
     }else if(!moving && elapsed<.32){
       const t=smoothstep(elapsed-leg.delay,0,.172)
@@ -75,7 +75,7 @@ export function strideTracker(root,limbs){
   // Fit a plane through the heel, toe and outboard edge. Rotate the shoe
   // about its ankle, accounting for sole thickness and the street's camber.
   function place(leg,target,ground){
-    const ox=x+leg.s*.093*cos-target*sin, oz=z-leg.s*.093*sin-target*cos
+    const ox=x+leg.plantX*cos-target*sin, oz=z-leg.plantX*sin-target*cos
     const heel=ground(ox+.08*sin,oz+.08*cos)
     const toe=ground(ox-.18*sin,oz-.18*cos)
     const slope=clamp((toe-heel)/.26,-.45,.45)
@@ -85,5 +85,11 @@ export function strideTracker(root,limbs){
     leg.ankle=center-root.position.y+.086*Math.hypot(1,slope,across)+leg.lift+.003
     leg.solePitch=Math.atan(slope)+leg.pitch
   }
-  return {advance,settle,place,get turn(){return yaw},get departing(){return start},get reset(){return reset}}
+  return {
+    advance,settle,place,
+    get turn(){return yaw},
+    get leavingStance(){return moving?1-smoothstep(elapsed,0,.12):0},
+    get departing(){return start},
+    get reset(){return reset}
+  }
 }

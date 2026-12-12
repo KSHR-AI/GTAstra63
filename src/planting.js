@@ -20,11 +20,15 @@ function foliage(map) {
     shader.vertexShader = 'uniform float breezeTime;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>', `
       #include <begin_vertex>
-      float phase = dot(instanceMatrix[3].xz, vec2(.27, .14)) + breezeTime * 1.8;
-      float gust = sin(phase) + .35 * sin(phase * 2.1 + position.x * 2.0);
+      float phase = dot(instanceMatrix[3].xz, vec2(.24, .14)) + breezeTime * 1.46;
+      float flutter = sin(phase*2.84 + instanceMatrix[0].x*3. + 2.*position.x);
+      float gust = sin(phase) + .31*sin(phase*1.57);
       float tip = uv.y*uv.y;
-      transformed.x += .046 * tip * gust;
-      transformed.y += .03 * tip * sin(phase + uv.y + 1.) * gust;
+      // Project one world-space gust onto the local axes of each spray.
+      vec3 sway = transpose(mat3(instanceMatrix))*vec3(.043,.012,.032);
+      float amplitude = min(1.,.056*inversesqrt(max(dot(sway,sway),.0001)));
+      transformed += sway * amplitude * tip * gust;
+      transformed.y += .022 * tip * flutter;
       `)
     // Use the shadowed sunlight from Three's lighting pass. Backlit leaf
     // tissue transmits warm light. Grazing highlights pick out the folds.
@@ -32,16 +36,19 @@ function foliage(map) {
       '#include <lights_fragment_end>', `
       #include <lights_fragment_end>
       #if NUM_DIR_LIGHTS > 0
-        float back = saturate(dot(-geometryNormal, directLight.direction));
+        float back = saturate(.12-dot(geometryNormal, directLight.direction));
         float forward = saturate(dot(-geometryViewDir, directLight.direction));
         float glint = saturate(dot(reflect(-directLight.direction,geometryNormal),geometryViewDir));
-        vec3 through = vec3(diffuseColor.g*1.34,diffuseColor.g*.93,diffuseColor.b*.41);
+        float exposed = smoothstep(.09,.41,diffuseColor.g);
+        vec3 through = vec3(diffuseColor.g*1.32,diffuseColor.g,diffuseColor.b*.49);
         vec3 sun = directLight.color * RECIPROCAL_PI;
-        reflectedLight.directDiffuse += sun * (through * (.11+back*(.43+.88*forward))
-          + .31 * pow(glint,22.) * diffuseColor.g);
-        // Light scattered through overlapping layers lifts the shaded side.
-        reflectedLight.indirectDiffuse += directionalLights[0].color * RECIPROCAL_PI
-          * through * forward * (.019+.063*back);
+        reflectedLight.directDiffuse += sun * (through * (.13+back*(.52+.86*forward))
+          + .36 * pow(glint,18.) * exposed);
+        // Permit some light through overlapping layers. Keep the dark
+        // branches in shade while the exposed tips and veins pick up gold.
+        vec3 filtered = directionalLights[0].color * RECIPROCAL_PI - sun;
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * .053 +
+          filtered * through * (.07 + (.16+.44*exposed)*back*forward);
       #endif
       `)
   }
@@ -100,29 +107,31 @@ function treeWell(paint, random) {
   })
 }
 
-// Fronds emerge from a short spear, splay into a backlit upper tier, then
-// turn downwards. Retain a spiral from every tier in distant blocks.
+// Retain a spiral from every tier in distant blocks. The layout shares
+// its seed with roadside fixtures, so keep the count and sampling stable.
 const tiers=[
   // count, pitch, length scale, tint
-  [5,-1.11,.77,0xfff299],
-  [9,-.66,.96,0xfff7bb],
-  [13,-.24,1.07,0xdfe4b1],
-  [10,.17,.98,0xc1cb9c],
-  [6,.45,.98,0xbba972],
-  [4,.76,.84,0xc38349]
+  [7,-.79,.87,0xfff8c3],
+  [10,-.51,.98,0xf5f8c4],
+  [12,-.26,1.06,0xe0e7bb],
+  [10,.037,1.01,0xd2d7a1],
+  [5,.32,.99,0xd6b877],
+  [3,.52,.91,0xc7905c]
 ]
 
 export function planting({batch,paint,random,height,contact,onSlope}) {
-  const leaves=batch(frondMesh(),foliage(leaflets(paint,random)))
+  const fronds=foliage(leaflets(paint,random))
+  const leaves=batch(frondMesh(),fronds)
+  const spear=batch(frondMesh(true),fronds,true,154)
   const branch=batch(sprayMesh(),foliage(broadleaf(paint,random)))
   const poppies=batch(...meadow(paint,random))
   const palmMap=palmBark(paint,random)
   const trunk=batch(palmMesh(),new T.MeshLambertMaterial({
-    map:palmMap,bumpMap:palmMap,bumpScale:.024
+    map:palmMap,bumpMap:palmMap,bumpScale:.041
   }))
   const wood=bark(paint,random)
   const limb=batch(new T.CylinderGeometry(.29,.5,1,7,1,true),
-    new T.MeshLambertMaterial({map:wood,bumpMap:wood,bumpScale:.009}))
+    new T.MeshLambertMaterial({map:wood,bumpMap:wood,bumpScale:.017}))
   const well=batch(new T.PlaneGeometry(1,1).rotateX(-PI/2),
     new T.MeshLambertMaterial({map:treeWell(paint,random)}),false,118)
 
@@ -130,22 +139,38 @@ export function planting({batch,paint,random,height,contact,onSlope}) {
     const angle=random()*PI
     for(let i=0;i<4;i++) {
       const a=angle+i*2.4
-      branch(x+Math.sin(a)*r*.32,y+(random()-.5)*r*.32,z+Math.cos(a)*r*.32,
-        r,r*.89,r,color,a,-.58+random()*1.16,random()-.5,i>(outer?0:1))
+      const spread=.33+.14*Math.sin(x+z+a)
+      const length=r*(.94+.16*Math.cos(y+2*a))
+      branch(x+Math.sin(a)*r*spread,y+(random()-.5)*r*.47,z+Math.cos(a)*r*spread,
+        r,length,r,color,a,-.61+random()*1.18,random()-.5,i>(outer?0:1))
     }
   }
 
   function palmTree(x,y,z,size,h) {
     const lean=(random()-.5)*.116
     const angle=h*4.19
+    const vigor=Math.sin(x*1.35+z*.61)
     const tip=x-Math.sin(lean)*h
-    trunk((x+tip)/2,y+h/2-.07,z,size,h+.15,size,0xf2dfcb,0,0,lean)
+    const girth=size*(1+.1*vigor)
+    trunk((x+tip)/2,y+h/2-.07,z,girth,h+.15,girth,0xe5d8c7,0,0,lean)
+    // Young ascending fronds form a denser centre at street distance.
+    // Stagger their attachment, colour and lean around the growing point.
+    for(let j=0;j<15;j++){
+      const a=angle+2.4*j
+      const length=size*(1.022+.11*Math.sin(a+z))
+      const reach=.11+.012*j
+      spear(tip+Math.sin(a)*reach,y+h-.015*j,z+Math.cos(a)*reach,
+        length,length,length,j<6?0xfffca4:0xeaf39f,a,
+        -.27+.062*j+.13*Math.cos(a*1.75),.21*Math.sin(a))
+    }
     let i=0
     for(const [count,pitch,length,tint] of tiers)for(let j=0;j<count;j++){
       const a=angle+2.4*i+random()*.29
-      const s=length*size*(.88+random()*.22)
-      leaves(tip,y+h-.01*i,z,s*(.97+random()*.24),s,s,tint,a,
-        pitch+(random()-.5)*.26,(random()-.5)*.42,i%4!==0)
+      const s=length*size*(.9+random()*.20)
+      const reach=.17+.005*i
+      leaves(tip+reach*Math.sin(a),y+h-.015*i,z+reach*Math.cos(a),
+        s*(.85+random()*.29),s,s,tint,a,
+        pitch+(random()-.5)*.27,(random()-.5)*.59,i%4!==0)
       i++
     }
   }
@@ -161,25 +186,35 @@ export function planting({batch,paint,random,height,contact,onSlope}) {
   function shadeTree(x,y,z,size) {
     const h=(4.27+random()*.62)*size
     const lean=(random()-.5)*size*.56
-    const fork=[x+lean,y+.56*h,z+(random()-.5)*size*.3]
-    const tip=[x+lean*.62,y+h,z+lean*.5]
-    stem([x,y-.11,z],fork,.44*size)
-    stem([x,y-.16,z],[x+lean*.15,y+.63*size,z],.63*size,true)
-    stem(fork,tip,.29*size)
-    const color=[0xcad3a2,0xedd997,0xe0e6ad,0xabc9a8][Math.floor(random()*4)]
+    const phase=x*.54+z*.83
+    const fork=[x+lean,y+(.53+.04*Math.sin(phase))*h,z+(random()-.5)*size*.36]
+    const tip=[x+lean*.62,y+h+.29*size,z+lean*.5]
+    const base=[x,y-.11,z]
+    stem(base,fork,.48*size)
+    stem([x,y-.19,z],[x+lean*.18,y+.6*size,z],.65*size,true)
+    stem(fork,tip,.30*size)
+    const color=[0xd5dcb5,0xeee2a1,0xdfe6c4,0xc2d8ae][Math.floor(random()*4)]
     for(let i=0;i<5;i++){
-      const a=i*2.4+h
-      const radius=(1.18+random()*.54)*size
+      const a=i*2.4+h+.32*Math.sin(phase+i)
+      const radius=(1.17+random()*.56)*size
       const dx=radius*Math.sin(a), dz=radius*Math.cos(a)
-      const start=i<3 ? fork : [x+lean,y+h*.72,fork[2]]
-      const elbow=[fork[0]+dx*.64,start[1]+size*(.66+random()*.44),fork[2]+dz*.64]
-      const end=[fork[0]+dx,y+h+size*(random()*.52+(i<3?-.24:.42)),fork[2]+dz]
-      stem(start,elbow,.202*size,i>2)
-      stem(elbow,end,.142*size,true)
-      stem(elbow,[end[0]+dz*.51,end[1]-.1,end[2]-dx*.51],.085*size,true)
+      // Stagger scaffold branches up the trunk. A slight sideways bend
+      // opens each fork and prevents a straight radial fan of limbs.
+      const start=fork.map((v,k)=>v+(tip[k]-v)*(.112*i))
+      const crook=.22*Math.sin(phase+2*a)
+      const elbow=[start[0]+dx*.64+dz*crook,
+        start[1]+size*(.69+random()*.46),start[2]+dz*.64-dx*crook]
+      const end=[fork[0]+dx,y+h+size*(random()*.64+(i<3?-.12:.48)),fork[2]+dz]
+      const offshoot=[end[0]+dz*.46,end[1]-.16,end[2]-dx*.46]
+      stem(start,elbow,.219*size,i>2)
+      stem(elbow,end,.146*size,true)
+      stem(elbow,offshoot,.102*size,true)
       shrub(...end,(1.18+random()*.36)*size,color,i>2)
+      const r=size*(.73+.1*Math.cos(a+phase))
+      branch(offshoot[0]+dx*.29,offshoot[1]+r*.51,offshoot[2]+dz*.29,
+        r,r*1.24,r,0xe9ebbc,a+.52,.35,crook,true)
     }
-    shrub(tip[0],tip[1]+size*1.23,tip[2],1.49*size,color)
+    shrub(tip[0]+lean,tip[1]+size*1.16,tip[2],1.49*size,color)
   }
   function tree(x,z,palm,size=1,park=false,crownHeight) {
     record(x,z,(palm ? .36 : .28)*size)

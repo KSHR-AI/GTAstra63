@@ -11,12 +11,12 @@ export const seat = side => ({ x: side*.40, y: .44, z: .18 })
 function finish(color, roughness=.68, metalness=0, emission=0) {
   return [...new T.Color(color).toArray(),roughness,metalness,emission]
 }
-const enamel = finish(0xffffff,.205,.23,-1), shadowPaint = finish(0xbdb8b5,.3,.22,-1)
-const chrome = finish(0xe4e7e9,.12,.86), alloy = finish(0xb5bbc2,.22,.71)
+const enamel = finish(0xffffff,.22,.32,-1), shadowPaint = finish(0xbdb8b5,.3,.22,-1)
+const chrome = finish(0xd8d5cc,.135,.93), alloy = finish(0xaca99f,.235,.77)
 const graphite = finish(0x45464c,.32,.62), rubber = finish(0x16171b), black = finish(0x090a0e)
-const tire = finish(0x292a2d,.86), tread = finish(0x202123,.88), trim = finish(0x22242a,.33,.18)
+const tire = finish(0x302d29,.72), tread = finish(0x23221f,.83), trim = finish(0x22242a,.33,.18)
 const leather = finish(0x463733,.6), saddle = finish(0x805743,.68), piping = finish(0xb79265,.56)
-const red = finish(0xd51912,.15,.12,-2), ruby = finish(0x5a0711,.19,.16,.06)
+const red = finish(0xb00f0b,.13,.08,-2), ruby = finish(0x4a050b,.18,.12,.03)
 const reflector = finish(0xcc121a,.25,.15,.18)
 const amber = finish(0xe65e0c,.28,.13,.36), lamp = finish(0xfff4d2,.19,.32,.66)
 const white = finish(0xf0e9cf,.68,0,-5), blue = finish(0x152534,.68,0,-4)
@@ -182,7 +182,10 @@ function profile(variant) {
   function sideX(z,y) {
     const archDistance = Math.hypot(Math.abs(z)-axle,Math.max(0,y-radius))
     const flare = .013*(1-T.MathUtils.smoothstep(archDistance,arch,.50))
-    const waist = .009*Math.exp(-(((y-.723)/.098)**2))
+    // The pressed crease faces slightly upward along the coupe's beltline.
+    // It reflects the opposite curb, then the windows above that curb.
+    const waist = coupe ? .017*Math.exp(-(((y-.638)/.115)**2))
+                        : .009*Math.exp(-(((y-.723)/.098)**2))
     if(wagon)return width(z) + flare - .032*((y-.645)/.486)**2
     const crease = coupe ? 0 : .017*Math.exp(-(((y-.52-.049*z)/.116)**2))
     return width(z) - .063*((y-.656)/.472)**2 + flare + waist - crease
@@ -364,8 +367,8 @@ function canopy(body,panes,doors,windows,shape,detail) {
           return [x,y+rise,z+offset]
         })
         const lip=edge(t,.01,.008)
-        body.patch(graphite,[lip,edge(t+.014,.006,.003)])
-        body.patch(trim,[edge(t-.004,.005,.006),lip])
+        body.patch(graphite,[lip,edge(t+.008,.007,.004)])
+        body.patch(trim,[edge(t-.003,.007,.006),lip])
       }
       if(dir>0 && wagon) {
         body.patch(trim,steps(9,t=>[0,.028].map(h=>{
@@ -746,7 +749,7 @@ function fascia(body,shape,detail) {
       const sections=[
         [edge,sideX(z,edge),0],[.36,sideX(z,.36),.009],
         [.617,sideX(z,.617),.002],[.769,sideX(z,.769),.006],
-        [.792,sideX(z,.792),.017],[.815,sideX(z,.815),.016],
+        [.792,sideX(z,.792),coupe ? .026 : .017],[.815,sideX(z,.815),coupe ? .022 : .016],
         [h,w,.011],[h+.033,w-.012,.004],[h+.06,w-.053,.002],[h+.075,.744,0]
       ]
       body.patch(enamel,sections.map(([y,x,bow])=>steps(12,t=>{

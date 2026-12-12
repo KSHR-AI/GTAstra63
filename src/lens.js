@@ -30,6 +30,25 @@ export function lens(renderer){
   float distanceAt(vec2 uv){
    return .06 / (1. - texture2D(depth,uv).x*.99997);
   }
+  // Reconstruct thin edges from the resolved HDR image. Filter along
+  // the edge, keeping the grain in low-contrast pavement and clothing.
+  vec3 resolveEdge(vec2 uv,vec3 rgb){
+   vec2 px=.5/size;
+   vec3 luma=vec3(.25,.65,.1);
+   vec4 y=vec4(dot(texture2D(color,uv-px).rgb,luma),
+     dot(texture2D(color,uv+vec2(px.x,-px.y)).rgb,luma),
+     dot(texture2D(color,uv+vec2(-px.x,px.y)).rgb,luma),
+     dot(texture2D(color,uv+px).rgb,luma));
+   float m=dot(rgb,luma);
+   float hi=max(m,max(max(y.x,y.y),max(y.z,y.w)));
+   float lo=min(m,min(min(y.x,y.y),min(y.z,y.w)));
+   float edge=smoothstep(.08,.28,(hi-lo)/(hi+.13));
+   if(edge<.01)return rgb;
+   vec2 tangent=vec2(y.x+y.y-y.z-y.w,y.y+y.w-y.x-y.z);
+   vec2 d=tangent/(length(tangent)+.04)*px*1.36;
+   vec3 line=(texture2D(color,uv-d).rgb+texture2D(color,uv+d).rgb)*.5;
+   return mix(rgb,line,.59*edge);
+  }
   void main(){
    vec2 uv=coord;
    float d=distanceAt(uv);
@@ -49,7 +68,7 @@ export function lens(renderer){
     vec2 motion=clamp((old.xy/old.w*.5+.5-uv)*shutter,vec2(-.04),vec2(.04));
     for(int i=1;i<=6;i++) c+=texture2D(color,uv+motion*(float(i)/6.-.5)).rgb;
     c/=7.;
-   }
+   }else c=resolveEdge(uv,c);
    c*=1.-occ*.083;
    c+=texture2D(bloom,uv).rgb*.133;
    // Ease the deepest shadows into a cool black point. A slight contrast
