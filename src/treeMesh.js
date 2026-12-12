@@ -4,7 +4,7 @@ import * as T from 'three'
 // with only its fine tip bending outwards. Older leaves have a broad arch
 // and drooping ends. A twist exposes both sides of the folded leaflets.
 export function frondMesh(shoot=false) {
-  const sections=shoot?7:9
+  const sections=shoot?6:8
   const length=shoot?5.15:6.42
   const pitch=t=>shoot?1.42-1.97*t**2.1:1.05-2.79*t**1.15
   const g=new T.BufferGeometry()
