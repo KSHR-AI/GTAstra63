@@ -256,6 +256,66 @@ function pavingMask(pixels,size){
   return map
 }
 
+// Four by four pours in the existing eight-metre sidewalk repeat. The
+// aggregate map carries the fine grain separately from the construction wear.
+function concreteSlabs(ctx,size,random){
+  const slab=size/4
+  const pours=['#d5d1c8','#cbc6bb','#d1cbc0','#cccac6','#d9d5ca','#c1beb6']
+  ctx.fillStyle='#827c71'
+  ctx.fillRect(0,0,size,size)
+  for(let row=0;row<4;row++)for(let col=0;col<4;col++){
+    const x=col*slab,y=row*slab
+    const index=row*4+col
+    ctx.save()
+    ctx.translate(x,y)
+    ctx.beginPath()
+    ctx.rect(.8,.8,slab-1.6,slab-1.6)
+    ctx.clip()
+    ctx.fillStyle=pours[(index*7+row*3)%pours.length]
+    ctx.fillRect(0,0,slab,slab)
+
+    // Trowelled lips and dirt gathered along the low edge of the pour.
+    const edge=ctx.createLinearGradient(0,0,0,slab)
+    edge.addColorStop(0,'#fff8e070')
+    edge.addColorStop(.05,'#fff8e000')
+    edge.addColorStop(.94,'#645c4900')
+    edge.addColorStop(1,'#645c494c')
+    ctx.fillStyle=edge
+    ctx.fillRect(0,0,slab,slab)
+    for(let i=0;i<7;i++){
+      const u=random()*slab,v=random()*slab,r=6+random()*33
+      const stain=ctx.createRadialGradient(u,v,0,u,v,r)
+      stain.addColorStop(0,i%2?'#7c6b5168':'#fff9e772')
+      stain.addColorStop(1,'#9a896800')
+      ctx.fillStyle=stain
+      ctx.fillRect(u-r,v-r,r*2,r*2)
+    }
+    if(index===2||index===9||index===12){
+      // A utility cut has a cooler infill and a narrow seal at its edge.
+      const left=18+random()*35,top=26+random()*30
+      const depth=37+random()*35
+      ctx.fillStyle='#847d72'
+      ctx.fillRect(left,top,slab-left,depth)
+      ctx.fillStyle='#b8b4ac'
+      ctx.fillRect(left+1.5,top+1.5,slab-left,depth-3)
+      ctx.fillStyle='#e2ded055'
+      ctx.fillRect(left+2,top+2,slab-left,3)
+    }else if(index%3===0){
+      ctx.beginPath()
+      ctx.moveTo(0,slab*.39)
+      ctx.lineTo(slab*.21,slab*.51)
+      ctx.lineTo(slab*.43,slab*.47)
+      ctx.lineTo(slab*.55,slab*.69)
+      ctx.lineTo(slab*.79,slab*.86)
+      ctx.lineTo(slab*.81,slab)
+      ctx.strokeStyle='#726b61aa'
+      ctx.lineWidth=1.4
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+}
+
 // Deterministic, tileable paving maps with embedded seams, repairs and aggregate.
 function paving(kind){
   const canvas=document.createElement('canvas')
@@ -265,18 +325,7 @@ function paving(kind){
   const random=()=>((state=Math.imul(1664525,state)+1013904223>>>0)/4294967296)
   ctx.fillStyle='#e8e8e8'
   ctx.fillRect(0,0,size,size)
-  if(kind==='sidewalk'){
-    const w=128,h=128
-    ctx.fillStyle='#afa9a4'
-    ctx.fillRect(0,0,size,size)
-    for(let y=0;y<size;y+=h)for(let x=0;x<size;x+=w){
-      const gray=210+Math.floor(43*random())
-      ctx.fillStyle='rgb('+gray+','+gray+','+gray+')'
-      ctx.fillRect(x+1,y+1,w-2,h-2)
-      ctx.fillStyle='#ffffff59'
-      ctx.fillRect(x+1,y+1,w-2,1.5)
-    }
-  }
+  if(kind==='sidewalk')concreteSlabs(ctx,size,random)
   const road=kind==='asphalt',paint=kind==='paint'
   if(road){
     ctx.fillStyle='#c6c6c6'

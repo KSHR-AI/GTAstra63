@@ -143,13 +143,40 @@ function treeWell(paint, random) {
     shade.addColorStop(1,'#130d08af')
     c.fillStyle=shade
     c.fillRect(0,0,256,256)
-    c.strokeStyle='#27211f'
-    c.lineWidth=13
-    c.strokeRect(0,0,256,256)
-    c.strokeStyle='#a4947e'
-    c.lineWidth=3
-    c.strokeRect(3,3,250,250)
+    c.fillStyle='#aba296'
+    c.fillRect(0,0,256,15)
   })
+}
+
+// Integral cast surround. Reuse the well instance stream and mulch map:
+// the soil has its own UVs and the bevel samples a pale stone swatch.
+function treeWellMesh(){
+  const position=[],uv=[],indices=[]
+  const corners=[[-1,1],[1,1],[1,-1],[-1,-1]]
+  function quad(a,b,c,d,stone){
+    const first=position.length/3
+    for(const [x,y,z] of [a,b,c,d]){
+      position.push(x,y,z)
+      uv.push(stone ? .5 : x+.5,stone ? .98 : z+.5)
+    }
+    indices.push(first,first+1,first+2,first,first+2,first+3)
+  }
+  const ring=(radius,y)=>corners.map(([x,z])=>[radius*x,y,radius*z])
+  const rings=[ring(.50,0),ring(.473,.056),ring(.415,.056),ring(.39,.004)]
+  for(let n=1;n<rings.length;n++){
+    const outer=rings[n-1],inner=rings[n]
+    for(let i=0;i<4;i++){
+      const next=(i+1)%4
+      quad(outer[i],outer[next],inner[next],inner[i],true)
+    }
+  }
+  quad(...rings.at(-1),false)
+  const geometry=new T.BufferGeometry()
+  geometry.setAttribute('position',new T.Float32BufferAttribute(position,3))
+  geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
 }
 
 // Retain a spiral from every tier in distant blocks. The layout shares
@@ -177,7 +204,7 @@ export function planting({batch,paint,random,height,contact,onSlope}) {
   const wood=bark(paint,random)
   const limb=batch(new T.CylinderGeometry(.315,.5,1,6,1,true),
     new T.MeshLambertMaterial({map:wood,bumpMap:wood,bumpScale:.017}))
-  const well=batch(new T.PlaneGeometry(1,1).rotateX(-PI/2),
+  const well=batch(treeWellMesh(),
     new T.MeshLambertMaterial({map:treeWell(paint,random)}),false,118)
 
   function shrub(x,y,z,r,color,outer=false) {
