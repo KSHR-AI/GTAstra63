@@ -29,6 +29,8 @@ function checkPack(worker) {
 
 async function install() {
   if (BUILD_ID === 'development') return 'development'
+  // The downloadable copy embeds the entire playable pack and never fetches a worker.
+  if (document.querySelector('meta[name="astra-portable"]')) return 'ready'
   if (!navigator.serviceWorker) return 'unsupported'
   const registration = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
   const worker = registration.active || registration.installing || registration.waiting

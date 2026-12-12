@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
+    "portable": "npm run build && node tools/portable.mjs",
     "test": "node --test",
     "serve": "node tools/serve.mjs",
     "check-drive": "node tools/check-drive.mjs",

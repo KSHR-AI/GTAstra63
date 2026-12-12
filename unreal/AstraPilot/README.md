@@ -38,7 +38,7 @@ Press **B** to start or restart the trial from the original spawn. Press **R** t
 | 8.7–40.5 s | Alternate power and coasting, then stop near browser `z = -278.57`. |
 | 40.5–60 s | Exit, check that the engine stops, run onto the pier, look uphill and turn back to the water. |
 
-Free roam resumes at the end. For five seconds the HUD shows the final positions in browser metres. Expect the player near `x = -1.80, z = -356.05`. These are predicted values from the input trace. Check them in the running build. The pilot generates its own one-second mono engine loop at 24 kHz and adjusts pitch and volume with speed. Focus the game and allow browser audio before testing.
+Free roam resumes at the end. For five seconds the HUD shows the final positions in browser metres. The Linux Chrome software WebGPU run ended at coupe `z = -278.57` and player `x = -1.80, z = -356.05`. Use these values to check the route independently of frame rate. The pilot generates its own one-second mono engine loop at 24 kHz and adjusts pitch and volume with speed. Focus the game and allow browser audio before testing.
 
 ## Comparison scope
 

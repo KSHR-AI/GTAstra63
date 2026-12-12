@@ -8,6 +8,20 @@ import { runInNewContext } from 'node:vm'
 import { build } from 'vite'
 import config from '../vite.config.js'
 import { BUILD_ID } from '../src/offline.js'
+import { portablePage } from '../tools/portable.mjs'
+
+test('portable release embeds the actual game and rejects mixed builds', async () => {
+  const { output } = await build({ ...config, configFile: false, logLevel: 'silent',
+    build: { ...config.build, write: false } })
+  const files = Object.fromEntries(output.map(file => [file.fileName, file.code ?? file.source]))
+  const page = portablePage(name => files[name])
+  assert.match(page, /name="astra-portable"/)
+  assert.match(page, /connect-src 'none'/)
+  assert.match(page, /three\.js authors/)
+  assert.match(page, /<script type="module">/)
+  assert.doesNotMatch(page, /<(script|link) [^>]*(src|href)=/)
+  assert.throws(() => portablePage(name => files[name] + (name.endsWith('.css') ? ' ' : '')), /Inconsistent build/)
+})
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'astra-offline-'))
@@ -21,6 +35,11 @@ async function fixture(t) {
     return Object.fromEntries(output.map(file => [file.fileName, file.code ?? file.source]))
   }
 }
+
+test('portable release refuses to leave a lazy chunk online', async t => {
+  const files = await (await fixture(t))('standalone')
+  assert.throws(() => portablePage(name => files[name]), /Unpacked assets/)
+})
 
 // Run the exact emitted worker against a small in-memory CacheStorage. No
 // skipWaiting implementation, so an attempt to displace live tabs fails here.
@@ -133,7 +152,7 @@ test('a broken update leaves the original playable and activation cleans up only
 test('offline status waits for activation and a confirmed pack, and installation errors stay optional', async t => {
   globalThis.navigator ??= {}
   globalThis.window = {}
-  globalThis.document = { querySelector: () => ({ content: 'test-version' }) }
+  globalThis.document = { querySelector: selector => selector.includes('astra-build') ? { content: 'test-version' } : null }
   t.after(() => {
     delete globalThis.window
     delete globalThis.document
@@ -159,4 +178,6 @@ test('offline status waits for activation and a confirmed pack, and installation
   assert.equal(await registerOffline(), 'failed')
   navigator.serviceWorker.register = async () => { throw new Error('storage blocked') }
   assert.equal(await registerOffline(), 'failed')
+  document.querySelector = selector => selector.includes('astra-portable') ? { content: '1' } : null
+  assert.equal(await registerOffline(), 'ready')
 })

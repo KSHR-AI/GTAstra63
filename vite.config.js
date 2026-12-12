@@ -7,6 +7,7 @@ const preview = process.env[`NITESHIFT_PORT_${port}_URL`] || process.env.NITESHI
 export default defineConfig({
   base: './',
   plugins: [offlineBuild()],
+  build: { modulePreload: { polyfill: false } },
   server: {
     port,
     // Trust only this task's preview host and keep Vite's defaults everywhere else.

@@ -6,6 +6,8 @@ Use Node 22.12 or newer. Run `npm ci`, then `npm run dev` for live editing. For 
 
 The production server delivers static files. All simulation, drawing, audio, saves and replay data stay on the computer running the browser. Once the pause menu says **Ready for offline play**, the district can reopen from the same browser profile without a network connection. See [offline storage and deployment](docs/offline.md).
 
+For a copy you can open from disk, run `npm run portable`. Copy `dist/Grand Theft Astra 6.3.html` to either computer and open it directly in Chrome. This file includes the game, styles and dependency notice. It needs no server or prior online launch. File storage depends on browser permissions. Keep the file in the same place to retain local saves. The web version has its own separate saves.
+
 ## Free roam
 
 Move or drive with WASD or the arrows. Shift sprints. Space jumps on foot and brakes while driving. E takes the nearest car or gets out. Drag the right mouse button to look around, or use Z and X to turn. Left click or F fires, R reloads. H hides or restores the HUD.

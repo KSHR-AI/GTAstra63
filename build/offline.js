@@ -10,6 +10,11 @@ export function offlineBuild() {
     name: 'astra-offline',
     apply: 'build',
     enforce: 'post',
+    transformIndexHtml(html) {
+      // Keep the dependency notice in both distributions after JS minification.
+      const notice = readFileSync(new URL('../LICENSE', import.meta.resolve('three')), 'utf8')
+      return html.replace('</head>', () => '<!--\n' + notice + '-->\n</head>')
+    },
     generateBundle: {
       order: 'post',
       handler(_, bundle) {
