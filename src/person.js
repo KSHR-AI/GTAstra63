@@ -313,6 +313,7 @@ export function person(variant=0) {
     const scale=id?root.scale.y:1
     const travel=!id && walking && !transfer && !root.userData.rail && root.userData.firstPerson && root.userData.travel
     const actual=tracker?tracker.advance(dt,Math.abs(speed)*scale,walking&&!root.userData.rail,travel)/scale:Math.abs(speed)
+    if(!id)slope=tracker.fitCurb(slope,!flight && !jumping && !transfer && !sit && !latch && !root.userData.rail)
     const forward=tracker?.forward??1,right=tracker?.right??0,across=tracker?.across??0
     if(tracker && (restart || (tracker.reset && !actual)))pace=actual
     pace=(contact || sit || latch)?0:T.MathUtils.damp(pace,actual,actual?20:13,dt)
@@ -372,6 +373,8 @@ export function person(variant=0) {
     const grounded=!id && walking && (!flight || travel && !flight.height) && !transfer && !root.userData.rail
     if(grounded && !tracker.reset && lastHeight!==undefined)
       height=Math.min(height,lastHeight+dt*(1.32+.19*pace))
+    const curbLift=id?0:root.userData.curbLift
+    height+=curbLift
     for(const leg of limbs){
       const t=(phase+(leg.s<0?.5:0))%1
       const swing=clamp((t-stance)/(1-stance),0,1)
@@ -416,7 +419,7 @@ export function person(variant=0) {
       }
       leg.roll=0
       if(tracker && root.userData.ground && (walking || contact?.progress<.1)){
-        tracker.place(leg,target,root.userData.ground)
+        tracker.place(leg,target,root.userData.ground,dt)
         if(flight)leg.ankle+=flight.height
         if(contact){
           // Ease the support plane from the street into the cabin frame.
@@ -447,7 +450,7 @@ export function person(variant=0) {
         leg.lift+=raised
       }
     }
-    lastHeight=grounded?height:undefined
+    lastHeight=grounded?height-curbLift:undefined
     height-=.146*latch
     if(flight)height-=jump.drop
     if(contact)height-=.056*smoothstep(contact.progress,.146,.215)*(1-smoothstep(contact.progress,.285,.36))

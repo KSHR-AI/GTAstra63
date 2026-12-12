@@ -58,6 +58,7 @@ export function followCamera(camera) {
     const seated = transfer ? Math.max(exchange,smoothstep(transfer.enter ? progress : 1-progress, .04, .94)) : ride ? 1 : 0
     if (transfer) focus.copy(player.position).lerp(car.p, seated)
     else focus.copy(ride ? ride.p : player.position)
+    if (!car) focus.y+=player.userData?.curbLift??0
     // Let the player's leap rise through the composition without
     // carrying the camera through the entire ballistic arc.
     if(!car&&player.userData?.flight)

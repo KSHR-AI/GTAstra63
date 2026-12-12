@@ -2,12 +2,40 @@ import { MathUtils } from 'three'
 
 const { clamp,lerp,smoothstep }=MathUtils
 
+// Street faces are 8 m from each centreline on the 60 m grid. Probe the
+// actual lip so crossings, driveways and continuous slopes stay unchanged.
+function curbAt(x,z,ground){
+  const u=x-60*Math.round(x/60), v=z-60*Math.round(z/60)
+  const alongX=Math.abs(u)<Math.abs(v)
+  const d=Math.min(Math.abs(u),Math.abs(v))-8
+  if(Math.abs(d)>1 || !ground)return
+  const nx=alongX?Math.sign(u):0, nz=alongX?0:Math.sign(v)
+  const a=x-d*nx,b=z-d*nz
+  const rise=ground(a,b)-ground(a-nx*.00001,b-nz*.00001)
+  if(rise>.02 && rise<.16)return {nx,nz,d,rise}
+}
+
 // Contact tracking. Position comes from the collision solver,
 // while scripted previews may animate in place with just a nominal speed.
 export function strideTracker(root,limbs){
-  let x,z,yaw, moving=false, tracked=false, elapsed=1
+  let x,z,yaw, moving=false, tracked=false, elapsed=1, curb
   let facing=0, sin=0, cos=1, start=false, distance=0, reset=false
   let lead=1, duration=.12, forward=1, right=0, across=0
+
+  function fitCurb(slope,enabled){
+    curb=enabled && curbAt(x,z,root.userData.ground)
+    // Blend in space. Stopping or reversing at the lip never leaves
+    // an easing tail, and the collision position still steps instantly.
+    root.userData.curbLift=curb?curb.rise*(smoothstep(curb.d,-.55,.55)-Number(curb.d>=0)):0
+    if(!curb || !slope)return slope
+    // Remove the step from the metre-ahead slope used for hip and
+    // ankle reach. A raised sidewalk isn't a sudden change of grade.
+    const {nx,nz,d,rise}=curb
+    const {y}=root.rotation
+    const ahead=d-nx*Math.sin(y)-nz*Math.cos(y)
+    return slope-rise*(Number(ahead>=0)-Number(d>=0))
+  }
+
   function advance(dt,requested,enabled,velocity){
     const p=root.position
     const first=x===undefined || !dt
@@ -56,6 +84,7 @@ export function strideTracker(root,limbs){
     if(reset){
       elapsed=1
       lead=1
+      for(const leg of limbs)leg.curb=0
     }else if(moving!==stepping){
       elapsed=distance=0
       // Recover into the nearer stagger. Reversing a stride by always
@@ -197,19 +226,38 @@ export function strideTracker(root,limbs){
 
   // Fit a plane through the heel, toe and outboard edge. Rotate the shoe
   // about its ankle, accounting for sole thickness and the street's camber.
-  function place(leg,target,ground){
+  function place(leg,target,ground,dt){
     const ox=x+leg.plantX*cos-target*sin, oz=z-leg.plantX*sin-target*cos
-    const heel=ground(ox+.08*sin,oz+.08*cos)
-    const toe=ground(ox-.18*sin,oz-.18*cos)
+    let heel=ground(ox+.08*sin,oz+.08*cos)
+    let toe=ground(ox-.18*sin,oz-.18*cos)
+    let edge=ground(ox+.08*cos,oz-.08*sin)
+    if(curb){
+      // The heel and toe can be on opposite levels. Fit the underlying
+      // grade, then clear the higher level with the whole sneaker.
+      const {nx,nz,d,rise}=curb
+      const ankle=d+nx*(ox-x)+nz*(oz-z), along=nx*sin+nz*cos, side=nx*cos-nz*sin
+      const lip=ankle+Math.max(.10*along,-.22*along)+.075*Math.abs(side)
+      const support=smoothstep(lip,-.035-Math.min(.3,2*leg.lift),-.005)
+      // Allow for the moulded curb cap, counting the swing's existing
+      // clearance as the toe approaches the lip.
+      const liftNeeded=rise+.004-Math.min(rise,leg.lift*.5)
+      const level=support*lerp(liftNeeded,rise,smoothstep(ankle,.22,.5))
+      // After the heel clears, lower the foot over the next few ticks.
+      const lift=Math.max(level,leg.curb-2*dt)
+      leg.curb=lift
+      heel+=lift-(ankle+.08*along>=0?rise:0)
+      toe+=lift-(ankle-.18*along>=0?rise:0)
+      edge+=lift-(ankle+.08*side>=0?rise:0)
+    }else leg.curb=0
     const slope=clamp((toe-heel)/.26,-.45,.45)
     const center=heel+.08*slope
-    const across=clamp((ground(ox+.08*cos,oz-.08*sin)-center)/.08,-.4,.4)
+    const across=clamp((edge-center)/.08,-.4,.4)
     leg.roll=Math.atan(across/Math.hypot(1,slope))
     leg.ankle=center-root.position.y+.086*Math.hypot(1,slope,across)+leg.lift+.003
     leg.solePitch=Math.atan(slope)+leg.pitch
   }
   return {
-    advance,settle,place,launch,pivot,
+    advance,settle,place,launch,pivot,fitCurb,
     get forward(){return forward},
     get right(){return right},
     get across(){return across},
