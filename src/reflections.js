@@ -268,6 +268,7 @@ export function streetReflections(renderer, scene, camera, cars) {
   }
   renderer.domElement.addEventListener('webglcontextrestored',reset)
   const roof = new T.Vector3()
+  const bearing = new T.Vector3(), lastDirection = new T.Vector3()
   let skyAtCapture, lastSky, startNight, lastNight, mappedNight
   function capture(car, seconds) {
     roof.copy(car.p)
@@ -279,14 +280,21 @@ export function streetReflections(renderer, scene, camera, cars) {
     const sky = scene.userData.weather?.cloud?.value ?? 0
     const changed = sky!==skyAtCapture && (sky===lastSky || Math.abs(sky-skyAtCapture)>.18)
     const dusk = night.value!==startNight && (night.value===lastNight || Math.abs(night.value-startNight)>.085)
+    // Exposure is constant through the middle of the day, even while the sun
+    // crosses the roofs. Refresh about every two degrees, or after a seek.
+    const sun = scene.userData.sunDirection
+    const moved = sun && bearing.distanceToSquared(sun)>.04**2
+    const jumped = sun && lastDirection.distanceToSquared(sun)>.28**2
+    if (sun) lastDirection.copy(sun)
     // A stationary car sees traffic lights change. Refresh infrequently,
     // still sharing the same one-face budget as the moving capture.
     const signals = night.value>.05 && (seconds-swapTime>.65 || seconds<swapTime)
     lastSky = sky
     lastNight = night.value
-    if (first || Math.abs(night.value-startNight)>.28) face=0
+    if (first || jumped || Math.abs(night.value-startNight)>.28) face=0
     if (face===0) {
-      if (!first && ((!changed && !dusk && !signals && distance<4*4) || streetBlend.value<1)) return
+      if (!first && ((!changed && !dusk && !moved && !signals && distance<4*4) || streetBlend.value<1)) return
+      if (sun) bearing.copy(sun)
       skyAtCapture = sky
       startNight = night.value
       // A new view may have no previous frame, e.g. when loading a save.

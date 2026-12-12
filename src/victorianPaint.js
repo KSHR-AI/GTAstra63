@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {night} from './daylight.js'
+import {roomClock,roomHours} from './room-hours.js'
 
 // All six houses use one atlas. Rectangles are in canvas pixels, top left first.
 // Inset each swatch a few pixels so the nearest mip levels have a gutter.
@@ -507,7 +508,7 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
   material.userData.nightReflection=true
 
   if(streetEnv) material.onBeforeCompile = shader => {
-    shader.uniforms.windowNight=night
+    Object.assign(shader.uniforms,{windowNight:night,...roomClock})
     shader.uniforms.streetReflection={value:streetEnv}
     shader.uniforms.streetFaces=elevations
     shader.vertexShader='varying vec4 vHouse;\nvarying float vExposure,vRoomKey;\n'+shader.vertexShader.replace(
@@ -544,6 +545,7 @@ const glassHeader=`
   uniform sampler2D streetReflection;
   uniform sampler2D streetFaces;
   uniform float windowNight;
+  ${roomHours}
   varying vec4 vHouse;
   varying float vExposure,vRoomKey;
   vec3 streetLightInGlass(vec3 ray) {
@@ -646,6 +648,7 @@ const windowFinish=`
     if(windowNight>0.){
       float bias=fract(vRoomKey*7.413+vHouse.w*.634);
       float lit=room>5. ? 1. : 1.-smoothstep(.48,.57,vRoomKey);
+      lit=roomPower(lit,vRoomKey,vHouse.w,false);
       vec3 kelvin=mix(vec3(1.,.499,.185),vec3(.46,.748,1.),smoothstep(.71,.825,bias));
       float lamps=lit*mix(.58,1.27,fract(vRoomKey*11.7));
       bool pendant=room==1. || room==7.;

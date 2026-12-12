@@ -8,6 +8,8 @@ strong{font:900 italic clamp(18px,1.85vw,33px)/1 Arial;letter-spacing:-.062em;-w
 strong em{color:var(--accent)}
 i{display:inline-block;background:var(--accent);width:.15em;height:.71em;transform:skew(-16deg);box-shadow:.22em 0 var(--accent),.44em 0 var(--accent);margin-right:.6em}
 header span,#loading span,.eyebrow,#street{display:block;text-transform:uppercase;letter-spacing:.25em;margin-top:7px;font-size:10px;font-weight:bold}
+#districtHour,#districtWeather{letter-spacing:.09em;font-variant-numeric:tabular-nums;color:#ffdf9e;white-space:nowrap}
+#districtHour:before,#districtWeather:before{content:'·';margin:0 8px;color:white}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 #status,footer,#prompt,#pause{background:var(--glass);box-shadow:0 3px 16px #0a121928;border-radius:5px;display:flex;align-items:center;gap:10px;padding:10px 15px;backdrop-filter:blur(9px)}
@@ -114,18 +116,18 @@ dialog kbd{float:right;margin:-2px 0}
 #updateGame,#restartGame{color:var(--accent)}
 #updateConfirm p{margin:0 0 10px}
 .preferences{border-top:1px solid #fff2;display:grid;gap:15px;padding:17px 0 22px}
-.preferences div:not([hidden]),.preferences label{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.preferences div:not([hidden]),.preferences label:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:12px}
 .preferences button{padding:6px 14px;color:var(--accent)}
 :is(#conditions,#lighting) kbd{float:none;margin-left:5px;color:#b9c8d6;border-color:#b9c8d657;padding:2px 5px}
 :is(#conditions,#lighting) span+span{display:flex;background:#07111c88;border-radius:6px;padding:3px;gap:1px}
-:is(#conditions,#lighting) button{display:flex;align-items:center;justify-content:center;gap:6px;min-width:76px;padding:8px 10px;font-size:13px;background:none;color:#b9c8d6}
+:is(#conditions,#lighting) button{display:flex;align-items:center;justify-content:center;gap:5px;min-width:74px;padding:8px;font-size:13px;background:none;color:#b9c8d6}
 :is(#conditions,#lighting) button:hover{background:#ffffff15}
 :is(#conditions,#lighting) button[aria-pressed=true]{background:#ffd07c;color:var(--ink)}
 :is(#conditions,#lighting) svg{width:17px;height:17px;stroke:currentColor;stroke-linecap:round;fill:none;stroke-width:1.65}
 #forecast:not([hidden]){display:block;position:absolute;pointer-events:none;left:50%;transform:translateX(-50%);top:var(--pad);background:var(--glass);border-radius:5px;padding:11px 18px;font-weight:700}
 #forecast::before{content:attr(data-label);color:var(--accent);margin-right:10px;font-size:10px;letter-spacing:.14em;text-transform:uppercase}
 .viewing #forecast,.clean #forecast{display:none!important}
-@media(max-width:500px){
+@media(max-width:530px){
  :is(#conditions,#lighting) button{min-width:50px;padding:7px 8px}
  :is(#conditions,#lighting) svg,:is(#conditions,#lighting) kbd{display:none}
 }
@@ -138,6 +140,24 @@ dialog kbd{float:right;margin:-2px 0}
 .preferences input[type=checkbox]{width:18px;height:18px}
 .preferences output{text-align:right;font-variant-numeric:tabular-nums;width:39px}
 #pack output{width:auto;color:var(--accent)}
+#skyPace:not([hidden]){display:grid;gap:11px;margin:0;padding:13px;border:1px solid #ffffff14;border-radius:7px;background:#050f1a50;font-size:13px;min-inline-size:0}
+#skyPace legend{display:none}
+#skyPace label:not([hidden]){display:grid;grid-template-columns:70px minmax(60px,1fr) 98px;gap:10px}
+#skyPace output{width:auto;color:#ffdf9e}
+#skyPace input{appearance:none;width:100%;max-width:none;margin:0;height:10px;border-radius:6px;cursor:pointer;box-shadow:inset 0 0 0 1px #ffffff24}
+#clockHour{background:linear-gradient(90deg,#162040,#384365 19%,#ffa183 25%,#86bde3 37%,#cbeafa 50%,#83bada 65%,#ffad63 78%,#494779 85%,#162040)}
+#front{background:linear-gradient(90deg,#84bde0,#dce0e1 9%,#597488 20%,#4d7c9a 28%,#84c6f4 49%,#8cc9ed 65%,#52748b 76%,#c6d5de 82%,#84bde0)}
+#skyPace small{display:block;font-size:11px;font-weight:500;margin-top:4px;color:#b9c8d6}
+#paceButtons{display:flex;gap:2px;padding:2px;border-radius:6px;background:#07111c88}
+#paceButtons button{padding:7px 11px;color:#b9c8d6}
+#paceButtons button[aria-pressed=true]{background:var(--accent);color:var(--ink)}
+@media(max-width:420px){
+ #skyPace:not([hidden]){padding:8px}
+ #skyPace label:not([hidden]){grid-template-columns:1fr 1.3fr}
+ #skyPace input{grid-column:1/-1;grid-row:2}
+ #paceButtons button{padding:7px}
+ :is(#conditions,#lighting){flex-wrap:wrap}
+}
 details{border-top:1px solid #fff2}
 summary{padding:17px 0 4px;cursor:pointer}
 #bindings{font-size:12px;margin:12px 0}

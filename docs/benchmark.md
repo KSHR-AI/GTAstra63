@@ -18,6 +18,8 @@ Open the same production build in a foreground tab on both machines. Add one of 
 | `?replay=drive&reference&quality=air&light=sunset` | Compare the pier lights and reflected sun in Air |
 | `?replay=drive&reference&quality=max&light=night` | Repeat the descent at night in Max |
 | `?replay=drive&reference&quality=air&light=night` | Repeat the descent at night in Air |
+| `?replay=drive&reference&quality=max&light=cycle&hour=17&rate=4` | Follow the hill drive through sunset and the first streetlights |
+| `?replay=drive&reference&quality=air&light=cycle&hour=5.5&weather=coast&front=60&rate=4` | Compare moving dawn light, lifting fog and showers on the same route |
 | `?replay=downtown&reference&quality=max` | 3 minutes following a downtown sidewalk |
 | `?replay=hill&reference&quality=max` | 3 minutes descending Russian Hill toward the wharf |
 | `?replay=waterfront&reference&quality=max` | 3 minutes panning across the bay from the boardwalk |
@@ -35,6 +37,8 @@ Append `&stress=2` for a separate run with a second layer of ambient traffic and
 Performance recordings and replays start on a clear afternoon and ignore your saved free-roam weather and time of day. Add `&weather=fog` or `&weather=rain` to hold that weather for the whole run. Add `&light=noon` for midday lighting, `&light=sunset` for the low sun or `&light=night` for moonlight and streetlamps. Only the clear afternoon hill drive can earn a reference grade, even when other runs use the same fixed buffer.
 
 Compare runs with matching weather and lighting. The offline companion groups reports by these conditions. Both the JSON and command-line results include `weather` and `light`. For older reports the checker uses `capabilities.light` when available and assumes clear weather and afternoon lighting for missing fields. Conflicting values make a report incomplete.
+
+Moving skies are diagnostics. For `light=cycle` and `weather=coast`, the JSON includes a `sky` object with the initial `hour` (decimal hours) or `front` (seconds), or both, and the common `rate` (0, 1, 4 or 12). The offline checker groups runs by all three values. Missing or out-of-range settings make a dynamic report incomplete. Recordings use the simulation clock, so compare locations at matching steps. Hold with `rate=0` to examine a single sky during motion. In stepped capture mode, `canvas.reviewSky()` returns the conditions at the current frame.
 
 ## Run a comparison
 

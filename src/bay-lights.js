@@ -1,15 +1,27 @@
 import * as T from 'three'
-import {night} from './daylight.js'
+import {night,sunset} from './daylight.js'
+import {dawn} from './city-time.js'
 import {waterLevel} from './water-reflection.js'
 
 export function cableHeight(x){
   return Math.abs(x)<=160?56+112*(x/160)**2:48+120*Math.max(0,(370-Math.abs(x))/210)**2
 }
 
+// The same shallow layer obscures both the span and its lamps. Leave the
+// tower beacons above the fog and the nearby pier clear of the bank.
+export const channelFog=`
+  uniform float dawn,sunset,bayMist;
+  float morningBank(vec3 p,float distanceToEye){
+    float channel=smoothstep(335.,650.,-p.z)*(1.-smoothstep(14.,56.,p.y));
+    return dawn*sunset*(1.-bayMist)*channel*smoothstep(110.,540.,distanceToEye);
+  }
+`
+
 // Both draws advance the same lights in bridge space. There are no dynamic
 // point lights or reflection cameras. The piers already have lamp meshes.
 const source=`
-  uniform float clock,night,bayMist;
+  uniform float clock,night;
+  ${channelFog}
   uniform vec2 along;
   attribute vec3 anchor,radiance;
   attribute vec4 params;
@@ -19,6 +31,7 @@ const source=`
     if(params.y!=0.)p.xz+=along*(mod(params.z+clock*params.y,776.)-388.);
     float range=length(p-cameraPosition);
     float transmission=exp(-range*(.0004+.009*bayMist*bayMist*bayMist));
+    transmission*=1.-.39*morningBank(p,range);
     float beacon=params.z<0.? .21+.79*smoothstep(.54,.96,cos(clock*3.48)):1.;
     light=radiance*(transmission*beacon*night*night);
     return p;
@@ -99,7 +112,7 @@ function reflections(uniforms){
 export function bayLights(scene,waves,bridge){
   const lamps=[],glints=[]
   const uniforms={
-    clock:scene.userData.skyClock??{value:0},night,waves:{value:waves},
+    clock:scene.userData.skyClock??{value:0},night,dawn,sunset,waves:{value:waves},
     bayMist:scene.userData.weather?.mist??{value:0},
     along:{value:new T.Vector2(Math.cos(bridge.rotation.y),-Math.sin(bridge.rotation.y)).multiplyScalar(bridge.scale.x)}
   }

@@ -93,6 +93,30 @@ test('a moving coupe captures one face at a time and blends only complete maps',
   assert.equal(cars[0].reflection.value,0)
 })
 
+test('a parked car tracks daylight and discards an unfinished capture after a time jump',()=>{
+  const {scene,cars,reflect,frames,shader}=setup()
+  scene.userData.graphics.name='max'
+  const sun=scene.userData.sunDirection
+  sun.set(0,1,0)
+  reflect(cars[0])
+  const first=shader.uniforms.streetMap.value
+  sun.set(.02,1,0).normalize()
+  reflect(cars[0])
+  assert.equal(frames.length,6)
+  sun.set(.055,1,0).normalize()
+  reflect(cars[0])
+  reflect(cars[0])
+  sun.set(1,.2,0).normalize()
+  for(let i=0;i<5;i++)reflect(cars[0])
+  assert.equal(shader.uniforms.streetMap.value,first)
+  reflect(cars[0])
+  assert.deepEqual(frames.slice(6).map(f=>f.face),[0,1,0,1,2,3,4,5])
+  assert.notEqual(shader.uniforms.streetMap.value,first)
+  scene.userData.seconds=2
+  reflect(cars[0])
+  assert.equal(frames.length,14)
+})
+
 test('a parked car captures the changed sky once and releases the previous reflection',()=>{
   const {scene,cars,reflect,frames,shader}=setup()
   scene.userData.graphics.name='max'

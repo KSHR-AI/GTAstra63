@@ -149,7 +149,15 @@ function summarize(file, data) {
   card.querySelector('h3').textContent = title
   const buffer = Number.isSafeInteger(data?.width) && Number.isSafeInteger(data?.height) ?
     data.width+' × '+data.height : null
-  if (result.weather && result.light) card.dataset.conditions = result.weather+' · '+result.light
+  if (result.weather && result.light) {
+    const parts=[result.weather,result.light], sky=result.sky
+    if (sky) {
+      if (sky.hour!==undefined) parts.push('hour '+sky.hour)
+      if (sky.front!==undefined) parts.push('forecast '+sky.front+'s')
+      parts.push(sky.rate===0?'held':sky.rate+'×')
+    }
+    card.dataset.conditions=parts.join(' · ')
+  }
   const device = [buffer, data?.notes?.machine, data?.notes?.display, data?.notes?.power, data?.notes?.software]
   card.querySelector('small').textContent = [card.dataset.conditions,file.name,...device].filter(s => typeof s === 'string').map(s=>s.slice(0,256)).join(' · ')
 

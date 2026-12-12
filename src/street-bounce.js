@@ -114,3 +114,39 @@ export function bakeReturn(pixels,walls,atlas){
     }
   }
 }
+
+// For a moving light retain four wall contributions instead of baking a
+// specific illumination. RG faces +X/+Z, BA faces -X/-Z. Each channel
+// estimates how much of the view the nearest wall fills at street level.
+export function wallReturn(walls,mask){
+  const width=mask.width/spacing,height=mask.height/spacing
+  const data=new Uint8Array(4*width*height)
+  const radius=24
+  for(const {min,max} of walls){
+    const left=Math.max(0,Math.floor((min.x+extent/2-radius)/spacing))
+    const right=Math.min(cells,Math.ceil((max.x+extent/2+radius)/spacing))
+    const bottom=Math.max(0,Math.floor((min.z+extent/2-radius)/spacing))
+    const top=Math.min(cells,Math.ceil((max.z+extent/2+radius)/spacing))
+    const frontage=Math.max(max.x-min.x,max.z-min.z)
+    for(let j=bottom;j<top;j++){
+      const z=(j+.5)*spacing-extent/2
+      const dz=z-Math.max(min.z,Math.min(max.z,z))
+      for(let i=left;i<right;i++){
+        const x=(i+.5)*spacing-extent/2
+        const dx=x-Math.max(min.x,Math.min(max.x,x))
+        const r2=dx*dx+dz*dz
+        if(r2===0||r2>=radius*radius)continue
+        const index=(z+extent/2)*extent+x+extent/2
+        const rise=max.y-mask.data[4*index+3]*(72/255)
+        if(rise<=0)continue
+        const span=frontage/(frontage+1.52*Math.sqrt(r2))
+        const flux=210*span*rise*rise/(rise*rise+8+r2)*(1-r2/(radius*radius))
+        const offset=4*(j*width+i)
+        const a=offset+(dx>0?0:2),b=offset+(dz>0?1:3)
+        data[a]=Math.max(data[a],Math.round(flux*dx*dx/r2))
+        data[b]=Math.max(data[b],Math.round(flux*dz*dz/r2))
+      }
+    }
+  }
+  return {width,height,data}
+}

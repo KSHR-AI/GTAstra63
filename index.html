@@ -18,7 +18,7 @@ addEventListener('error', event => {
 </template>
 <header>
   <strong><i></i>Grand Theft Astra <em>6.3</em></strong>
-  <span>San Francisco</span>
+  <span>San Francisco<time id="districtHour" hidden></time><b id="districtWeather" hidden></b></span>
 </header>
 <button id="pause" title="Pause and settings (Esc)" aria-label="Pause and settings" aria-keyshortcuts="Escape"><svg width="18" height="18" viewBox="0 0 18 18"><path stroke="currentColor" stroke-width="3" d="M5 2v14M13 2v14"/></svg></button>
 <div id="status"><span id="vehicle" hidden><span></span><small></small></span><svg viewBox="0 0 64 32"><path fill="currentColor" d="M3 4h56v9H35l-3 8H21l-3 10H5l5-18H3zM22 13l-1 6h9l2-6z" fill-rule="evenodd"/></svg><b id="ammo">12</b><small id="unit">/ ∞</small></div>
@@ -123,6 +123,7 @@ addEventListener('error', event => {
         <button data-sky="day"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>Day</button>
         <button data-sky="sunset"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 17h20M5 21h14M6 17a6 6 0 0 1 12 0M12 3v4M2 7l3 3M22 7l-3 3"/></svg>Sunset</button>
         <button data-sky="night"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 14a9 9 0 0 1-10.7-11A9.2 9.2 0 1 0 20.6 14ZM18 3v5M15.5 5.5h5"/></svg>Night</button>
+        <button data-sky="cycle"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>Cycle</button>
       </span>
     </div>
     <div id="conditions" role="group" aria-label="Weather">
@@ -131,8 +132,23 @@ addEventListener('error', event => {
         <button data-sky="clear"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>Clear</button>
         <button data-sky="fog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a4 4 0 0 1 3-6 6 6 0 0 1 11 2 4 4 0 0 1 3 4M2 14h12m3 0h5M4 18h5m3 0h8M7 22h10"/></svg>Fog</button>
         <button data-sky="rain"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 14a4 4 0 1 1 1-8 6 6 0 0 1 12 1 4 4 0 0 1 1 7M10 12l-4 8m9-8-5 10m7-5-2 4"/></svg>Rain</button>
+        <button data-sky="coast"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8h10a3 3 0 1 0-3-3M2 12h17a3 3 0 1 0-3-3M2 16h10a3 3 0 1 1-3 3"/></svg>Coast</button>
       </span>
     </div>
+    <fieldset id="skyPace" hidden>
+      <legend>Sky controls</legend>
+      <label id="clockRow" hidden>Local time<input id="clockHour" aria-label="Local time" type="range" min="0" max="1439"><output for="clockHour"></output></label>
+      <label id="frontRow" hidden>Forecast<input id="front" aria-label="Forecast" type="range" min="0" max="719"><output for="front"></output></label>
+      <div>
+        <span>Sky speed<small id="paceNote"></small></span>
+        <span id="paceButtons" role="group" aria-label="Sky speed">
+          <button data-rate="0">Hold</button>
+          <button data-rate="1">1×</button>
+          <button data-rate="4">4×</button>
+          <button data-rate="12">12×</button>
+        </span>
+      </div>
+    </fieldset>
     <label>Volume<input id="volume" type="range" min="0" max="1" step=".05"><output></output></label>
     <label>Car radio<input id="music" type="range" min="0" max="1" step=".05"><output></output></label>
     <label>Camera sensitivity<input id="sensitivity" type="range" min=".25" max="2" step=".05"><output></output></label>

@@ -1,4 +1,5 @@
 import {Matrix4, Vector4, MathUtils} from 'three'
+import {coastDuration,sampleCoast,startFront} from './coastal-weather.js'
 
 // A weather selection changes the whole district together. Shader materials
 // share uniform objects for the lifetime of the scene, including after a
@@ -11,42 +12,67 @@ const climates={
 const channels=Object.keys(climates.clear)
 const preference='astra.weather'
 const unit=value=>({value})
+const valid=mode=>mode==='coast'||(typeof mode==='string'&&Object.hasOwn(climates,mode))
 
 export function chooseWeather(requested,saved,scripted=false){
-  if(Object.hasOwn(climates,requested))return requested
-  if(!scripted && Object.hasOwn(climates,saved))return saved
+  if(valid(requested))return requested
+  if(!scripted && valid(saved))return saved
   return 'clear'
 }
 
-export function districtWeather(mode){
-  const initial=climates[chooseWeather(mode)]
-  const from={...initial}
+export function districtWeather(mode,phaseSeconds=0){
+  mode=chooseWeather(mode)
+  const coast={...climates.clear},from={}
+  let forecast
   // Sunlight fades first. Dampness remains for a few seconds after the rain
   // stops so a long reflection does not disappear under a moving vehicle.
   const state={
-    mode:chooseWeather(mode), time:unit(0),
+    mode,phase:0,time:unit(0),
     pavement:{
       image:unit(null),projection:unit(new Matrix4()),
       plane:unit(new Vector4(0,1,0,0)),strength:unit(0)
     }
   }
   let elapsed=Infinity
-  for(const key of channels)state[key]=unit(initial[key])
+  for(const key of channels)state[key]=unit(0)
+  function sample(seconds){
+    const phase=seconds%coastDuration
+    state.phase=phase>0?phase:(phase+coastDuration)%coastDuration
+    forecast=sampleCoast(state.phase,coast)
+  }
+  function apply(target){
+    for(const key of channels)state[key].value=target[key]
+  }
+  state.description=()=>state.mode==='coast'?forecast:state.mode[0].toUpperCase()+state.mode.slice(1)
+  state.seek=seconds=>{
+    if(state.mode!=='coast'||!Number.isFinite(seconds))return false
+    sample(seconds)
+    apply(coast)
+    elapsed=Infinity
+    return true
+  }
+  if(mode==='coast')state.seek(Number.isFinite(phaseSeconds)?phaseSeconds:0)
+  else apply(climates[mode])
   state.transition=(next,instant=false)=>{
-    if(!Object.hasOwn(climates,next)||next===state.mode)return false
-    for(const key of channels){
-      from[key]=state[key].value
-      if(instant)state[key].value=climates[next][key]
-    }
+    if(!valid(next))return false
+    if(next===state.mode&&(!instant||elapsed===Infinity))return false
+    for(const key of channels)from[key]=state[key].value
+    if(next==='coast')sample(0)
+    else state.phase=0
     state.mode=next
+    if(instant)apply(climates[next]??coast)
     elapsed=instant?Infinity:0
     return true
   }
-  state.step=(dt,seconds)=>{
+  state.step=(dt,seconds,rate=1)=>{
     state.time.value=seconds
-    if(elapsed===Infinity)return
+    if(state.mode==='coast'){
+      const advance=dt*rate
+      if(advance&&Number.isFinite(advance))sample(state.phase+advance)
+      if(elapsed===Infinity)return apply(coast)
+    }else if(elapsed===Infinity)return
     elapsed+=dt
-    const target=climates[state.mode]
+    const target=climates[state.mode]??coast
     for(const key of channels){
       const drying=key==='wet' && from[key]>target[key]
       const start=drying ? .68 : key==='rain'&&target.rain ? .26 : 0
@@ -62,7 +88,8 @@ export function districtWeather(mode){
 export function setupWeather(scene,params,scripted){
   let saved
   if(!scripted)try{saved=localStorage.getItem(preference)}catch{}
-  const state=districtWeather(chooseWeather(params.get('weather'),saved,scripted))
+  const mode=chooseWeather(params.get('weather'),saved,scripted)
+  const state=districtWeather(mode,startFront(params))
   scene.userData.weather=state
   if(!scripted)bindConditions(state,params,'weather','conditions',()=>state.mode)
   return state
@@ -72,33 +99,37 @@ let timer
 export function bindConditions(state,params,key,id,selected){
   const group=document.getElementById(id)
   const choices=[...group.querySelectorAll('button')]
-  function mark(){
-    for(const button of choices)button.setAttribute('aria-pressed',String(button.dataset.sky===selected()))
-  }
   const status=document.querySelector('#forecast')
-  function change(mode){
-    if(!state.transition(mode))return
-    mark()
+  const offset=key==='weather'?'front':'hour'
+  state.syncUI=(persist=false)=>{
+    for(const button of choices)button.setAttribute('aria-pressed',String(button.dataset.sky===selected()))
+    clearTimeout(timer)
+    status.hidden=true
+    if(!persist)return
     try{localStorage.setItem('astra.'+key,state.mode)}catch{}
-    if(params.has(key)){
+    if(params.has(key)||params.has(offset)){
       try{
         const url=new URL(location.href)
-        url.searchParams.set(key,state.mode)
+        if(params.has(key))url.searchParams.set(key,state.mode)
+        url.searchParams.delete(offset)
         history.replaceState(history.state,'',url)
       }catch{} // Some local-file tabs allow only fragment changes.
     }
-    clearTimeout(timer)
+  }
+  function change(mode){
+    if(!state.transition(mode))return
+    state.syncUI(true)
     if(!document.getElementById('settings').open){
       status.dataset.label=group.getAttribute('aria-label')
       status.textContent=choices.find(b=>b.dataset.sky===mode).textContent.trim()
       status.hidden=false
       timer=setTimeout(()=>{status.hidden=true},2100)
-    }else status.hidden=true
+    }
   }
   for(const button of choices)button.onclick=()=>change(button.dataset.sky)
   state.cycle=()=>{
     const i=choices.findIndex(b=>b.dataset.sky===selected())
     change(choices[(i+1)%choices.length].dataset.sky)
   }
-  mark()
+  state.syncUI()
 }

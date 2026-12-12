@@ -3,8 +3,9 @@ import { waterLevel } from './water-reflection.js'
 import { harbor } from './harbor.js'
 import { headlands } from './headlands.js'
 import { peninsula } from './peninsula.js'
-import { bayLights,cableHeight } from './bay-lights.js'
+import { bayLights,cableHeight,channelFog } from './bay-lights.js'
 import {night,sunset} from './daylight.js'
+import {cycleMix,dawn} from './city-time.js'
 
 // The open channel lies just west of the street's sightline. Project the
 // reflected span in the same coordinate frame as the steelwork.
@@ -15,13 +16,18 @@ const bridgeYaw=-.246
 const bridgeNormal=new T.Vector2(Math.sin(bridgeYaw),Math.cos(bridgeYaw))
 
 // Use the same low-angle scattering colours above and below the waterline.
-// Keep the amber aureole local to the sun, fading through rose to mauve.
-const coastalSunset=`
+// The morning bank picks up violet skylight opposite a rose/apricot sun.
+// At dusk the narrow amber aureole falls away to a deeper red.
+const coastalTwilight=`
+  ${channelFog}
   vec3 coastalLight(float alignment) {
-    vec3 dusk=mix(vec3(.192,.139,.255),vec3(.467,.203,.222),
-      smoothstep(-.9,.83,alignment));
-    dusk=mix(dusk,vec3(.803,.348,.162),smoothstep(.76,.985,alignment));
-    return dusk+vec3(.419,.282,.135)*smoothstep(.961,1.,alignment);
+    vec3 shade=mix(vec3(.192,.139,.255),vec3(.167,.16,.325),dawn);
+    vec3 rose=mix(vec3(.467,.203,.222),vec3(.531,.25,.352),dawn);
+    vec3 gold=mix(vec3(.803,.348,.162),vec3(.91,.435,.28),dawn);
+    vec3 glow=mix(vec3(.419,.282,.135),vec3(.524,.412,.226),dawn);
+    vec3 air=mix(shade,rose,smoothstep(-.9,.83,alignment));
+    air=mix(air,gold,smoothstep(.76,.985,alignment));
+    return air+glow*smoothstep(.961,1.,alignment);
   }
 `
 
@@ -37,10 +43,11 @@ const weatherFog=height=>`
   gl_FragColor.rgb*=1.-smoothstep(.18,.6,bayMist)*.21*summit;
   gl_FragColor.rgb=mix(marineClear,gl_FragColor.rgb,smoothstep(0.,.6,bayMist)*(1.-.26*clearing));
 `
+const dayFactor=scene=>scene.userData.dayFactor??{value:scene.userData.noon?1:0}
 function marineWeather(scene){
   const weather=scene.userData.weather
   return {
-    night,sunset,
+    night,sunset,dawn,
     sun:{value:scene.userData.sunDirection ?? new T.Vector3(0,1,0)},
     bayCloud:weather?.cloud??{value:0},bayMist:weather?.mist??{value:0},
     bayRain:weather?.rain??{value:0},bayWet:weather?.wet??{value:0},
@@ -89,7 +96,7 @@ function ocean(scene, waves) {
       waterReflection: scene.userData.waterReflection??={value:0},
       bridgeCenter: {value:bridgeCenter},
       bridgeScale: {value:bridgeScale}, bridgeNormal: {value:bridgeNormal},
-      day: {value:scene.userData.noon?1:0}
+      day: dayFactor(scene)
     },
     vertexShader: `
       #include <fog_pars_vertex>
@@ -102,15 +109,15 @@ function ocean(scene, waves) {
       }`,
     fragmentShader: `
       #include <fog_pars_fragment>
-      uniform float bayMist,bayCloud,bayRain,bayTime;
+      uniform float bayCloud,bayRain,bayTime;
       uniform vec2 bridgeNormal;
       varying vec3 world;
-      uniform float clock,day,waterReflection,night,sunset;
+      uniform float clock,day,waterReflection,night;
       uniform mat4 waterProjection;
       uniform sampler2D waterImage;
       uniform vec3 sun,bridgeCenter,bridgeScale;
       uniform sampler2D waves,clouds;
-      ${coastalSunset}
+      ${coastalTwilight}
       vec2 slopes(vec2 uv,float lod,float amplitude,inout float variance) {
         vec3 field=textureLod(waves,uv,lod).rgb;
         vec2 slope=field.rg-128./255.;
@@ -184,17 +191,19 @@ function ocean(scene, waves) {
         nightSky+=.081*warmth*pow(towardSun,17.);
         haze=mix(haze,mix(vec3(.006,.013,.024),nightSky,aboveHills),dark);
         blue=mix(blue,vec3(.002,.013,.022)*(.76+.52*swell.y),dark);
-        float evening=sunset*(1.-.9*bayCloud)*(1.-.85*bayMist);
+        float twilight=sunset*(1.-.9*bayCloud)*(1.-.85*bayMist);
         vec3 horizonLight=vec3(0.);
-        if(evening>0.){
+        if(twilight>0.){
           // Beyond the pier the reflected low sky loses some brightness
           // to the marine layer. Keep the silver crests distinct from it.
           horizonLight=coastalLight(along)*(1.-.16*smoothstep(160.,520.,distanceToEye));
           vec3 highSky=mix(vec3(.098,.114,.241),vec3(.238,.157,.266),veilCloud);
+          highSky+=dawn*vec3(.024,.044,.094);
           vec3 lowSky=mix(horizonLight,highSky,smoothstep(.07,.59,r.y));
           vec3 land=vec3(.024,.032,.067)+horizonLight*.086;
-          haze=mix(haze,mix(land,lowSky,aboveHills*(1.-.16*veilCloud)),evening);
-          blue=mix(blue,vec3(.014,.04,.069)*(.91+.47*swell.y),evening);
+          haze=mix(haze,mix(land,lowSky,aboveHills*(1.-.16*veilCloud)),twilight);
+          vec3 deep=mix(vec3(.014,.04,.069),vec3(.018,.056,.095),dawn);
+          blue=mix(blue,deep*(.91+.47*swell.y),twilight);
         }
 
         // Shoreline reflections share the geometric camera with the actual
@@ -230,6 +239,7 @@ function ocean(scene, waves) {
           float sag = x<160. ? 56.+112.*pow(x/160.,2.) : 48.+120.*pow(max(0.,(370.-x)/210.),2.);
           float cable=spanLine(abs(uv.y-sag),2.,spread)*step(x,370.);
           vec3 steel=mix(vec3(.207,.054,.031),vec3(.065,.011,.006),night);
+          steel+=vec3(.23,.059,.027)*max(0.,dot(sun.xz,bridgeNormal))*twilight*dawn;
           float spanMask=max(max(tower,road),cable)*(1.-strength)*(1.-smoothstep(.04,.57,bayMist));
           color=mix(color,steel,spanMask*.81*fresnel);
           coverage+=spanMask;
@@ -255,15 +265,20 @@ function ocean(scene, waves) {
         float core=exp2(-.72135*error)*gloss*smoothstep(.45,.85,towardSun);
         float halo=pow(towardSun,86.)*mix(.151,.057,night);
         float sparkle=mix(.014,.002,night)+mix(.34*(1.-day)*path,.16*path*path*path,night);
-        vec3 edgeLight=mix(warmth,vec3(1.,.412,.144)*sunlight,sunset);
-        vec3 crestLight=mix(warmth,vec3(1.,.816,.539)*sunlight,sunset);
+        vec3 edgeLight=mix(warmth,mix(vec3(1.,.412,.144),vec3(1.,.556,.352),dawn)*sunlight,sunset);
+        vec3 crestLight=mix(warmth,mix(vec3(1.,.816,.539),vec3(1.,.886,.712),dawn)*sunlight,sunset);
         float reflected=core*mix(2.31,.88,night)*(1.+sunset*(.34+.54*glint));
         float glitter=halo+glint*glint*sparkle;
         if(sunset>0.){
           float trail=exp2(-.133*error)*smoothstep(.52,.9,towardSun);
           glitter+=sunset*trail*(.086+.47*glint);
         }
-        color+=(crestLight*reflected+edgeLight*glitter)*(1.-.76*coverage);
+        // Match the two disc exposures in the sky. During blue hour the
+        // shared direction moves between bodies with no visible glint.
+        float moon=night*smoothstep(.71,.951,night);
+        vec3 glints=(crestLight*reflected+edgeLight*glitter)*(1.-smoothstep(.39,.64,night));
+        glints+=vec3(.58,.76,1.)*sunlight*(reflected+glitter)*moon*moon;
+        color+=glints*(1.-.76*coverage);
         color += vec3(.102,.142,.15)*(1.-.84*night)*smoothstep(.4,.62,ripple.y+.32*chop.x);
 
         // Tide wash along the seawall and beneath the boardwalk.
@@ -285,7 +300,8 @@ function ocean(scene, waves) {
         float veil = .16*smoothstep(90.,510.,distanceToEye)+.84*smoothstep(180.,1540.,distanceToEye);
         vec3 distant=mix(vec3(.43,.55,.66),vec3(.54,.67,.79),day);
         distant=mix(distant,vec3(.035,.055,.096),dark);
-        color=mix(color,mix(distant,horizonLight*.58,evening),veil);
+        veil+=.19*morningBank(world,distanceToEye)*(1.-veil);
+        color=mix(color,mix(distant,horizonLight*.58,twilight),veil);
         gl_FragColor=vec4(color,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -304,14 +320,15 @@ function ocean(scene, waves) {
 // headlands. World coordinates keep the wisps anchored during camera pans.
 function marineHaze(scene, options, kind) {
   const material = new T.MeshLambertMaterial(options)
-  const {cloudField, skyClock, noon} = scene.userData
+  const {cloudField, skyClock} = scene.userData
   if (!cloudField) return material
   if (kind) material.defines = {[kind]:1}
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms,marineWeather(scene))
     shader.uniforms.marineField = {value:cloudField}
     shader.uniforms.marineTime = skyClock
-    shader.uniforms.marineNoon = {value:noon?1:0}
+    shader.uniforms.marineNoon = dayFactor(scene)
+    shader.uniforms.cycleMix = cycleMix
     if(kind==='BRIDGE'){
       shader.vertexShader='varying vec3 steel;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
         #include <begin_vertex>
@@ -336,9 +353,9 @@ function marineHaze(scene, options, kind) {
     }
     shader.fragmentShader = `
       uniform sampler2D marineField;
-      uniform float marineTime,marineNoon,bayMist,bayCloud,bayRain,bayWet,night,sunset;
+      uniform float marineTime,marineNoon,bayCloud,bayRain,bayWet,night,cycleMix;
       uniform vec3 sun;
-      ${coastalSunset}
+      ${coastalTwilight}
       #ifdef BRIDGE
         varying vec3 steel;
       #endif
@@ -358,6 +375,9 @@ function marineHaze(scene, options, kind) {
         float tint=.5+.5*sin(7.*floor(pane.x)+2.*floor(pane.y));
         vec3 glazing=vec3(.092,.153,.193)+.084*tint;
         glazing+=.134*smoothstep(.28,.96,abs(normal.x));
+        vec3 glassRay=reflect(-normalize(vViewPosition),normal)*mat3(viewMatrix);
+        float alignment=dot(glassRay,sun);
+        glazing=mix(glazing,.64*coastalLight(alignment),cycleMix*sunset*(1.-bayCloud));
         float lit=smoothstep(.68,.79,tint);
         glazing=mix(glazing,vec3(.009,.019,.031)+lit*vec3(.64,.36,.143),night);
         outgoingLight=mix(glazing,outgoingLight*.61,max(frame.x,frame.y));
@@ -376,9 +396,12 @@ function marineHaze(scene, options, kind) {
           float closeUp=1.-smoothstep(.19,.73,max(footprint.x,footprint.y));
           float lateral=dot(coast.xz,abs(axis.zx));
           float above=extent.y-metric.y;
+          // At normal incidence neither jamb casts a lateral shadow.
+          // Shrink the old shadow before the opposite edge takes over.
+          float oblique=smoothstep(0.,.11,abs(sunAcross));
           float flank=sunAcross>0. ? extent.x-metric.x : metric.x;
           float corner=min(metric.x,extent.x-metric.x);
-          float shadow=1.-smoothstep(.0,.94,flank);
+          float shadow=oblique*(1.-smoothstep(.0,.94,flank));
           outgoingLight*=.47+.44*courtyard;
           if(windowBand){
             // Fit complete bays between piers. Meter-wide panels of glass
@@ -402,7 +425,7 @@ function marineHaze(scene, options, kind) {
             float frame=bar*smoothstep(.052-.54*footprint.y,.052+.54*footprint.y,rail);
             float reveal=smoothstep(.03,.41,above)*smoothstep(.02,.21,metric.y);
             float inset=smoothstep(.0,.26,(sunAcross>0.?1.-x:x)*module);
-            float glass=mix(.84,frame*reveal*(.68+.32*inset),visibility);
+            float glass=mix(.84,frame*reveal*(1.-.32*oblique*(1.-inset)),visibility);
 
             // Reflect a band of opposing rooftops below the sky. Attaching
             // the projection to the street leaves parallax as the eye moves.
@@ -478,7 +501,12 @@ function marineHaze(scene, options, kind) {
         float litSteel=smoothstep(.062,.237,diffuseColor.r-diffuseColor.g);
         litSteel*=min(1.13,.24+1.27*diffuseColor.r);
         vec3 orange=vec3(1.,.146,.046);
-        outgoingLight+=orange*(.041+.086*tower+.018*deck)*litSteel*(1.-night)*(1.-.72*bayCloud);
+        // The east-facing ribs clear the fog first. Light the flange that
+        // faces the moving sun while preserving the underside of the road.
+        float incidence=max(0.,dot(normal*mat3(viewMatrix),sun));
+        float direct=mix(1.,.53+1.48*incidence,cycleMix);
+        vec3 enamel=mix(orange,vec3(1.,.265,.112),dawn*sunset);
+        outgoingLight+=enamel*(.041+.086*tower+.018*deck)*litSteel*direct*(1.-night)*(1.-.72*bayCloud);
         outgoingLight+=night*(orange*(flood+.12*deck+.058)*litSteel+
           vec3(.22,.091,.03)*deck*(.48+.52*cos(steel.x*.19635)));
       #endif
@@ -502,7 +530,8 @@ function marineHaze(scene, options, kind) {
         float scrub=smoothstep(.41,.62,brush+.65*(grain-.5)+.57*(crown-.5));
         float stone=smoothstep(.19,.5,1.-slopeNormal.y+.61*(grain-.45));
         vec3 canopy=mix(vec3(.39,.6,.63),vec3(1.32,1.22,.88),scrub);
-        float shaft=smoothstep(-.09,.58,-slopeNormal.x-.25*slopeNormal.z+.5*brush-.24);
+        float exposure=mix(-slopeNormal.x-.25*slopeNormal.z,dot(slopeNormal,sun),cycleMix);
+        float shaft=smoothstep(-.09,.58,exposure+.5*brush-.24);
         outgoingLight*=canopy*(.26+.89*grain+.69*crown);
         outgoingLight+=vec3(.107,.078,.027)*shaft*scrub*(1.-night)*(1.-bayCloud);
         // A finer canopy layer is resolvable from the three lookouts.
@@ -515,7 +544,8 @@ function marineHaze(scene, options, kind) {
         outgoingLight+=nearRange*vec3(.011,.017,.017)*(1.-night);
         vec3 stoneTone=vec3(.113,.095,.079)*(.19+1.44*crown+.74*shaft);
         outgoingLight=mix(outgoingLight,stoneTone*(1.-.91*night),stone*.83);
-        float rim=smoothstep(.23,.83,slopeNormal.y-.55*slopeNormal.x);
+        float moonSlope=mix(-slopeNormal.x,dot(slopeNormal.xz,sun.xz),cycleMix);
+        float rim=smoothstep(.23,.83,slopeNormal.y+.55*moonSlope);
         float ridge=smoothstep(42.,130.,coast.y);
         outgoingLight+=vec3(.016,.027,.049)*ridge*(.34+1.26*crown)*rim*night;
         float tideline=1.-smoothstep(.4,6.,coast.y+10.*(brush-.5));
@@ -563,6 +593,10 @@ function marineHaze(scene, options, kind) {
         vec3 glow=coastalLight(facingSun);
         float gold=sunset*(1.-.9*bayCloud)*(1.-.85*bayMist);
         scatter=mix(scatter,glow*.77,gold);
+        // Dense ribbons collect under the deck before the inversion lifts.
+        // The same wind field displaces them in the reflected view.
+        groundFog+=morningBank(coast,rangeToCoast)*(.14+.34*strand*curl);
+        glow+=dawn*vec3(.15,.114,.082)*strand;
         veil=mix(veil,glow,gold);
         #ifdef BRIDGE
           // Keep the span in front of the thicker bank over the hills.

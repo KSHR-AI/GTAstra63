@@ -2,7 +2,9 @@ import {DataTexture,FloatType,Matrix4,RedFormat,ShaderChunk,Vector3} from 'three
 import {staticView} from './visibility.js'
 import {streetLamps} from './street-lamps.js'
 import {receiveHeadlights} from './headlights.js'
-import {night,sunset} from './daylight.js'
+import {night,sunset,fixedArc} from './daylight.js'
+import {cycleMix} from './city-time.js'
+import {solarShadow} from './solar-blocks.js'
 import {actorSpill} from './wharf-light.js'
 import {streetShade,diffuseSky} from './street-shade.js'
 import {cafeX,cafeY,cafeZ} from './cafe-layout.js'
@@ -63,14 +65,14 @@ function projectWalls(walls,sun,data,width,height){
 
 const lighting=ShaderChunk.lights_fragment_begin.replace(
   /getShadow\( directionalShadowMap[^)]+\)/,
-  'districtSun($&, vDirectionalShadowCoord[ i ])'
+  'districtSun($&, vDirectionalShadowCoord[ i ], nonPerturbedNormal)'
 )
 const declarations=`
 varying vec3 districtPoint;
 uniform sampler2D buildingDepth,marineField,skyMask;
 uniform mat4 buildingProjection,eveningProjection;
 uniform int dayRows;
-uniform float horizonWeight;
+uniform float horizonWeight,presetHorizon,districtCycle;
 uniform vec3 lightBearing;
 uniform float marineMist,marineClock;
 uniform float afterDark,streetWet,skyCover;
@@ -91,15 +93,22 @@ float wallSun(float local,mat4 projection,ivec2 size,int row){
   return 1.-.88*mix(rows.x,rows.y,part.y);
 }
 
-float districtSun(float local,vec4 uvw){
+${solarShadow}
+float districtSun(float local,vec4 uvw,vec3 face){
   vec3 edge=abs(uvw.xyz/uvw.w*2.-1.);
   float farWeight=smoothstep(.72,.975,max(max(edge.x,edge.y),edge.z));
   if(farWeight<=0.)return local;
+  float moving=0.;
+  if(districtCycle>0.){
+    moving=blockSun((vec4(face,0.)*viewMatrix).xyz);
+    if(districtCycle>=1.)return mix(local,moving,farWeight);
+  }
   ivec2 bounds=textureSize(buildingDepth,0);
-  float evening=bounds.y>dayRows?horizonWeight:0.;
+  float evening=bounds.y>dayRows?presetHorizon:0.;
   float farSun=0.;
   if(evening<1.)farSun=(1.-evening)*wallSun(local,buildingProjection,ivec2(bounds.x,dayRows),0);
   if(evening>0.)farSun+=evening*wallSun(local,eveningProjection,ivec2(bounds.x,bounds.y-dayRows),dayRows);
+  if(districtCycle>0.)farSun=mix(farSun,moving,districtCycle);
   return mix(local,farSun,farWeight);
 }
 `
@@ -181,7 +190,7 @@ export function districtLight(scene){
   const {texture,matrix,evening,rows}=atlas
   const uniforms={buildingDepth:{value:texture},buildingProjection:{value:matrix},
     eveningProjection:{value:evening},dayRows:{value:rows},horizonWeight:sunset,lightBearing:{value:sunDirection},
-    skyMask:{value:streetShade(walls,atlas)},skyCover:weather.cloud,
+    skyMask:{value:streetShade(walls,atlas)},skyCover:weather.cloud,districtCycle:cycleMix,presetHorizon:fixedArc,
     ...lamps.uniforms,afterDark:night,streetWet:weather.wet,
     marineField:{value:cloudField},marineClock:weather.time,marineMist:weather.mist}
   const surfaces=new Set()

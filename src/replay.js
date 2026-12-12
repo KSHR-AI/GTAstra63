@@ -1,6 +1,9 @@
 // Opt-in camera paths for comparing the same views across revisions.
 // Timings reflect browser animation frames, not input latency or GPU timestamps.
 import { chooseLight } from './daylight.js'
+import { chooseWeather } from './weather.js'
+import { startHour,readRate } from './city-time.js'
+import { startFront } from './coastal-weather.js'
 import { frameStats } from './performance.js'
 import { referenceSettings } from './graphics.js'
 import { environment } from './recording-device.js'
@@ -20,13 +23,18 @@ export const stress=(replay || recording) && params.get('stress')==='2'
 // Recordings ignore saved free-roam preferences. Include warnings so older
 // schema 1 checkers also treat these runs as diagnostic.
 export function recordingConditions(query) {
-  const requested = query.get('weather')
-  const weather = requested === 'rain' || requested === 'fog' ? requested : 'clear'
+  const weather = chooseWeather(query.get('weather'))
   const light = chooseLight(query.get('light'))
   const warnings = []
   if (weather !== 'clear') warnings.push('Non-reference weather')
   if (light !== 'afternoon') warnings.push('Non-reference lighting')
-  return { weather, light, warnings }
+  const conditions={ weather, light, warnings }
+  if(light==='cycle'||weather==='coast'){
+    conditions.sky={rate:readRate(query.get('rate'))??1}
+    if(light==='cycle')conditions.sky.hour=startHour(query)
+    if(weather==='coast')conditions.sky.front=startFront(query)
+  }
+  return conditions
 }
 
 // The drive operates on the same key set and interaction handler as free roam.
@@ -63,7 +71,7 @@ function startCamera(start, { gl, build, trafficSeed }) {
   const started = new Date().toISOString()
   const device = gl ? environment(gl) : null
   const settings = [], intervalsMs = [], cameraSamples = []
-  const { weather, light, warnings: initialWarnings } = recordingConditions(params)
+  const { weather, light, sky, warnings: initialWarnings } = recordingConditions(params)
   const warnings = new Set(initialWarnings)
   function visibility() { if (globalThis.document?.hidden) warnings.add('Tab hidden') }
   function resized() { warnings.add('Profile, resolution or window size changed') }
@@ -106,7 +114,7 @@ function startCamera(start, { gl, build, trafficSeed }) {
     const summary = frameStats(intervalsMs)
     const report = {
       schema:1, type:'camera', route, started, seconds, smoke, accelerated:false,
-      actors:stress ? 2 : 1, trafficSeed, build, quality, width, height, weather, light, reference,
+      actors:stress ? 2 : 1, trafficSeed, build, quality, width, height, weather, light, sky, reference,
       device, settings, warnings:[...warnings], offline:window.astraOffline,
       timingSource:'requestAnimationFrame', elapsedMs, intervalsMs, cameraSamples, ...summary
     }

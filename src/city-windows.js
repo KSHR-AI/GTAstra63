@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {night} from './daylight.js'
+import {roomClock,roomHours} from './room-hours.js'
 
 // The angled bay uses only the first 100px of atlas row 2. The remaining
 // space holds five interiors. Keep this painter independent of the city's
@@ -149,6 +150,19 @@ const vertex=`
   vCity=vec3(lot,position.y,dot(normal.xz,vec2(.317,-.601))+wing);
 `
 
+// Signs and the whole display share a closing time. Keep a dim pool
+// on the merchandise behind the glass after the shop shuts.
+const shopHours=`
+  float displayPower(float lot){
+    if(cycleMix<=0.)return 1.;
+    float h=cityHour<12.?cityHour+24.:cityHour;
+    float closeAt=19.65+4.8*lot;
+    float openAt=29.25+3.1*fract(lot*3.87);
+    float closed=smoothstep(closeAt,closeAt+.21,h)*(1.-smoothstep(openAt,openAt+.26,h));
+    return 1.-cycleMix*closed*.74;
+  }
+`
+
 const fragment=`
   // The frame is part of the wall map. Only the clear opening moves.
   // Infer the aperture from the existing five rows of the 512x1024 map.
@@ -200,7 +214,7 @@ const fragment=`
         float lampCone=pixel.x>211. && pixel.x<301. ? .28 : 1./(1.+dot(pool,pool));
         vec3 stock=diffuseColor.rgb*vec3(1.32,1.01,.69)*(.54+1.17*lampCone);
         stock+=vec3(1.,.51,.198)*lampCone*(.078+smoothstep(.42,.72,diffuseColor.g)*1.82);
-        room=mix(room,stock,windowNight);
+        room=mix(room,stock*displayPower(vCity.x),windowNight);
       }
     }else{
       vec3 n=transformNormalByInverseViewMatrix(normal,viewMatrix);
@@ -225,6 +239,7 @@ const fragment=`
         vec3 lit;
         if(tile==1. && cityCount>4.5){
           float on=1.-smoothstep(.28+.41*suite,.38+.41*suite,lamp);
+          on=roomPower(on,key,suite,true);
           vec3 fluorescent=mix(vec3(1.,.64,.335),vec3(.51,.791,1.),smoothstep(.33,.53,suite+.23*tint));
           float ceiling=1.-smoothstep(.255,.306,behind.y);
           float strip=abs(behind.y-.159-(behind.x-.5)*offset.y*.055);
@@ -238,6 +253,7 @@ const fragment=`
           lit=fluorescent*on*power*(wall+.482*decor)*(1.-.69*divider);
         }else{
           float on=1.-smoothstep(.413,.513,lamp);
+          on=roomPower(on,key,vCity.x,false);
           vec3 bulb=mix(vec3(1.,.527,.224),vec3(.481,.734,1.),smoothstep(.716,.827,tint));
           float kind=floor(key*5.);
           vec2 source=(kind==1. || kind==3.)?vec2(.501,.227):vec2(.678,.544);
@@ -269,11 +285,11 @@ const fragment=`
     if(windowNight>0.){
       if(storefront && pixel.y<48.){
         float letters=smoothstep(.21,.675,diffuseColor.g);
-        outgoingLight+=windowNight*(diffuseColor.rgb*.354+vec3(1.17,.781,.351)*letters);
+        outgoingLight+=windowNight*displayPower(vCity.x)*(diffuseColor.rgb*.354+vec3(1.17,.781,.351)*letters);
       }else if(tile>4. && vCity.y<cityBase+3.31){
         if(cityShop){
           float spill=smoothstep(.15,1.67,vCity.y-cityBase);
-          outgoingLight+=windowNight*diffuseColor.rgb*vec3(.19,.104,.052)*spill;
+          outgoingLight+=windowNight*displayPower(vCity.x)*diffuseColor.rgb*vec3(.19,.104,.052)*spill;
         }else{
           vec3 opal=abs(vColor.rgb-vec3(1.,.65837,.32778));
           if(max(max(opal.r,opal.g),opal.b)<.001)
@@ -291,7 +307,7 @@ export function cityMaterial(map,shop,downtown,base,rise,weather={}){
   material.onBeforeCompile=shader=>{
     const zero=new T.Uniform(0)
     Object.assign(shader.uniforms,{
-      windowNight:night,
+      windowNight:night,...roomClock,
       cityShop:new T.Uniform(shop),cityCount:new T.Uniform(downtown?5:4),
       cityBase:new T.Uniform(base),cityRise:new T.Uniform(rise),
       cityRain:weather.rain??zero,cityWet:weather.wet??zero,
@@ -303,6 +319,8 @@ export function cityMaterial(map,shop,downtown,base,rise,weather={}){
       uniform float windowNight;
       uniform bool cityShop;
       uniform float cityCount,cityBase,cityRise,cityRain,cityWet,cityMist,cityCloud;
+      ${roomHours}
+      ${shopHours}
     `+shader.fragmentShader.replace('#include <opaque_fragment>',fragment)
   }
   return material

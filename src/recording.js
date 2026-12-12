@@ -134,7 +134,7 @@ export function createTrace({ player, camera, cars, seconds, scripted, circuit=f
 export function createRecorder({ renderer, camera, scene, cars, player, build, capabilities, settings: controlsUsed, profile, startup, resetLoop }) {
   if (!recording) return null
   const params = new URLSearchParams(location.search)
-  const { weather, light, warnings } = recordingConditions(params)
+  const { weather, light, sky, warnings } = recordingConditions(params)
   const smoke = params.has('smoke'), accelerated = drive && params.has('step')
   const route = wharf ? 'wharf' : corner ? 'corner' : slideRoute ? 'slide' : drive ? 'drive' : 'live'
   const durations = { wharf:wharfSeconds, corner:90, slide:10, drive:60, live:params.has('long') ? 1800 : 60 }
@@ -251,7 +251,7 @@ export function createRecorder({ renderer, camera, scene, cars, player, build, c
       ...(loopCount ? {loopCount} : {}),
       ...(startup ? {startup:startup.finish(firstInputMs)} : {}),
       ...(profile ? {renderProfile:profile.finish()} : {}),
-      actors: stress ? 2 : 1, trafficSeed, quality, width, height, weather, light, settings, reference,
+      actors: stress ? 2 : 1, trafficSeed, quality, width, height, weather, light, sky, settings, reference,
       device, capabilities, controlsUsed, memory, draws, offline: window.astraOffline, resources: resourceStats(),
       firstRenderMs, firstInputMs: firstInputMs ?? null,
       timingSource: 'requestAnimationFrame', worstStep, ...frameStats(intervals),

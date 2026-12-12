@@ -61,10 +61,10 @@ export function createNightAudio(context,{cabin,bay,gain,pan,target}){
     previous=undefined
   }
 
-  return function update(p,yaw,time,dark,weather){
+  return function update(p,yaw,time,dark,weather,morning=0){
     if(!p)return silence()
     if(time<previous||time-previous>.5)silence()
-    const air=dark*(1-.79*(weather?.rain?.value??0))
+    const air=dark*(1-.79*(weather?.rain?.value??0))*(1-.8*morning)
     const mist=weather?.mist?.value??0
     const now=context.currentTime
     function trigger(point){

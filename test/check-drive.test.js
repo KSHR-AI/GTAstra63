@@ -113,6 +113,27 @@ test('only clear afternoons count toward reference grading, including earlier sc
   }
 })
 
+test('clock and forecast runs carry reproducible settings and never count as reference drives',()=>{
+  const report=fixture()
+  for (const [query,sky] of [
+    ['weather=coast',{front:0,rate:1}],
+    ['light=cycle&hour=18.5&rate=0',{hour:18.5,rate:0}],
+    ['light=cycle&weather=coast&hour=5.5&front=66&rate=4',{hour:5.5,front:66,rate:4}],
+    ['light=cycle&weather=coast&hour=31&front=720&rate=2',{hour:17,front:0,rate:1}]
+  ]) {
+    const data=recordingConditions(new URLSearchParams(query))
+    assert.deepEqual(data.sky,sky)
+    const checked=checkDrive({...report,...data})
+    assert.equal(checked.status,'DIAGNOSTIC')
+    assert.deepEqual(checked.diagnostic,data.warnings)
+    assert.deepEqual(checked.sky,sky)
+    for (const bad of [null,undefined,{...sky,hour:25},{...sky,rate:'1'},{...sky,front:-1}]) {
+      assert.equal(checkDrive({...report,...data,sky:bad}).status,'INCOMPLETE')
+    }
+    assert.equal(checkDrive({...report,sky}).status,'INCOMPLETE')
+  }
+})
+
 test('the CLI surfaces malformed files without treating them as failed benchmarks', () => {
   const run = spawnSync(process.execPath, [fileURLToPath(new URL('../tools/check-drive.mjs', import.meta.url)),
     fileURLToPath(import.meta.url)], {encoding: 'utf8'})
@@ -239,14 +260,17 @@ test('the offline companion separates mixed weather and light when opening sever
     getElementById:name=>elements[name], createElement:node, querySelector:()=>({content:report.build})
   }
   new Script(page.match(/<script>([\s\S]*?)<\/script>/)[1]).runInNewContext({document,URLSearchParams})
-  elements.files.files = [{weather:'rain'}, {}, {light:'noon'}, {weather:'rain'}].map(fields=>({
+  elements.files.files = [{weather:'rain'}, {}, {light:'noon'}, {weather:'rain'},
+    {light:'cycle',weather:'coast',sky:{hour:6,front:20,rate:4}},
+    {light:'cycle',weather:'coast',sky:{hour:6,front:20,rate:0}}].map(fields=>({
     name:'run.json', text:async()=>JSON.stringify({...report,...fields})
   }))
   await elements.files.onchange({target:elements.files})
   assert.deepEqual(output.filter(el=>el.tag==='h3').map(el=>el.textContent),
-    ['rain · afternoon','clear · afternoon','clear · noon'])
+    ['rain · afternoon','clear · afternoon','clear · noon',
+     'coast · cycle · hour 6 · forecast 20s · 4×','coast · cycle · hour 6 · forecast 20s · held'])
   assert.deepEqual(output.filter(el=>el.tag==='article').map(el=>el.dataset.status),
-    ['DIAGNOSTIC','DIAGNOSTIC','PASS','DIAGNOSTIC'])
+    ['DIAGNOSTIC','DIAGNOSTIC','PASS','DIAGNOSTIC','DIAGNOSTIC','DIAGNOSTIC'])
 })
 
 test('corner diagnostics verify the exact controls, transitions and return uphill', () => {

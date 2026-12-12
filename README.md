@@ -80,13 +80,26 @@ Clips run for up to 30 seconds. Pausing, opening the map or Photo Mode, hiding t
 
 ## Time of day and weather
 
-Press **N** to cycle through Day, Sunset and Night, or choose a time under **Esc → Time of day**. The sky and shadows change over up to four seconds of play and stay at the selected time. You keep your position, traffic and weather. The browser remembers the choice when storage is available. The shortcut can be remapped.
+Press **N** or open **Esc → Time of day**. Day, Sunset and Night keep a fixed sky. **Cycle** starts a 24-hour clock. Watch the sun cross the street, apartment windows go dark at different hours and the moon move above the bay. Walk down Hyde at dawn to hear the birds and the six o’clock bell. Presets fade over up to four seconds of play.
+
+Try [sunrise on Russian Hill](http://127.0.0.1:4173/?light=cycle&hour=5.75&rate=1) or [a full day in two minutes](http://127.0.0.1:4173/?light=cycle&hour=17&rate=12). The optional `hour` is a decimal from 0 up to 24, exclusive. For example, 5.75 is 5:45 AM.
 
 For the sunset view, [start on Russian Hill](http://127.0.0.1:4173/?light=sunset), follow the cable tracks downhill, leave the car at the seawall and walk to the end of the pier. At the west rail, press **E** by the binoculars and pan right from the fishing boat to the bridge. You can record through the binoculars.
 
 Try the [nighttime descent from Russian Hill](http://127.0.0.1:4173/?light=night), [Hyde in the rain](http://127.0.0.1:4173/?light=night&weather=rain&view=hyde) or [Sunset Coffee after dark](http://127.0.0.1:4173/?light=night&view=cafe). Use `?light=afternoon` for late sun or `?light=noon` for the alternative daytime sun direction. These links take precedence over saved settings.
 
-Press **V** in free roam or open **Esc → Weather** to switch between Clear, Fog and Rain. The shortcut can be remapped. Clouds, visibility, pavement, pedestrians and sound change together over several seconds of play. The road stays wet briefly after a shower. Pausing freezes the transition. The browser remembers changes when storage is available. A direct link with `?weather=clear`, `?weather=fog` or `?weather=rain` overrides that choice for the visit.
+Press **V** or open **Esc → Weather** for Clear, Fog, Rain or **Coast**. Coast follows a repeating forecast with bay fog, showers, a sunny break and sea mist. Clouds, visibility, pavement, pedestrians and sound change together. The road stays wet after the rain stops. Start [under a fog bank](http://127.0.0.1:4173/?weather=coast&front=60) or [in an evening shower](http://127.0.0.1:4173/?light=cycle&hour=18.4&weather=coast&front=180&rate=4). The optional `front` sets the starting point in seconds from 0 up to 720, exclusive.
+
+Choose Cycle and Coast independently. In the pause menu drag **Local time** or **Forecast** to pick a starting point. **Sky speed** changes both timelines while driving, walking, music and traffic keep their usual pace.
+
+| Sky speed | Full day | Full forecast |
+| --- | --- | --- |
+| Hold (`rate=0`) | Held | Held |
+| 1× (`rate=1`) | 24 min | 12 min |
+| 4× (`rate=4`) | 6 min | 3 min |
+| 12× (`rate=12`) | 2 min | 1 min |
+
+Pausing freezes both timelines. **Save game** stores the modes, speed and position on each active timeline. Loading a save from an older build leaves the current sky alone. The browser remembers mode and speed preferences when storage is available. A direct link takes precedence for that visit. You can remap N and V.
 
 Start on [Lombard in rain](http://127.0.0.1:4173/?view=arcade&weather=rain), look across [the downtown park at noon](http://127.0.0.1:4173/?view=plaza&light=noon) or try the [estate in rain](http://127.0.0.1:4173/?view=wagon&weather=rain&camera=driver). Press **E** at the estate to look through the wet windshield. Wipers run automatically in the driver’s view. Reduced motion softens the falling rain and hides splashes and tire spray. Wet pavement extends a handbrake slide, dampens the tire squeal and washes away the tracks sooner.
 

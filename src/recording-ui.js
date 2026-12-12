@@ -8,7 +8,7 @@ function download(report) {
   const link = document.createElement('a')
   link.href = URL.createObjectURL(new Blob([JSON.stringify(report)], {type: 'application/json'}))
   const weather = report.weather === 'clear' ? '' : '-'+report.weather
-  const light = ['night','noon','sunset'].includes(report.light) ? '-'+report.light : ''
+  const light = ['night','noon','sunset','cycle'].includes(report.light) ? '-'+report.light : ''
   const run = report.loopCount ? '-x'+report.loopCount : report.startup ? '-startup-'+report.startup.cache : ''
   link.download = `astra-${report.route}-${report.quality}${weather}${light}${run}-${report.started.replace(/[:.]/g, '-')}.json`
   document.body.append(link)

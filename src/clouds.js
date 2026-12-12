@@ -67,15 +67,20 @@ export const marineSky=`
   varying vec3 v;
   uniform vec3 sun,fogColor;
   uniform float t,day,cover,marine,night,sunset;
+  uniform float dawn,cityHour,cycleMix;
   uniform sampler2D field,lunar;
+
+  vec3 starSeed(vec2 uv) {
+    vec3 h = fract(floor(uv).xyx*vec3(.1031,.103,.0973));
+    h += dot(h,h.yzx+33.33);
+    return fract((h.xxy+h.yzz)*h.zyx);
+  }
 
   // Stereographic coordinates keep points fixed to the celestial sphere
   // across pans and through the seam in an equirectangular projection.
   float stars(vec3 d,float pixel) {
     vec2 uv = d.xz*(96./(1.+max(0.,d.y)));
-    vec3 h = fract(floor(uv).xyx*vec3(.1031,.103,.0973));
-    h += dot(h,h.yzx+33.33);
-    h = fract((h.xxy+h.yzz)*h.zyx);
+    vec3 h = starSeed(uv);
     vec2 delta = fract(uv)-.5+.69*(h.xy-.5);
     // Unresolved stars stay subpixel even at the longest photo focal
     // length. Fade to their integrated brightness in a small reflection.
@@ -84,6 +89,34 @@ export const marineSky=`
     float footprint = min(.105,.63*width);
     float point = 1.-smoothstep(max(0.,radius-footprint),radius+footprint,length(delta));
     return point*smoothstep(.955,1.,h.z)*min(1.,radius/footprint)*smoothstep(.19,.66,d.y);
+  }
+
+  // Project about the north celestial pole at the latitude of the bay.
+  // The opposite pole is safely below the horizon. A single rotation in
+  // this plane carries the whole sky from east to west across midnight.
+  vec3 turningStars(vec3 d,float pixel,float angle,float city) {
+    const vec2 pole=vec2(.61265,-.79035);
+    float span=max(.2,1.+dot(d.yz,pole));
+    vec2 chart=vec2(d.x,dot(d.yz,vec2(-pole.y,pole.x)));
+    float phase=cityHour*.261799388; // 15 degrees per city hour
+    float s=sin(phase),c=cos(phase);
+    vec2 uv=mat2(c,-s,s,c)*chart*(96./span);
+    vec3 seed=starSeed(uv);
+    // Each cell subtends a different solid angle. Thin the field towards
+    // the south and keep the whole filtered point inside its own cell.
+    float power=smoothstep(1.-.016*span*span,1.,seed.z);
+    float width=pixel*96./span;
+    float radius=min(.098,width*(.55+.32*power));
+    float filterWidth=min(.104,.72*width);
+    vec2 delta=fract(uv)-.5+.568*(seed.xy-.5);
+    float point=1.-smoothstep(max(0.,radius-filterWidth),radius+filterWidth,length(delta));
+    float energy=min(1.,.116/width)*power;
+    // Only the brightest points survive the amber city glow, the marine
+    // haze and forward scattering near the lunar disc.
+    float clarity=smoothstep(.046,.528,d.y)*(1.-.46*city)*angle/(angle+.014);
+    float tint=fract(dot(seed.xy,vec2(13.64,7.71)));
+    vec3 light=mix(vec3(.115,.164,.226),vec3(.216,.165,.122),tint*tint);
+    return light*(point*energy*energy*clarity);
   }
 
   vec3 moon(vec3 d,float separation,float pixel) {
@@ -121,6 +154,17 @@ export const marineSky=`
     return air;
   }
 
+  // First light catches a band of suspended moisture above the dark
+  // western horizon. Towards the sun the same band turns pale gold.
+  vec3 morningAir(float y,float facing,float glow,float aerosol){
+    vec3 horizon=mix(vec3(.225,.235,.409),vec3(1.09,.379,.151),facing*facing);
+    vec3 air=mix(vec3(.029,.126,.327),horizon,aerosol);
+    vec3 rose=mix(vec3(.612,.188,.092),vec3(.293,.172,.105),facing);
+    air+=rose*smoothstep(.003,.154,y)*aerosol;
+    air+=vec3(.386,.195,.058)*glow*aerosol;
+    return air;
+  }
+
   void main(){
     vec3 d=normalize(v);
     float pixel=max(.000001,length(dFdy(d)));
@@ -152,22 +196,39 @@ export const marineSky=`
     float halo=.94/(1.+angle*263.)+2.42/(1.+angle*2130.);
     vec3 body=source*daylight*(halo+10.*sunDisc);
     float facing=0.;
+    float predawn=0.;
     if(sunset>0.){
       facing=1./(1.+angle*1.8);
-      c=mix(c,eveningAir(y,facing,glow),sunset);
       // A warm aerosol aureole surrounds the much smaller, brighter limb.
       // Smooth over a pixel even in the low-resolution vehicle reflections.
       float disc=1.-smoothstep(.0064-.62*pixel,.0064+.62*pixel,length(d-sun));
-      vec3 corona=vec3(1.,.573,.232)*(.364/(1.+angle*170.)+1.09/(1.+angle*2780.));
-      body=mix(body,corona+vec3(6.4,4.45,1.96)*disc,sunset);
+      vec3 horizon=vec3(0.),limb=vec3(0.);
+      if(dawn<1.){
+        horizon=eveningAir(y,facing,glow);
+        vec3 corona=vec3(1.,.573,.232)*(.364/(1.+angle*170.)+1.09/(1.+angle*2780.));
+        limb=corona+vec3(6.4,4.45,1.96)*disc;
+      }
+      if(dawn>0.){
+        // Indigo and rose recede as the first direct beam comes through.
+        predawn=smoothstep(.35,.756,night);
+        vec3 early=vec3(.478,.344,.55)+vec3(.197,.037,.024)*aerosol;
+        vec3 morning=morningAir(y,facing,glow,aerosol)*mix(vec3(1.),early,predawn);
+        horizon=mix(horizon,morning,dawn);
+        vec3 mist=vec3(1.,.735,.406)*(.286/(1.+angle*177.)+.91/(1.+angle*2190.));
+        limb=mix(limb,mist+vec3(6.7,5.51,3.58)*disc,dawn);
+      }
+      c=mix(c,horizon,sunset);
+      body=mix(body,limb,sunset);
     }
     // The light direction moves back up to the moon during blue hour.
     // Extinguish the solar disc before revealing the larger lunar limb.
     body*=1.-smoothstep(.39,.64,night);
     if(night>.71){
       float moonlight=night*smoothstep(.71,.951,night);
-      float points=stars(d,pixel);
-      body=(moon(d,angle,pixel)+points*vec3(.124,.147,.178))*moonlight*moonlight;
+      vec3 points=vec3(0.);
+      if(cycleMix<1.)points=stars(d,pixel)*vec3(.124,.147,.178);
+      if(cycleMix>0.)points=mix(points,turningStars(d,pixel,angle,city),cycleMix);
+      body=(moon(d,angle,pixel)+points)*moonlight*moonlight;
     }
 
     // The inversion follows the low cloud field reflected in the bay.
@@ -196,11 +257,19 @@ export const marineSky=`
       silk=mix(silk,mix(vec3(.693,.804,.945),vec3(1.24,.929,.711),glow*(1.-.67*noon)),direct);
     }
     if(sunset>0.){
-      // High streamers catch the last direct light above the cooler bank.
+      // High streamers catch direct light above the cooler bank.
       float curls=smoothstep(.452,.718,streak+.225*(strands-.48)+.124*(wisp-.48));
-      veil=mix(veil,(1.25*curls+.23*veil)*smoothstep(.017,.128,y),sunset);
       vec3 feather=mix(vec3(.74,.301,.393),vec3(1.31,.533,.214),facing);
-      silk=mix(silk,mix(feather,vec3(.461,.344,.49),smoothstep(.11,.63,y)),sunset);
+      vec3 plume=mix(feather,vec3(.461,.344,.49),smoothstep(.11,.63,y));
+      if(dawn>0.){
+        float fibers=.359*streak+.641*strands+.41*(wisp-.48);
+        curls=mix(curls,smoothstep(.454,.719,fibers),dawn);
+        vec3 pearl=mix(vec3(.968,.413,.438),vec3(1.34,.737,.387),facing);
+        pearl=mix(pearl,vec3(.492,.524,.724),smoothstep(.135,.716,y));
+        plume=mix(plume,pearl*mix(vec3(1.),vec3(.712,.343,.44),predawn),dawn);
+      }
+      veil=mix(veil,(1.25*curls+.23*veil)*smoothstep(.017,.128,y),sunset);
+      silk=mix(silk,plume,sunset);
     }
     c=mix(c,silk,veil*.43);
 
@@ -242,6 +311,16 @@ export const marineSky=`
       float lit=1.-smoothstep(.033,.768,depth);
       vec3 sunsetCloud=mix(shade,peach,lit);
       sunsetCloud+=vec3(.74,.389,.136)*edge*(.47+glow);
+      if(dawn>0.){
+        // The inversion stays in blue shadow while the fine windward
+        // folds catch pink light, grading to cream close to the sun.
+        vec3 slate=mix(vec3(.234,.182,.278),vec3(.106,.159,.29),loft);
+        slate+=vec3(.235,.142,.056)*glow;
+        vec3 blush=mix(vec3(.86,.407,.409),vec3(1.31,.751,.386),facing);
+        blush=mix(blush,vec3(.516,.401,.532),loft*.86);
+        vec3 bankLight=mix(slate,blush,lit)+vec3(.859,.561,.287)*edge*(.46+glow);
+        sunsetCloud=mix(sunsetCloud,bankLight*mix(vec3(1.),vec3(.537,.349,.488),predawn),dawn);
+      }
       cloud=mix(cloud,sunsetCloud,sunset);
     }
     c=mix(c,cloud,bank*.92);

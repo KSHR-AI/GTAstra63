@@ -5,6 +5,8 @@ import { createSlideDrive, measureSlide, releaseTurn, stopTurn } from '../src/sl
 import { cameraPath, cameraTitles } from '../src/camera-path.js'
 import { readProfile } from './profile-analysis.mjs'
 import { frameStats, sustainedStats } from '../src/performance.js'
+import { rates } from '../src/city-time.js'
+import { coastDuration } from '../src/coastal-weather.js'
 
 // Use independent budgets and recompute from raw samples. Do not trust the
 // reference block or the rounded summary in an imported file.
@@ -404,6 +406,18 @@ function condition(report, field, allowed) {
   return value ?? allowed[0]
 }
 
+// Compare dynamic runs only when they start at the same point on each
+// timeline. A fixed reference run must not carry a moving sky under the hood.
+function timeline(sky,light,weather) {
+  const city=light==='cycle', coast=weather==='coast'
+  if (!city && !coast) return sky===undefined ? undefined : null
+  if (!sky || !rates.includes(sky.rate)) return null
+  const valid = (value,limit) => Number.isFinite(value) && value>=0 && value<limit
+  if (city ? !valid(sky.hour,24) : sky.hour!==undefined) return null
+  if (coast ? !valid(sky.front,coastDuration) : sky.front!==undefined) return null
+  return {rate:sky.rate,...(city ? {hour:sky.hour} : {}),...(coast ? {front:sky.front} : {})}
+}
+
 export function checkDrive(report) {
   const missing = [], diagnostic = [], failures = [], timing = []
   const result = { missing, diagnostic, failures, timing }
@@ -429,12 +443,15 @@ export function checkDrive(report) {
   result.build = filled(build) ? build : null
   result.route = route
   result.kind = long ? 'sustained' : route
-  result.weather = condition(report, 'weather', ['clear','fog','rain'])
-  result.light = condition(report, 'light', ['afternoon','noon','sunset','night'])
+  result.weather = condition(report, 'weather', ['clear','fog','rain','coast'])
+  result.light = condition(report, 'light', ['afternoon','noon','sunset','night','cycle'])
   if (!result.weather) missing.push('invalid or inconsistent weather')
   else if (result.weather !== 'clear') diagnostic.push('Non-reference weather')
   if (!result.light) missing.push('invalid or inconsistent lighting')
   else if (result.light !== 'afternoon') diagnostic.push('Non-reference lighting')
+  const sky = timeline(report.sky,result.light,result.weather)
+  if (sky===null) missing.push('invalid or inconsistent sky settings')
+  else if (sky) result.sky=sky
   if (camera) diagnostic.push('scripted camera comparison')
   if (route === 'corner') diagnostic.push('corner loop')
   if (route === 'wharf') diagnostic.push('wharf round trip')
@@ -542,7 +559,7 @@ export function checkDrive(report) {
   // Notes are optional for camera comparisons, required for grading a drive.
   const invalidCamera = camera && missing.length > 0
   if (!deviceNotes) missing.push('missing Mac test notes')
-  result.status = invalidCamera || !result.weather || !result.light ? 'INCOMPLETE' :
+  result.status = invalidCamera || !result.weather || !result.light || sky===null ? 'INCOMPLETE' :
     diagnostic.length ? 'DIAGNOSTIC' : missing.length ? 'INCOMPLETE' :
     failures.length || timing.length ? 'FAIL' : 'PASS'
   return result

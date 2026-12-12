@@ -3,16 +3,19 @@
 import {copyDamage,validDamage} from './bodywork.js'
 import {cableStops} from './cable-line.js'
 import {hitsObstacle} from './obstacles.js'
+import {rates} from './city-time.js'
+import {coastDuration} from './coastal-weather.js'
 const key='astra.free-roam'
 const version=1
 const validPosition=(v,limit)=>v && Number.isFinite(v.x)&&Math.abs(v.x)<=300 &&
   Number.isFinite(v.z)&&v.z>=limit && v.z<=300
 const position=({x,z})=>({x,z})
 
-export function snapshot({cars,player,ride,yaw,pitch,time,cable,recent,inside}){
+export function snapshot({cars,player,ride,yaw,pitch,time,cable,recent,inside,sky}){
   return {
     version, savedAt:Date.now(), time, yaw, pitch, ride:cars.indexOf(ride),
     ...(cable?{cable}:{}),
+    ...(sky?{sky:{...sky}}:{}),
     ...(recent?{recent:recent.slice()}:{}),
     ...(typeof inside==='boolean'?{inside}:{}),
     player:position(ride?ride.p:player.position),
@@ -28,6 +31,13 @@ export function validSave(data,count){
   if(!Number.isInteger(data.ride) || data.ride < -1 || data.ride>=count)return false
   if(data.ride!==-1 && data.cars[data.ride]?.auto!==0)return false
   if(data.inside!==undefined && typeof data.inside!=='boolean')return false
+  if(data.sky!==undefined){
+    const s=data.sky
+    if(!s||!['day','sunset','night','cycle'].includes(s.light)||
+       !['clear','fog','rain','coast'].includes(s.weather)||!rates.includes(s.rate)||
+       !Number.isFinite(s.hour)||s.hour<0||s.hour>=24||
+       !Number.isFinite(s.front)||s.front<0||s.front>=coastDuration)return false
+  }
   if(data.recent!==undefined){
     const list=data.recent
     if(!Array.isArray(list)||list.length>count||list.length!==new Set(list).size||

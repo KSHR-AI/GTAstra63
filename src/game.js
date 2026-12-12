@@ -42,6 +42,8 @@ import {impactEffects} from './impact-effects.js'
 import {installRoadDrivers,roadDriverId} from './road-drivers.js'
 import {districtLight} from './district-light.js'
 import {setupDaylight} from './daylight.js'
+import {clockRate} from './city-time.js'
+import {skyPanel} from './sky-panel.js'
 import {headlights} from './headlights.js'
 import {setupWeather} from './weather.js'
 import {wetReflections} from './wet-reflection.js'
@@ -112,6 +114,7 @@ const touring=params.has('tour')
 const scripted=!!replay||drive||touring
 const daylight=setupDaylight(params,scripted||recording)
 const weather=setupWeather(scene,params,scripted||recording)
+const skyControls=skyPanel(daylight,weather,params,scripted||recording)
 syncCharacterWeather(weather)
 const light=atmosphere(scene)
 world(scene)
@@ -242,6 +245,7 @@ if(spawn==='cable'){
 let paused=false,lost=false,pad=null
 const pause=value=>{
  if(value)clips?.stop()
+ if(value)skyControls.sync?.()
  paused=value
  clearInput()
  last=performance.now()
@@ -270,7 +274,7 @@ function leaveStand(){
 const journey=cableRide(tram,coach,player,cars,crowd,camera,tracking)
 journey.reset()
 let inside=params.get('camera')==='driver'
-const state=()=>({cars,player,ride,yaw,pitch,time,recent,inside,
+const state=()=>({cars,player,ride,yaw,pitch,time,recent,inside,sky:skyControls.snapshot(),
  cable:tram.riding?{...saveTram(tram),side:journey.side,exterior:!journey.inside,destination:journey.destination}:undefined
 })
 const initial=snapshot(state())
@@ -325,6 +329,7 @@ function restore(data,restartTrip=false){
  const {x,z}=ride?.p??freePosition(data.player,.4,0,(x,z)=>cars.some(c=>clearance({x,z},c)<1.28))
  player.position.set(x,ground(x,z)+.02,z)
  yaw=data.yaw;pitch=data.pitch;time=data.time
+ if(data!==initial||restartTrip)skyControls.restore(data.sky)
  if(ride)sitInCar(player,ride,time)
  else player.userData.animate(time,0)
  traffic.rebuild({p:player.position,ride,tramState:data.cable})
@@ -668,8 +673,8 @@ const walking=()=>held('KeyQ')||pad?.walk
 const stepped=recording&&params.has('step')
 function update(dt){
  if(stepped)cinema.advance(dt)
- daylight.step(dt)
- weather.step(dt,time+dt)
+ daylight.step(dt,clockRate.value)
+ weather.step(dt,time+dt,clockRate.value)
  session?.beforeStep(keys,interact,pad)
  if(pad?.use)interact()
  if(scope.active||cinema.active){
@@ -884,6 +889,7 @@ function frame(now){
      slide.lock>0,onFoot&&walking()&&!sprinting(),onFoot&&canWatch(p.x,p.z))
    }
    scene.userData.seconds=time
+   skyControls.hud?.()
    updateAudio()
    light(camera,replay?camera.position:p,time)
    draw()
@@ -915,6 +921,7 @@ if(touring){
  }else if(recording&&params.has('step')&&params.has('capture')){
  document.body.classList.add('clean')
  canvas.review=()=>session.trace.poses.at(-1)
+ canvas.reviewSky=skyControls.snapshot
  if(profile)canvas.renderProfile=profile.snapshot
  // Frame-accurate review of the real driving trial with no presentation timing.
  // Only advance forward, so input edges and every simulation tick are retained.

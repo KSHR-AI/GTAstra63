@@ -10,13 +10,15 @@ import { createCinemaAudio } from './cinema-audio.js'
 import { createCafeAudio } from './cafe-audio.js'
 import { createWaterfrontAudio } from './waterfront-audio.js'
 import { createNightAudio } from './night-audio.js'
+import { createMorningAudio, morningWeight } from './morning-audio.js'
+import { cityHour, clockRate, cycleMix } from './city-time.js'
 import { night } from './daylight.js'
 import { createFootAudio, surfaceAt } from './foot-audio.js'
 
 let context, output, master, exterior, cabin, vehicle, impacts, footsteps
 let city, wind, surf, level=1, surface='asphalt', pace=0
 let nextTraffic=0, trafficWave, bay, bayGain, street=1
-let fieldTime=-1, launch, cableAudio, waterfront, rainAudio, cafeAudio, cinemaAudio, jadeAudio, nightAudio
+let fieldTime=-1, launch, cableAudio, waterfront, rainAudio, cafeAudio, cinemaAudio, jadeAudio, nightAudio, morningAudio
 const variation=seeded(631)
 const samples = new Map()
 const lastPlayed = new Map()
@@ -163,6 +165,7 @@ function start(Context) {
       cinemaAudio()
       jadeAudio()
       nightAudio?.()
+      morningAudio?.()
       cableAudio()
       waterfront()
       context.suspend().catch(()=>{})
@@ -364,7 +367,7 @@ function passingLaunch(boat,p,rightX,rightZ,time) {
   target(launch.gain,.032*(1-d/180),.25)
 }
 
-function localSounds(p,yaw,time,boats,dark) {
+function localSounds(p,yaw,time,boats,dark,morning) {
   // Trigger once as the simulation passes each phase. Don't replay missed
   // cues after a restore, paused tab or long break between frames.
   const before=fieldTime<0||time-fieldTime>.5||time<fieldTime ? time-.05 : fieldTime
@@ -381,8 +384,10 @@ function localSounds(p,yaw,time,boats,dark) {
     if(Math.abs(x-p.x)>51||Math.abs(z-p.z)>51)continue
     // Two trees on opposite edges of the flower beds.
     const offset=x*.041+z*.017
-    if(dark<1&&crossed(5.7,offset))emit('bird',x-13*Math.sign(x),z+9,42,1.1*(1-dark)**2,.82+.15*Math.sin(offset+time*.3))
-    if(crossed(1.17,offset))emit('cricket',x+14*Math.sign(x),z-5,27,.79+.24*dark,1+.08*Math.cos(offset))
+    // On Hyde, the morning chorus gives way to the usual daytime calls.
+    const chorus=Math.abs(x)===30 ? morning : 0
+    if(dark<1&&crossed(5.7,offset))emit('bird',x-13*Math.sign(x),z+9,42,1.1*(1-dark)**2*(1-chorus),.82+.15*Math.sin(offset+time*.3))
+    if(crossed(1.17,offset))emit('cricket',x+14*Math.sign(x),z-5,27,(.79+.24*dark)*(1-.8*chorus),1+.08*Math.cos(offset))
   }
   let underway
   if(p.z< -225)for(const boat of boats){
@@ -411,12 +416,17 @@ function ambience(p,yaw,time,boats,weather,airflow) {
     target(bayGain.gain,.15+.85*sea,.18)
     target(bay.frequency,275+sea**2*15725,.14)
     const dark=night.value
+    const morning=cycleMix.value&&cycleMix.value*morningWeight(cityHour.value)
     target(city.hz,(160+street*240)*(1-.16*dark),.2)
-    target(city.gain,(.14+(p.x>90 ? .05 : 0))*(1-.87*coast)*(.34+.66*street)*(1-.23*dark),.3)
-    localSounds(p,yaw,time,boats,dark)
+    target(city.gain,(.14+(p.x>90 ? .05 : 0))*(1-.87*coast)*(.34+.66*street)*(1-.23*dark-.23*morning),.3)
+    localSounds(p,yaw,time,boats,dark,morning)
+    if(morning>0){
+      morningAudio??=createMorningAudio(context,{cabin,gain,pan,target})
+      morningAudio(p,yaw,time,cityHour.value,clockRate.value,morning,weather?.rain?.value??0,street)
+    }else morningAudio?.()
     if(dark>0){
       nightAudio??=createNightAudio(context,{cabin,bay,gain,pan,target})
-      nightAudio(p,yaw,time,dark,weather)
+      nightAudio(p,yaw,time,dark,weather,morning)
     }else if(nightAudio){
       nightAudio()
       nightAudio=undefined
@@ -452,6 +462,7 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,ins
     cinemaAudio()
     jadeAudio()
     nightAudio?.()
+    morningAudio?.()
     fieldTime=time
     return
   }
