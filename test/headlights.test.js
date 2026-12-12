@@ -121,11 +121,11 @@ test('steering and hill pitch aim the lamps in body space while the pedestrian b
   const {obj}=cars[0],cabin=obj.userData.cabin
   obj.rotation.set(.18,.41,-.06,'YXZ')
   obj.userData.drive(.1,12,1,-9)
-  const {lampBeam,lampProjector,lampWalker,lampBlocker}=shader(T.ShaderLib.standard).uniforms
+  const {lampBeam,lampProjector,lampWalker,lampBlocker,lampEmitter}=shader(T.ShaderLib.standard).uniforms
   player.position.copy(cabin.localToWorld(new T.Vector3(.4,0,-5)))
   cars[1].p.copy(cabin.localToWorld(new T.Vector3(.75,0,-11)))
   update(camera,1,null)
-  assert.ok(lampWalker.value.distanceTo(new T.Vector3(.4,2.78,.284))<1e-6)
+  assert.ok(lampWalker.value.distanceTo(new T.Vector3(.4,5-lampEmitter.value.z,.284))<1e-6)
   assert.ok(lampBlocker.value.y>0 && lampBlocker.value.z>.8)
   assert.ok(lampBeam.value.y>0)
   const local=player.position.clone().applyMatrix4(lampProjector.value)

@@ -8,7 +8,12 @@ const projector={value:new T.Matrix4()}
 const beam={value:new T.Vector3()} // power, steering, colour temperature
 const person={value:new T.Vector3()}
 const blocker={value:new T.Vector3()}
-const uniforms={lampProjector:projector,lampBeam:beam,lampWalker:person,lampBlocker:blocker}
+const emitter={value:new T.Vector3()}
+// Pair centres in chassis space, from the coupe, sedan, wagon and roadster lenses.
+const lampsAt=[[.604,.558,2.225],[.59,.607,2.228],[.607,.65,2.247],[.602,.572,2.225]]
+const bumper=2.22
+const uniforms={lampProjector:projector,lampBeam:beam,lampWalker:person,lampBlocker:blocker,
+  lampEmitter:emitter,lampDark:night}
 
 // A cut-off below the horizon keeps the light off upper floors. Two separate
 // reflector bowls each cast a soft shadow from the pedestrian or lead car.
@@ -30,6 +35,12 @@ const pattern=`
     float focus=1.-smoothstep(.08,.59+.103*t,abs(x));
     return .36*spread+.25*core+.99*focus;
   }
+  float beamFan(float x,float t,float dark) {
+    if(dark<=0.)return lampLobe(x,t);
+    float u=abs(x)/(.54+.29*t);
+    float low=.70*(1.-smoothstep(.06,1.52,u))+.30*(1.-smoothstep(.02,.88,u));
+    return dark>=1.?low:mix(lampLobe(x,t),low,dark);
+  }
   vec3 lampColour(float cool) {
     return mix(vec3(1.,.736,.409),vec3(.847,.939,1.),cool);
   }
@@ -37,13 +48,14 @@ const pattern=`
 const projection=`
   uniform mat4 lampProjector;
   uniform vec3 lampBeam;
-  uniform vec3 lampWalker, lampBlocker;
+  uniform vec3 lampWalker, lampBlocker, lampEmitter;
+  uniform float lampDark;
   ${pattern}
   vec3 lampIrradiance(vec3 w,vec3 n) {
     vec3 p=(lampProjector*vec4(w,1.)).xyz;
-    float t=-p.z-2.225;
+    float t=-p.z-mix(2.225,lampEmitter.z,lampDark);
     if(t<=0. || t>32. || abs(p.x)>1.25+.73*t)return vec3(0.);
-    float level=p.y-.59;
+    float level=p.y-mix(.59,lampEmitter.y,lampDark);
     float aim=level/(t+.63);
     if(aim> .115 || aim< -.69)return vec3(0.);
     float offset=p.x-lampBeam.y*t;
@@ -54,15 +66,20 @@ const projection=`
     float vertical=smoothstep(-.69,-.17,aim)*(.945*cutoff+veil);
     float falloff=(1.-smoothstep(21.,32.,t))/(1.+.0039*t*t);
     vec2 surface=vec2(p.x,t);
-    float left=lampLobe(offset+.61+.031*t,t)*lampOcclusion(surface,-.61,lampWalker)*lampOcclusion(surface,-.61,lampBlocker);
-    float right=lampLobe(offset-.61-.054*t,t)*lampOcclusion(surface,.61,lampWalker)*lampOcclusion(surface,.61,lampBlocker);
+    float axle=mix(.61,lampEmitter.x,lampDark);
+    float lx=offset+axle+.031*t,rx=offset-axle-.054*t;
+    float left=beamFan(lx,t,lampDark);
+    float right=beamFan(rx,t,lampDark);
+    left*=lampOcclusion(surface,-axle,lampWalker)*lampOcclusion(surface,-axle,lampBlocker);
+    right*=lampOcclusion(surface,axle,lampWalker)*lampOcclusion(surface,axle,lampBlocker);
     vec3 axis=mat3(lampProjector)*(n*mat3(viewMatrix));
     vec3 incident=normalize(vec3(-p.x,-level,t));
     float facing=max(0.,dot(incident,axis));
     float strength=(left+right)*vertical*falloff*lampBeam.x;
     // Beam intensity rises towards the horizon to compensate for grazing
     // angles on the pavement. Upright, front-facing objects catch it too.
-    return lampColour(lampBeam.z)*strength*(.84*max(axis.y,0.)+1.58*facing);
+    float roadFill=mix(.84,mix(.46,1.11,smoothstep(2.,13.,t)),lampDark);
+    return lampColour(lampBeam.z)*strength*(roadFill*max(axis.y,0.)+1.58*facing);
   }
 `
 
@@ -75,7 +92,7 @@ export function receiveHeadlights(shader) {
         // Coarse stones facing the lamps scatter light back towards the
         // driver even on saturated asphalt. Keep road paint separate.
         float darkStone=1.-smoothstep(.055,.241,max(max(lampReturn.x,lampReturn.y),lampReturn.z));
-        lampReturn+=darkStone*(.013+.032*pavingWet+lampReturn*(.38+.64*pavingWet));
+        lampReturn+=darkStone*(.013+mix(.032,.010,lampDark)*pavingWet+lampReturn*(.38+mix(.64,.40,lampDark)*pavingWet));
       #endif
       outgoingLight+=lampReturn*lampIrradiance(districtPoint,normal);
     }
@@ -106,6 +123,7 @@ function trafficSpill(capacity) {
   geometry.setIndex(indices)
   const material=new T.ShaderMaterial({
     depthWrite:false,depthTest:true,transparent:true,blending:T.AdditiveBlending,side:T.DoubleSide,
+    uniforms:{spillNight:night},
     vertexShader:`
       attribute vec4 spillCoord;
       attribute vec2 spillWalker;
@@ -120,6 +138,7 @@ function trafficSpill(capacity) {
       varying vec4 lamp;
       varying vec2 foot;
       ${pattern}
+      uniform float spillNight;
       void main(){
         float x=lamp.x,t=lamp.y;
         float energy=lamp.w;
@@ -127,12 +146,14 @@ function trafficSpill(capacity) {
           float dx=abs(x)-.59;
           float red=(1.-smoothstep(.0,.39-.41*t,abs(dx)));
           red*=smoothstep(.0,.51,-t)*(1.-smoothstep(.41,3.2,-t));
-          gl_FragColor=vec4(.057,.0012,.0003,energy*red);
+          gl_FragColor=vec4(.057,.0012,.0003,energy*red*mix(1.,.31,spillNight));
         }else{
           vec3 body=vec3(foot,.284);
-          float a=lampLobe(x+.61+.031*t,t)*lampOcclusion(lamp.xy,-.61,body);
-          float b=lampLobe(x-.61-.054*t,t)*lampOcclusion(lamp.xy,.61,body);
-          float light=(a+b)*smoothstep(.0,1.9,t)*(1.-smoothstep(11.,20.,t))/(1.+.014*t*t);
+          float lx=x+.61+.031*t,rx=x-.61-.054*t;
+          float a=beamFan(lx,t,spillNight)*lampOcclusion(lamp.xy,-.61,body);
+          float b=beamFan(rx,t,spillNight)*lampOcclusion(lamp.xy,.61,body);
+          float fade=smoothstep(.0,mix(1.9,3.3,spillNight),t)*(1.-smoothstep(11.,20.,t));
+          float light=mix(1.,.37,spillNight)*(a+b)*fade/(1.+.014*t*t);
           gl_FragColor=vec4(lampColour(lamp.z)*.076,light*energy);
         }
         #include <colorspace_fragment>
@@ -152,12 +173,14 @@ function trafficSpill(capacity) {
     const shift=steer*.38
     const fwd=px*s-pz*c-2.23,side=px*c+pz*s-fwd*shift
     const up=obj.matrixWorld.elements
+    const [,lensY,lensZ]=lampsAt[variant]??lampsAt[0]
+    const dark=night.value
     for(const t of rows){
       // The projected car goes last so it needs only the first (red)
       // part of this strip. No empty fullscreen pass from the driver seat.
       if(primary && t>=0)break
       if(t!==rows[0] && t!==0)count+=across*6
-      const rear=t<0,axial=rear?t-2.22:t+2.23
+      const rear=t<0,axial=rear?t-bumper:t+T.MathUtils.lerp(2.23,lensZ,dark)
       const width=rear?1.14-.46*t:1.55+.54*t
       for(let i=0;i<=across;i++){
         const x=(2*i/across-1)*width,offset=x+(rear?0:t*shift)
@@ -166,7 +189,9 @@ function trafficSpill(capacity) {
         // Vertical offset from the tilted chassis. A bank rising into the
         // cutoff goes dark as it would in the projected light.
         const h=up[4]*u+up[5]*(Y-p.y)+up[6]*v
-        const cutoff=1.-T.MathUtils.smoothstep(h-.59,-.025*t,.023*t+.13)
+        const level=h-T.MathUtils.lerp(.59,lensY,dark)
+        const cutoff=1.-T.MathUtils.smoothstep(level,T.MathUtils.lerp(-.025*t,-.032*t,dark),
+          T.MathUtils.lerp(.023*t+.13,.018*t+.08,dark))
         const light=rear ? .22+.78*brake.value : cutoff
         position.setXYZ(n,X,Y+.024,Z)
         coord.setXYZW(n,x,t,variant===1||variant===3?1:0,power*light)
@@ -214,18 +239,21 @@ export function headlights(scene,cars,player,ground=height) {
       obj.userData.cabin.updateWorldMatrix(true,false)
       projector.value.copy(obj.userData.cabin.matrixWorld).invert()
       beam.value.set(active*light,steer*.38,variant===1||variant===3?1:0)
+      emitter.value.fromArray(lampsAt[variant]??lampsAt[0])
+      const origin=T.MathUtils.lerp(bumper,emitter.value.z,night.value)
       person.value.set(0,0,0)
       blocker.value.set(0,0,0)
       if(walker){
         local.copy(walker).applyMatrix4(projector.value)
-        if(local.y<.98 && local.y>-.89)person.value.set(local.x,-local.z-2.22,.284)
+        if(local.y<.98 && local.y>-.89)person.value.set(local.x,-local.z-origin,.284)
       }
       let nearest=32
       for(const other of cars){
         if(other===selected || !other.obj.visible)continue
         local.copy(other.p).applyMatrix4(projector.value)
-        const t=-local.z-2.22
+        const t=-local.z-origin
         if(t<1.35 || t>=nearest || Math.abs(local.x-beam.value.y*t)>1.36+.15*t)continue
+        if(night.value>.5 && (local.y>1.25+t*.02 || local.y< -1.05-t*.035))continue
         const angle=other.a-selected.a
         const width=.91*Math.abs(Math.cos(angle))+2.1*Math.abs(Math.sin(angle))
         blocker.value.set(local.x,t+1.,width)
