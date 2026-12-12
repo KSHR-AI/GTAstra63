@@ -26,6 +26,9 @@ p{color:var(--dim);margin:6px 0;overflow-wrap:anywhere}
 .eyebrow,b{font:bold 11px Arial;text-transform:uppercase;letter-spacing:.17em;color:var(--blue)}
 .eyebrow{margin-top:24px}
 .profiles{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0 24px}
+.protocol{margin-bottom:24px}
+.protocol ol{padding-left:22px;margin:8px 0 0;color:var(--dim)}
+.protocol li+li{margin-top:8px}
 .choice,article{background:#182630;border:1px solid var(--line);border-radius:10px;padding:18px;min-width:0}
 .choice{border-top:3px solid currentColor;flex-wrap:wrap;gap:6px}
 .choice h2{font-size:20px;line-height:1.25}
@@ -93,11 +96,25 @@ footer{margin-top:24px;border-top:1px solid var(--line);padding-top:14px}
 <header><strong>Grand Theft Astra <em>6.3</em></strong><a href="./Grand Theft Astra 6.3.html">Play free roam ↗</a></header>
 <div class="eyebrow">Performance check &nbsp; / &nbsp; 60 seconds</div>
 <h1>Hill drive</h1>
-<p>Compare the same trip from Russian Hill to the pier on both Macs. Keep the game tab in front until the drive ends.</p>
+<p>Test the same production build on 32 GB M5 Max and M5 Air MacBooks in Chrome and Safari.</p>
+<article class="protocol">
+<h2>Set up the Mac</h2>
+<p>Extract both HTML files into the same folder. In each browser, open this file via File → Open File and launch the matching drive below. In macOS Displays, choose fixed 60 Hz where selectable. Use AC power and normal power mode with Low Power Mode off.</p>
+<p>Keep the game in a foreground, top-level tab. Use the same display and window size throughout. Repeat if the tab was hidden, the window resized, or gameplay paused or changed settings. For the local-file offline check, disconnect and reopen the extracted files, then check controls, graphics and audio.</p>
+</article>
 <section class="profiles" aria-label="Reference drives">
 <div class="choice" id="max"><h2>M5 Max <span></span></h2><a href="./Grand Theft Astra 6.3.html?replay=drive&amp;reference&amp;quality=max" target="_blank" rel="noopener">Run Max ↗</a><p></p></div>
 <div class="choice" id="air"><h2>MacBook Air M5 <span></span></h2><a href="./Grand Theft Astra 6.3.html?replay=drive&amp;reference&amp;quality=air" target="_blank" rel="noopener">Run Air ↗</a><p></p></div>
 </section>
+<article class="protocol">
+<h2>Measure and save each run</h2>
+<ol>
+<li>Do a warm-up launch, then save three warm hill drives per browser and Mac. Use the clear afternoon links above at normal speed. Watch the coupe go from Russian Hill to the wharf and the driver continue to the pier.</li>
+<li>Fill all four device fields for reference grading. Enter model, chip and RAM, display and refresh rate, power source and mode, and exact macOS and browser versions. Run notes are optional. Download and open each JSON in Review results below.</li>
+<li>Measure displayed frames separately. Film the whole display at 240 fps or faster with fixed frame rate and locked exposure, or use a platform trace that identifies actual game presentations. In moving sections, count each changed game image once and time the intervals between changes. Record the sampled route sections, median displayed fps, p95, p99 and holds over 100 ms. Use the same numerical targets shown above. Callback timing records browser animation scheduling and can miss repeated display images. A checker grade alone cannot certify hardware.</li>
+<li>In each browser, repeat Rainy wharf and run Sustained play for 30 minutes. Drive, walk and change cars, then revisit the starting area for the final five minutes. Compare warmed and final intervals on the same route section. Investigate repeated stalls over 100 ms or a median interval change over 10%, and review memory separately.</li>
+</ol>
+</article>
 <section aria-label="Diagnostic runs">
 <h2>Diagnostics</h2>
 <div class="test"><div><h3>Handbrake turn <span>10 sec</span></h3>
@@ -188,7 +205,8 @@ footer{margin-top:24px;border-top:1px solid var(--line);padding-top:14px}
 </section>
 <div class="bar review"><h2>Review results</h2>
 <label>Open reports<input type="file" id="files" multiple accept=".json,application/json" aria-label="Open reports"></label></div>
-<p>At the end of each run, enter the model, RAM, display, power and system details. Choose <strong>Download JSON</strong>, then open one or more reports here. Files stay on this computer.</p>
+<p>Open one or more downloaded JSON files. Review the build, drawing buffer, route, warnings and callback results together.</p>
+<p>Review and downloads are local. Before sharing, open the JSON in a text editor and check the device fields and optional notes, browser and graphics identifiers, run timestamps, timing and gameplay traces. Share only with your intended recipient and omit private details at entry.</p>
 <div id="reports" aria-live="polite"></div>
 <template id="run"><article><div class="bar"><h3></h3><b></b></div><small></small><p></p><div class="stats"></div></article></template>
 <footer>Build __BUILD__ · Only the reference hill drive on a clear afternoon is graded. Browser callback intervals measure animation timing. The p95 and p99 values mark the slowest 5% and 1% thresholds. Check display timing, input lag and battery drain separately.</footer>
