@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {juniperTree} from './juniper-trees.js'
+import {bakeryBeds,waterworksBeds,planter} from './juniper-planters.js'
 import {juniperShadows} from './juniper-shadows.js'
 import {displayLighting} from './juniper-light.js'
 import {height} from './street-surface.js'
@@ -85,8 +86,7 @@ export function southScenery(scene,materials){
     geometryParts.push(...parts)
     parts=[]
   }
-  function landscape(left,right,front,back,base){
-    const nx=Math.ceil((right-left)/12),nz=Math.ceil((back-front)/9)
+  function landscape(left,right,front,back,base,nx=Math.ceil((right-left)/12),nz=Math.ceil((back-front)/9)){
     const terrain=new T.PlaneGeometry(right-left,back-front,nx,nz).rotateX(-Math.PI/2)
     const positions=terrain.attributes.position,colors=[]
     for(let i=0;i<positions.count;i++){
@@ -101,7 +101,9 @@ export function southScenery(scene,materials){
     terrain.computeVertexNormals()
     parts.push(terrain)
   }
-  landscape(-southWidth,southWidth,300,492,(x,z)=>height(x,z)-.075)
+  // Inside the loop every cell is paved. Keep a coarse backing below
+  // the seams and spend the saved vertices on the two street corners.
+  landscape(-southWidth,southWidth,300,492,(x,z)=>height(x,z)-1.4,4,6)
   for(const sign of [-1,1]){
     const left=sign<0?-380:southWidth,right=sign<0?-southWidth:380
     landscape(left,right,294,southEnd,(x,z)=>{
@@ -146,6 +148,10 @@ export function southScenery(scene,materials){
   waterworks(scene)
   for(const u of [12,48])for(const v of [435,470])tree(u,v,1.13)
   queueChunk(true)
+  for(const beds of [bakeryBeds,waterworksBeds]){
+    for(const bed of beds)parts.push(planter(shadows,...bed))
+    queueChunk(true)
+  }
 
   // The Waterworks already casts into the near map. Only bake its distant silhouette.
   shadows.wall(x,z,y,right-left,back-front,7.8)

@@ -7,6 +7,9 @@ import {Box3,BoxGeometry,BufferGeometry,CylinderGeometry,Float32BufferAttribute,
 export function juniperShadows(view){
   const positions=[]
   const cube=new BoxGeometry()
+  // PCF draws the backs of these faces. The horizontal roof tops
+  // always face the sun, so their slots can cover the low planting.
+  cube.setIndex(Array.from(cube.index.array).filter(i=>cube.attributes.normal.getY(i)!==1))
   const trunk=new CylinderGeometry(.12,.26,3.6,4)
   const crown=new IcosahedronGeometry(1,0)
   function add(geometry,x,y,z,w,h,d){
@@ -25,13 +28,16 @@ export function juniperShadows(view){
     wall(x,z,y,w,d,h)
     add(cube,x,y+(h-3)/2,z,w,h+3,d)
   }
+  function foliage(x,y,z,width,rise,depth){
+    add(crown,x,y,z,width,rise,depth)
+  }
   function tree(x,z,y,scale,narrow,spread,lean){
     add(trunk,x,y+1.8*scale,z,scale,scale,scale)
     const width=(spread+(narrow?.94:1.45))*scale
     const rise=(narrow?1.95:1.38)*scale
     const depth=(spread+1.18)*scale
-    add(crown,x,y+3.18*scale,z,width,rise,depth)
-    add(crown,x+lean*scale,y+(narrow?4.96:4.29)*scale,z,width*.84,rise*.87,depth*.82)
+    foliage(x,y+3.18*scale,z,width,rise,depth)
+    foliage(x+lean*scale,y+(narrow?4.96:4.29)*scale,z,width*.84,rise*.87,depth*.82)
   }
   function finish(scene){
     const geometry=new BufferGeometry()
@@ -43,5 +49,5 @@ export function juniperShadows(view){
     mesh.intersectsFrustum=frustum=>frustum===view.shadow && frustum.intersectsBox(geometry.boundingBox)
     scene.add(mesh)
   }
-  return {building,tree,wall,finish}
+  return {building,tree,foliage,wall,finish}
 }
