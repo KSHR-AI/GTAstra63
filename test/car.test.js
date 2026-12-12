@@ -120,7 +120,7 @@ test('brake lamps brighten independently and carry over to the distant model',()
 })
 
 test('distant traffic has one draw per car and shares body geometry across paints',()=>{
-  const a=car(0xf0a222), b=car(0x356893)
+  const a=car(0xf0a222,0,12), b=car(0x356893,0,13)
   assert.equal(a.userData.cabin.geometry,b.userData.cabin.geometry)
   assert.notEqual(a.userData.cabin.material,b.userData.cabin.material)
   const camera=new T.PerspectiveCamera()
@@ -140,7 +140,10 @@ test('distant traffic has one draw per car and shares body geometry across paint
 test('registrations follow vehicle IDs without duplicating the body mesh',()=>{
   const coupe=car(0xf0a222,0,0)
   assert.equal(coupe.userData.plate,'BAY63')
-  const models=[coupe,car(0xffffff,1,1),car(0xffffff,2,2)]
+  const models=[car(0xffffff,0,3),car(0xffffff,1,1),car(0xffffff,2,2)]
+  assert.notEqual(coupe.userData.cabin.geometry,models[0].userData.cabin.geometry)
+  assert.notEqual(coupe.levels[1].object.geometry,models[0].levels[1].object.geometry)
+  assert.equal(coupe.levels[2].object.geometry,models[0].levels[2].object.geometry)
   const plates=new Set()
   for(let id=1;id<=128;id++) {
     const variant=id%3

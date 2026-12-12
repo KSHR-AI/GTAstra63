@@ -22,6 +22,7 @@ const chrome = finish(0xd8d5cc,.135,.93), alloy = finish(0xaca99f,.235,.77)
 const graphite = finish(0x45464c,.32,.62), rubber = finish(0x16171b), black = finish(0x090a0e)
 const tire = finish(0x302d29,.72), tread = finish(0x23221f,.83), trim = finish(0x22242a,.33,.18)
 const leather = finish(0x463733,.6), saddle = finish(0x805743,.68), piping = finish(0xb79265,.56)
+const pillarVinyl = finish(0x292728,.78)
 const red = finish(0xb00f0b,.13,.08,-2), ruby = finish(0x4a050b,.18,.12,.03)
 const reflector = finish(0xcc121a,.25,.15,.18)
 const amber = finish(0xe65e0c,.28,.13,.36), lamp = finish(0xfff4d2,.19,.32,.66)
@@ -249,7 +250,7 @@ function width(z) {
 }
 // The wheel centres and cabin hard points stay fixed. Derive every panel
 // meeting the beltline from one continuous profile for each body style.
-function profile(variant) {
+function profile(variant,hero=false) {
   if(variant===3)return cabrillo
   const coupe=variant===0,wagon=variant===2
   const [rear,roofStart,roofEnd,top,post,taper] = coupe
@@ -265,6 +266,14 @@ function profile(variant) {
   function sideX(z,y) {
     const archDistance = Math.hypot(Math.abs(z)-axle,Math.max(0,y-radius))
     const flare = .013*(1-T.MathUtils.smoothstep(archDistance,arch,.50))
+    if(hero) {
+      // A broad upper shoulder and an inward return into the sill.
+      // Keep this section continuous across both shut lines.
+      const shoulderRoll=.018*T.MathUtils.smoothstep(y,.51,.79)
+      const lowerReturn=.047*(1-T.MathUtils.smoothstep(y,.24,.57))
+      const tuck=.026*T.MathUtils.smoothstep(y,.70,.89)
+      return width(z)+flare+shoulderRoll-lowerReturn-tuck
+    }
     // The pressed crease faces slightly upward along the coupe's beltline.
     // It reflects the opposite curb, then the windows above that curb.
     const waist = coupe ? .017*Math.exp(-(((y-.638)/.115)**2))
@@ -273,7 +282,7 @@ function profile(variant) {
     const crease = coupe ? 0 : .017*Math.exp(-(((y-.52-.049*z)/.116)**2))
     return width(z) - .063*((y-.656)/.472)**2 + flare + waist - crease
   }
-  return {coupe,wagon,rear,roofStart,roofEnd,top,post,taper,shoulder,sideX}
+  return {coupe,wagon,hero,rear,roofStart,roofEnd,top,post,taper,shoulder,sideX}
 }
 function sidePanel(part,s,cuts,detail,shape) {
   const {shoulder,sideX}=shape
@@ -454,10 +463,12 @@ function canopy(body,panes,doors,windows,shape,detail) {
         const [x,y,z]=side(s,trailing(t)+.023,t)
         return [[x,y,z],[x-s*.048,y-.017,z]]
       }))
-      body.patch(trim,steps(6,t=>{
+      body.patch(shape.hero?pillarVinyl:trim,steps(6,t=>{
         const [x,y,z]=side(s,slope(t)+.042,t)
+        if(shape.hero)return [[x,y,z],[x-s*.017,y-.006,z+.012],
+          [x-s*.044,y-.023,z+.013],[x-s*.051,y-.031,z-.017]]
         return [[x,y,z],[x-s*.044,y-.024,z]]
-      }))
+      }),s>0 && shape.hero)
       body.box(trim,s*(glassX(1)-.022),top-.013,(roofEnd+roofStart)/2,.044,.041,roofEnd-roofStart)
     }
   }
@@ -505,7 +516,7 @@ function canopy(body,panes,doors,windows,shape,detail) {
         for(const pane of windows.values())pane.uv=new Float32Array(2*pane.positions.length/3)
       }
       if(dir>0 && coupe) {
-        backlightLouvers(body,screen)
+        if(!shape.hero)backlightLouvers(body,screen)
         // Recessed parcel shelf and two inset speaker grilles behind the
         // rear seats, visible through the clear part of the backlight.
         body.box(trim,0,.807,1.297,1.487,.093,.451,.018)
@@ -540,6 +551,19 @@ function canopy(body,panes,doors,windows,shape,detail) {
     if(detail && dir<0 && coupe) for(const s of [-1,1]) {
       for(let i=0;i<6;i++) {
         const z=-.93-.032*i
+        if(shape.hero) {
+          // Pressed louver with a shadowed mouth facing the windscreen.
+          // Follow the hood crown so the slot ends meet the stamping.
+          const cuts=[0,.09,.5,.91,1]
+          const blade=(offset,lift)=>cuts.map(u=>{
+            const [x,y,v]=deck(z+offset,s*(.18+.49*u))
+            return [x,y+.002+lift*Math.sin(pi*u)**.45,v]
+          })
+          const crest=blade(.002,.015)
+          body.patch(enamel,[blade(-.020,0),crest],s<0)
+          body.patch(rubber,[crest,blade(.003,0)],s<0)
+          continue
+        }
         body.patch(trim,[z,z-.017].map(v=>steps(6,t=>{
           const [x,y]=deck(v,s*(.14+.55*t))
           return [x,y+.004,v]
@@ -1092,11 +1116,11 @@ function roadster(detail,horizon=false){
   return {body:body.geometry(),panes:panes.geometry(),doors,windows:new Map(),steering:steering.geometry()}
 }
 
-export function bodywork(variant,detail) {
+export function bodywork(variant,detail,hero=false) {
   if(variant===3)return roadster(detail)
   const body=detail?new Part():new Exterior(),panes=detail?new Part():body
   const doors=new Map(),windows=new Map(),steering=new Part()
-  const shape=profile(variant)
+  const shape=profile(variant,hero && variant===0)
   if(detail){
     body.box(black,0,.399,-1.469,1.366,shape.coupe ? .494 : .374,1.31)
     body.box(black,0,.431,1.469,1.366,.43,1.31)

@@ -222,6 +222,7 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
           // A few tenths of a degree of springback in the stamped panels.
           // Vary the slope in part space so highlights stay anchored when
           // a door swings out or the car rolls under cornering load.
+          #ifndef ASTRA_GOLD
           if (finish.z == -1.) {
             vec3 crown = sin(position.zxy * vec3(5.3,6.1,8.) + position.yzx * vec3(2.,3.2,2.3));
             #ifdef ASTRA_COUPE
@@ -234,6 +235,7 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
             #endif
             objectNormal = normalize(objectNormal + crown * vec3(.011,.014,.008));
           }
+          #endif
           #ifdef ASTRA_COUPE
             // Continue the curvature of the folded bumper across its broad
             // face so it reflects the horizon above the darker road return.
@@ -565,6 +567,9 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
         totalEmissiveRadiance += diffuseColor.rgb * glow;
       `).replace('#include <roughnessmap_fragment>', `
         float roughnessFactor = vFinish.x + dirt*.38;
+        #ifdef ASTRA_GOLD
+          if (enamel) roughnessFactor += .105;
+        #endif
         #ifdef ASTRA_WEATHER
           float film = max(carRain,carWet);
           if (film>.001 && (enamel || vFinish.y>.6)) {
@@ -599,6 +604,12 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
               coat = (.097+.64*pow(grazing,5.))*(1.-dirt);
             #endif
             float blur = .045+dirt*.32;
+            #ifdef ASTRA_GOLD
+              // Keep the ground coat broad and let the lacquer resolve
+              // the street only as a panel turns towards grazing angles.
+              coat = (.058+.66*pow(grazing,5.))*(1.-dirt);
+              blur = .116+dirt*.32;
+            #endif
             #ifdef ASTRA_WEATHER
               blur *= 1.-.32*film;
               coat = mix(coat,1.,.043*film+.37*drops.z);
@@ -635,13 +646,14 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
   return surface
 }
 
-function glazing(heated,weather) {
+function glazing(heated,weather,hero=false) {
   const glass=new T.MeshStandardMaterial({
-    color:0x12232b,roughness:.083,metalness:0,transparent:true,opacity:.235,
+    color:hero?0x1b2224:0x12232b,roughness:.083,metalness:0,transparent:true,opacity:.235,
     depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
   })
   if(heated)glass.defines.ASTRA_HEATED_GLASS=1
   if(weather)glass.defines.ASTRA_WEATHER=1
+  if(hero)glass.defines.ASTRA_GOLD=1
   glass.onBeforeCompile=shader=>{
     shader.uniforms.glassNight=night
     shader.fragmentShader='uniform float glassNight;\n'+shader.fragmentShader
@@ -678,9 +690,18 @@ function glazing(heated,weather) {
       float edgeReflection = grazing*grazing*grazing;
       diffuseColor.a += .49*edgeReflection;
       #ifdef USE_ENVMAP
-        vec3 mirror = getIBLRadiance(eye,normal,.069);
-        outgoingLight *= .67;
-        outgoingLight += mirror*vec3(.89,.97,1.)*(.142+.39*edgeReflection);
+        #ifdef ASTRA_GOLD
+          // The reflected street and transmitted cabin trade places as
+          // the curved pane turns away from the observer.
+          float fresnel = pow(grazing,5.);
+          vec3 mirror = getIBLRadiance(eye,normal,.09);
+          diffuseColor.a = .16+.73*fresnel;
+          outgoingLight = mix(outgoingLight*.34,mirror*vec3(.93,.99,1.),.31+.67*fresnel);
+        #else
+          vec3 mirror = getIBLRadiance(eye,normal,.069);
+          outgoingLight *= .67;
+          outgoingLight += mirror*vec3(.89,.97,1.)*(.142+.39*edgeReflection);
+        #endif
       #endif
       outgoingLight /= 1.+.49*outgoingLight;
       #ifdef ASTRA_HEATED_GLASS
@@ -698,7 +719,11 @@ function glazing(heated,weather) {
           float span = texel.y*15.;
           float wire = (1.-smoothstep(.0,.037+span*.53,d)) * min(1.,.13/span);
           wire *= (1.-smoothstep(.46,.94,span))*smoothstep(.017,.023,inset.x);
-          diffuseColor.a = .29+.34*edgeReflection;
+          #ifdef ASTRA_GOLD
+            diffuseColor.a = max(.225,diffuseColor.a);
+          #else
+            diffuseColor.a = .29+.34*edgeReflection;
+          #endif
           outgoingLight *= vec3(.79,.85,.92);
           float bus = max(frit,.83*bar);
           outgoingLight = mix(outgoingLight,vec3(.012,.013,.015),bus);
@@ -804,6 +829,7 @@ function trafficShadow(weather,uniforms){
 }
 
 const models=new Map()
+let heroModel
 const pose=new T.Object3D()
 const fleetDistance=76
 const streetLens=Math.tan(Math.PI/8)
@@ -925,21 +951,24 @@ function suspension(shell,wheels,steeringWheel,lamps,tireSink,frontAxes) {
 
 export function car(color=0xcb3524,variant=0,id=variant,weather) {
   const uniforms=carWeather(weather)
+  const hero=variant===0 && id===0
   if(!models.has(variant))models.set(variant,{
     ...bodywork(variant,true),distant:bodywork(variant,false),horizon:distantBody(variant),wheel:wheelGeometry(variant)
   })
-  const model=models.get(variant)
+  const shared=models.get(variant)
+  if(hero)heroModel??={...bodywork(variant,true,true),distant:bodywork(variant,false,true)}
+  const model=hero?heroModel:shared
   const group=new T.LOD(),near=new T.Group()
   const brake={value:0}
-  const hero=variant===0 && id===0
   const lamps={brake,steer:0,power:{value:0},run:{value:1},signal:{value:0},phase:id*.173%1}
   const plate=hero?'BAY63':registration(id)
   const digits=hero ? null : Int32Array.from([...plate],c=>masks[c].reduce((n,row)=>(n<<5)|row))
   const paint=finish(color,brake,false,digits,uniforms,lamps)
-  const windowGlass=glazing(variant===0||variant===2,uniforms)
+  const windowGlass=glazing(variant===0||variant===2,uniforms,hero)
   const wheelFinish=finish(0xffffff,{value:0})
   wheelFinish.defines.ASTRA_WHEEL=1
   if(variant===0)paint.defines.ASTRA_COUPE=wheelFinish.defines.ASTRA_COUPE=1
+  if(hero)paint.defines.ASTRA_GOLD=1
   if(variant===2)paint.defines.ASTRA_ESTATE=1
   const reflectionMaterials=[paint,windowGlass,wheelFinish]
   function panel(geometry,material=paint) {
@@ -967,7 +996,7 @@ export function car(color=0xcb3524,variant=0,id=variant,weather) {
   steering.rotation.x=-.32
   steering.name='Steering wheel'
   cabin.add(steering)
-  const wheels=new T.InstancedMesh(model.wheel,wheelFinish,4)
+  const wheels=new T.InstancedMesh(shared.wheel,wheelFinish,4)
   wheels.castShadow=wheels.receiveShadow=true
   wheels.instanceMatrix.setUsage(T.DynamicDrawUsage)
   const detailedContact=hero || variant===3 || (variant===2 && id===59)
@@ -1003,7 +1032,7 @@ export function car(color=0xcb3524,variant=0,id=variant,weather) {
   if(variant===0)distant.defines.ASTRA_COUPE=1
   if(variant===2)distant.defines.ASTRA_ESTATE=1
   group.addLevel(panel(model.distant,distant),32,.12)
-  group.addLevel(panel(model.horizon,distant),fleetDistance,.12)
+  group.addLevel(panel(shared.horizon,distant),fleetDistance,.12)
   group.userData={...springs,cabin,door,seat,reflectionMaterials,windowGlass,plate,lamps}
   return group
 }

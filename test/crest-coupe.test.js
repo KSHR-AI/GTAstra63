@@ -9,7 +9,9 @@ const rear=(x,y,part=cabin)=>new Raycaster(
   new Vector3(x,y,3),new Vector3(0,0,-1)
 ).intersectObject(part,false)[0]
 
-test('the eight louver lips clear the curved glass and leave a view between blades',()=>{
+test('the gold coupe exposes its curved backlight and traffic retains eight louvers',()=>{
+  const traffic=car(0xffffff,0,12).userData
+  const trafficGlass=traffic.cabin.children.find(node=>node.material===traffic.windowGlass)
   for(const x of [-.59,.32]){
     const blades=[]
     let clear=true
@@ -18,10 +20,13 @@ test('the eight louver lips clear the curved glass and leave a view between blad
       const pane=rear(x,y,glass)
       if(!pane || pane.point.z<.62)continue
       const hit=rear(x,y)
-      const covered=hit && hit.point.z>pane.point.z && hit.point.z<1.6
+      assert.ok(!hit || hit.point.z<=pane.point.z || hit.point.z>=1.6)
+      const louver=rear(x,y,traffic.cabin)
+      const trafficPane=rear(x,y,trafficGlass)
+      const covered=louver && trafficPane && louver.point.z>trafficPane.point.z && louver.point.z<1.6
       if(covered && clear){
-        assert.ok(hit.point.z-pane.point.z>.025)
-        blades.push(hit.point)
+        assert.ok(louver.point.z-trafficPane.point.z>.025)
+        blades.push(louver.point)
       }
       clear=!covered
     }
