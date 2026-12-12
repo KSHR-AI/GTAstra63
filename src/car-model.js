@@ -550,7 +550,7 @@ function canopy(body,panes,doors,windows,shape,detail) {
     }
     if(detail && dir<0 && coupe) for(const s of [-1,1]) {
       for(let i=0;i<6;i++) {
-        const z=-.93-.032*i
+        const z=-.93-(shape.hero?.036:.032)*i
         if(shape.hero) {
           // Pressed louver with a shadowed mouth facing the windscreen.
           // Follow the hood crown so the slot ends meet the stamping.
@@ -559,9 +559,9 @@ function canopy(body,panes,doors,windows,shape,detail) {
             const [x,y,v]=deck(z+offset,s*(.18+.49*u))
             return [x,y+.002+lift*Math.sin(pi*u)**.45,v]
           })
-          const crest=blade(.002,.015)
-          body.patch(enamel,[blade(-.020,0),crest],s<0)
-          body.patch(rubber,[crest,blade(.003,0)],s<0)
+          const crest=blade(.002,.005)
+          body.patch(enamel,[blade(-.013,0),crest],s>0)
+          body.patch(trim,[crest,blade(.004,0)],s>0)
           continue
         }
         body.patch(trim,[z,z-.017].map(v=>steps(6,t=>{
