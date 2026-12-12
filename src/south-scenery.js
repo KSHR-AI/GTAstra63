@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
+import {juniperTree} from './juniper-trees.js'
 import {juniperShadows} from './juniper-shadows.js'
 import {height} from './street-surface.js'
 import {streetGeometry} from './street-mesh.js'
@@ -117,24 +118,11 @@ export function southScenery(scene,materials){
   function tree(x,z,scale){
     const y=height(x,z)+.15
     record(x,z,.27,0,y+scale*3.6)
-    cylinder(0x6a5343,x,y+scale*1.8,z,.12,.26,scale*3.6,6)
     const spread=.75+.23*Math.sin(x*.43+z*.11)
     const lean=.55*Math.sin(x*.31-z*.17)
     const narrow=Math.cos(x*.42+z*.27)<-.3
     shadows.tree(x,z,y,scale,narrow,spread,lean)
-    for(let i=0;i<7;i++){
-      const angle=i*2.399963+x*.13,radius=scale*(1.45-.07*i)
-      const crown=new T.IcosahedronGeometry(radius,1)
-      const p=crown.attributes.position
-      for(let j=0;j<p.count;j++){
-        const a=p.getX(j),b=p.getY(j),c=p.getZ(j)
-        const cut=1+.13*Math.sin(a*4.1+b*5.8+i)*Math.cos(c*5.4-b*2.2)
-        p.setXYZ(j,a*cut*(narrow?.71:1.18)+.19*b,b*cut*(narrow?1.24:.82),c*cut)
-      }
-      shape(crown,[0x465c36,0x577140,0x637747,0x4d6440][i%4],
-        x+scale*(Math.cos(angle)*spread+lean*i*.19),
-        y+scale*(3.02+i*(narrow?.38:.24)),z+Math.sin(angle)*scale*spread)
-    }
+    parts.push(juniperTree(x,y,z,scale,narrow,spread,lean))
   }
   for(const [row,z] of [330,390,450].entries()){
     for(const [lot,x] of [-90,-30,30,90].entries()){
