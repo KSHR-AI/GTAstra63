@@ -8,7 +8,7 @@ const clearance=.18
 export function portraitCamera(camera){
   const subject=new Vector3(),target=new Vector3(),eye=new Vector3()
   let saved,ground,blocked,radius,heading,vehicle,frame
-  let yaw,pitch,right,up,scale
+  let yaw,pitch,right,up,scale,shot
 
   // Test the whole sightline, including the end, with overlapping probes.
   // The base allows the camera to pass above a low bench or hydrant.
@@ -81,7 +81,7 @@ export function portraitCamera(camera){
             const d=camera.position.distanceTo(subject)
             const h=2*d*Math.tan(camera.getEffectiveFOV()*Math.PI/360)
             frame={distance:d,height:h,width:h*aspect,focalLength:Math.round(camera.getFocalLength()*camera.zoom),
-              yaw,pitch,right:0,up:0,...frame,blocked:true}
+              yaw,pitch,right:0,up:0,...frame,shot:shot?.name,blocked:true}
             return frame
           }
         }
@@ -107,6 +107,15 @@ export function portraitCamera(camera){
     frame={distance,focalLength:Math.round(camera.getFocalLength()),blocked:limited,
       yaw:angle,pitch:Math.asin((eye.y-target.y)/distance),right:offset,up:target.y-subject.y,
       width:visible*aspect,height:visible}
+    if(shot){
+      frame.shot=shot.name
+      if(shot.point){
+        // Optical depth is measured along the camera axis, even after
+        // an orbit, a shift of the lens or a wall forcing the eye closer.
+        frame.focus=-shot.point.clone().applyMatrix4(camera.matrixWorldInverse).z
+        frame.sharp=shot.sharp
+      }
+    }
     return frame
   }
 
@@ -122,13 +131,24 @@ export function portraitCamera(camera){
     heading=facing
     return reset()
   }
-  function reset(){
-    yaw=heading+(vehicle ? -.74 : .51)
-    pitch=vehicle ? .16 : .02
-    right=up=0
-    scale=1
+  function frameShot(next){
+    shot=next
+    yaw=heading+(shot?.yaw??(vehicle ? -.74 : .51))
+    pitch=shot?.pitch??(vehicle ? .16 : .02)
+    scale=shot?.scale??1
+    right=0
+    up=shot?.up??0
+    if(shot?.point){
+      // Keep collision probes and the minimum orbit radius centred on the
+      // whole subject. Pan the optical axis through the selected point.
+      const {x,y,z}=shot.point.clone().sub(subject)
+      const s=Math.sin(yaw),c=Math.cos(yaw)
+      right=-x*c-z*s
+      up=y-(x*s-z*c)*Math.tan(pitch)
+    }
     return compose()
   }
+  const reset=()=>frameShot(null)
   function orbit(dx,dy){
     yaw-=dx
     pitch=clamp(pitch+dy,-.92,1.18)
@@ -151,7 +171,7 @@ export function portraitCamera(camera){
     camera.zoom=saved.zoom
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
-    saved=frame=ground=blocked=null
+    saved=frame=ground=blocked=shot=null
   }
-  return {start,orbit,move,zoom,reset,end,get frame(){return frame}}
+  return {start,orbit,move,zoom,reset,frameShot,end,get frame(){return frame}}
 }

@@ -43,7 +43,7 @@ function harness() {
     setDepth:value=>events.push(value),
     redraw:()=>events.push('render'), orbit:(x,y)=>events.push(['orbit',x,y]),
     move:(x,y)=>events.push(['move',x,y]), zoom:n=>events.push(['zoom',n]),
-    close:()=>events.push('close'), reset:()=>events.push('reset')
+    close:()=>events.push('close'), reset:()=>events.push('reset'), cycle:()=>events.push('angle')
   }
   const frame = {distance:4.08, width:8, focalLength:34.98, blocked:false}
   const create = () => context.PhotoPanel.photoPanel(canvas,actions)
@@ -58,7 +58,14 @@ test('photo controls preserve an already hidden HUD and report lens and obstruct
   assert.ok(dialog.open && body.classList.contains('photographing'))
   assert.equal(find('#photo-focal').textContent,'35')
   assert.equal(find('#photo-distance').textContent,'4.1')
+  find('#photo-shot').onclick()
+  assert.equal(events.shift(),'angle')
+  panel.update({...frame,shot:'Front wheel',focus:2.26})
+  assert.equal(find('#photo-distance').textContent,'2.3')
+  assert.match(find('#photo-shot').attributes['aria-label'],/Front wheel/)
+  assert.equal(find('#photo-shot span').textContent,'Front wheel')
   panel.update({...frame,blocked:true})
+  assert.equal(find('#photo-shot span').textContent,'Angle')
   assert.match(find('#photo-limit').textContent,/obstacle/)
   find('#photo-depth').onclick()
   assert.equal(events.shift(),false)

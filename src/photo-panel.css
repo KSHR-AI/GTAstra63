@@ -61,6 +61,7 @@ body.photographing > :is(header,section,footer,#status,#pause,#prompt,#cross,#fo
 }
 #photo-panel button:is(:hover,:focus-visible){color:var(--accent);background-color:#ffffff18}
 #photo-panel button[aria-pressed=true]{background:#ffd07c22;color:var(--accent)}
+#photo-shot{min-width:145px}
 #photo-panel #photo-save{background:var(--accent);color:var(--ink)}
 #photo-save kbd{border-color:#10161b70}
 #photo-panel #photo-save:is(:hover,:focus-visible){background:#ffe0a9}
@@ -83,12 +84,13 @@ body.photographing > :is(header,section,footer,#status,#pause,#prompt,#cross,#fo
 #photo-limit{position:absolute;left:var(--edge);top:calc(var(--edge) + 50px);pointer-events:none}
 #photo-result a{color:white;margin-left:14px;text-underline-offset:3px;pointer-events:auto}
 
-@media (max-width:850px),(pointer:coarse){
+@media (max-width:1010px),(pointer:coarse){
   #photo-panel kbd,.photo-hints{display:none}
+  #photo-shot{min-width:118px}
   .photo-controls{gap:2px}
   #photo-panel button{min-height:44px}
 }
-@media (max-width:850px) and (min-height:460px),(pointer:coarse) and (min-height:460px){
+@media (max-width:1010px) and (min-height:460px),(pointer:coarse) and (min-height:460px){
   .photo-compact{
     display:block;position:absolute;bottom:64px;left:50%;transform:translateX(-50%);background:var(--bar);
     padding:8px 12px;font-size:12px;border-radius:6px
@@ -99,7 +101,9 @@ body.photographing > :is(header,section,footer,#status,#pause,#prompt,#cross,#fo
   .photo-compact span:first-child{display:none}
   .photo-compact span+span{display:inline}
 }
-@media (max-width:410px){
+@media (max-width:550px){
+  #photo-shot{min-width:0}
+  #photo-shot span{display:none}
   #photo-depth span,#photo-grid svg{display:none}
   #photo-panel{--edge:14px}
   .photo-meter{padding:0 10px;gap:9px}
@@ -108,4 +112,5 @@ body.photographing > :is(header,section,footer,#status,#pause,#prompt,#cross,#fo
 }
 @media (max-width:335px){
   #photo-title,#photo-grid svg{display:none}
+  #photo-panel button{padding-inline:7px}
 }

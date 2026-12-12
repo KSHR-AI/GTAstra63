@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {PerspectiveCamera,Vector3} from 'three'
+import {Group,PerspectiveCamera,Vector3} from 'three'
+import {photoShots} from '../src/photo-shots.js'
+import {car} from '../src/car.js'
 import {focusSettings} from '../src/portrait-optics.js'
 import {portraitCamera} from '../src/portrait-camera.js'
 import {blocksTram,createCableLine} from '../src/cable-line.js'
@@ -9,6 +11,54 @@ import {ground,wall} from '../src/world.js'
 const flat=()=>0, open=()=>false
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,`${a} differs from ${b}`)
 const cameraFor=(aspect=16/9)=>new PerspectiveCamera(60,aspect,.06,2000)
+
+test('photo presets frame the posed head and the loaded axle on either grade',()=>{
+  const player=new Group(),head=new Group()
+  head.name='head'
+  player.add(head)
+  head.position.set(.09,1.53,-.17)
+  const camera=cameraFor(), view=portraitCamera(camera)
+  const center=shot=>{
+    const frame=view.frameShot(shot)
+    assert.equal(frame.shot,shot.name)
+    const p=shot.point.clone().project(camera)
+    close(p.x,0)
+    close(p.y,0)
+    close(frame.focus,camera.position.distanceTo(shot.point))
+    close(focusSettings(camera,frame,true)[0],frame.focus)
+    const offset=view.orbit(.12,.02)
+    close(offset.focus,-shot.point.clone().applyMatrix4(camera.matrixWorldInverse).z)
+  }
+  const first=view.start(new Vector3(0,1.48,0),.45,flat,open)
+  const portraits=photoShots(player)
+  center(portraits[0])
+  for(const shot of portraits.slice(1))assert.equal(view.frameShot(shot).shot,shot.name)
+  assert.deepEqual(view.reset(),first)
+  for(const a of [-2.8,.6,Math.PI/2]){
+    const obj=car(0xf0a222,0,0)
+    obj.position.set(-55,15,24)
+    obj.rotation.set(a*.05,-a,.042,'YXZ')
+    obj.userData.contact(.021,-.021,-.021,.021)
+    obj.userData.cabin.add(player)
+    player.position.set(-.4,-.55,0)
+    const ride={obj,a}
+    const anchor=obj.position.clone()
+    anchor.y+=.76
+    const wide=view.start(anchor,3.15,flat,open,a)
+    const [wheel,driver,rear]=photoShots(player,ride)
+    center(wheel)
+    center(driver)
+    assert.equal(view.frameShot(rear).shot,'Rear')
+    for(const door of [-1,1]){
+      const [shot]=photoShots(player,ride,door)
+      const frame=view.frameShot(shot)
+      assert.equal(frame.shot,'Door')
+      assert.ok((frame.yaw-a)*door>Math.PI/2)
+    }
+    assert.deepEqual(view.reset(),wide)
+  }
+  view.end()
+})
 
 test('opening frames the eyes and hair from a front three-quarter angle in any heading',()=>{
   const anchor=new Vector3(2,1.48,-4)

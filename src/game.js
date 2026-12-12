@@ -41,6 +41,8 @@ import {drizzle} from './drizzle.js'
 import {footShadows} from './foot-shadows.js'
 import {syncCharacterWeather} from './character-surface.js'
 import {photoMode} from './photo-mode.js'
+import {photoShots} from './photo-shots.js'
+import {portraitCamera} from './portrait-camera.js'
 import {installUmbrellas} from './umbrellas.js'
 import {gardenLawn} from './garden-lawn.js'
 import {focusThroughLeaves} from './planting.js'
@@ -237,14 +239,20 @@ const menu=setupSettings({
 const {settings}=menu
 let launchPhoto=params.has('photo')&&!scripted&&!recording
 const probe=new V()
+function photoBlocked(x,z,y){
+ probe.set(x,y,z)
+ if(atCafe(x,z)&&y>cafeY+3.4)return true
+ return wall(x,z,.18,0,y)||blocksTram(tram,probe,.18)||
+   cars.some(car=>car!==(transfer?.car??ride)&&y<car.p.y+1.62&&clearance(probe,car)<1.14)
+}
+function subject(){
+ const vehicle=transfer?.car??ride
+ const anchor=(vehicle?.p??player.position).clone()
+ anchor.y+=vehicle ? .76 : 1.48
+ return {anchor,yaw:vehicle?.a??-player.rotation.y,vehicle:!!vehicle,shots:photoShots(player,vehicle,transfer?.side)}
+}
 const photos=scripted||recording?null:photoMode({
- camera,canvas,ground,
- blocked(x,z,y){
-  probe.set(x,y,z)
-  if(atCafe(x,z)&&y>cafeY+3.4)return true
-  return wall(x,z,.18,0,y)||blocksTram(tram,probe,.18)||
-    cars.some(car=>car!==ride&&y<car.p.y+1.62&&clearance(probe,car)<1.14)
- },
+ camera,canvas,ground,blocked:photoBlocked,
  pause(value){
   drivingView.portrait(value)
   pause(value)
@@ -258,15 +266,13 @@ const photos=scripted||recording?null:photoMode({
 })
 function openPhoto(){
  if(!photos||lost||menu.locked)return
- if(transfer||journey.crossing||tram.riding||scope.active){
-  $('#notice').textContent='Photo mode is available on foot or in a car.'
+ if(journey.crossing||tram.riding||scope.active){
+  $('#notice').textContent='Step off the cable car or leave the binoculars to take a photo.'
   return
  }
  if($('#settings').open)menu.toggle()
  if(paused)return
- const anchor=(ride?.p??player.position).clone()
- anchor.y+=ride ? .76 : 1.48
- photos.open(anchor,ride?.a??-player.rotation.y,!!ride)
+ photos.open(subject())
 }
 $('#openPhoto').onclick=openPhoto
 const atlas=cityMap({parks,pause,enabled:!scripted&&!recording,
@@ -629,31 +635,32 @@ function update(dt){
  showAim=aiming
  session?.afterStep({ride,transfer,speed,yaw,pitch,steering,tram})
 }
-let finish
+let finish,reviewLens
 districtLight(scene)
 cullCars(scene,camera,cars)
 const reflect=streetReflections(renderer,scene,camera,cars)
 const updateFootShadows=footShadows(scene,player,crowd,ground)
 function drawFrame(){
- if(!replay)player.visible=!tracking.atEye||!!photos?.active
+ const framing=!!(photos?.active||reviewLens?.frame)
+ if(!replay)player.visible=!tracking.atEye||framing
  scene.userData.updateLawn(camera,time)
  scene.userData.updateCafe(camera,time,ride||transfer||tram.riding||replay?null:player.position)
- updateCrowd(!!(photos?.active||ride||transfer||tram.riding),!!photos?.active)
+ updateCrowd(!!(framing||ride||transfer||tram.riding),framing)
  updateDrivers(camera,time)
  updateUmbrellas(camera,time)
- precipitation(camera,time,{ride,inside:inside&&!transfer&&!photos?.active,speed,reduced:settings.reduced})
+ precipitation(camera,time,{ride,inside:inside&&!transfer&&!framing,speed,reduced:settings.reduced})
  updateFootShadows(camera,!!(ride||tram.riding||transfer))
  renderer.info.reset()
  const car=ride||transfer?.car
- const clearView=!replay&&!tram.riding&&!scope.active&&!tracking.atEye&&(!inside||!ride||photos?.active)
+ const clearView=!replay&&!tram.riding&&!scope.active&&!tracking.atEye&&(!inside||!ride||framing)
  focusThroughLeaves(camera,clearView?(car?.p??player.position):null,!!car)
  scene.userData.updateLamps(camera,time)
  scene.userData.updateHeadlights(camera,time,ride)
  reflect(replay?null:car||nearest(14),car?.p??player.position)
- if(!photos?.active)drivingView.reflect(renderer,scene,ride)
- scene.userData.reflectBay(renderer,camera,photos?.active)
+ if(!framing)drivingView.reflect(renderer,scene,ride)
+ scene.userData.reflectBay(renderer,camera,framing)
  scene.userData.pavementFocus=replay?null:ride?.p??player.position
- pavement(renderer,camera,photos?.active)
+ pavement(renderer,camera,framing)
  const focus=photos?.focus
  if(scene.userData.graphics.name==='max'||focus){
   finish??=lens(renderer)
@@ -741,15 +748,33 @@ if(touring){
  // Frame-accurate review of the real driving trial with no presentation timing.
  // Only advance forward, so input edges and every simulation tick are retained.
  document.getElementById('astra-progress')?.remove()
- canvas.renderFrame=seconds=>{
+ canvas.renderFrame=(seconds,angle)=>{
   if(!Number.isFinite(seconds)||seconds<0||seconds>=session.seconds)throw RangeError('Invalid time')
   const target=Math.floor(seconds*60)+1
   if(target<session.trace.steps)throw RangeError('Reload to rewind')
   while(session.trace.steps<target&&!session.done)update(tick)
   if(!drive)updateAudio()
   scene.userData.seconds=time
-  light(camera,ride?.p??player.position,time)
-  draw()
+  // Inspect a contact on the same tick as the normal view. Leave the
+  // chase integrator, recorded pose and next simulation step untouched.
+  try{
+   if(angle){
+    const {anchor,yaw,vehicle,shots}=subject()
+    const shot=shots.find(s=>s.name===angle)
+    if(!shot)throw RangeError('Available angles: '+shots.map(s=>s.name).join(', '))
+    reviewLens??=portraitCamera(camera)
+    reviewLens.start(anchor,vehicle?3.15:.45,ground,photoBlocked,yaw)
+    reviewLens.frameShot(shot)
+    drivingView.portrait(true)
+   }
+   light(camera,ride?.p??player.position,time)
+   draw()
+  }finally{
+   if(reviewLens?.frame){
+    reviewLens.end()
+    drivingView.portrait(false)
+   }
+  }
   return session.trace.steps
  }
  canvas.renderFrame(0)

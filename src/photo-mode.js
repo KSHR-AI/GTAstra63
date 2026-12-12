@@ -6,7 +6,7 @@ import {photoPanel} from './photo-panel.js'
 // except when the shutter needs an intact back buffer immediately.
 export function photoMode({camera,canvas,ground,blocked,pause,draw}){
   const lens=portraitCamera(camera)
-  let dirty=false,depth=true,car=false
+  let dirty=false,depth=true,car=false,shots
   function adjust(action){
     return (...args)=>{
       if(!lens.frame)return
@@ -16,6 +16,10 @@ export function photoMode({camera,canvas,ground,blocked,pause,draw}){
     }
   }
   const orbit=adjust(lens.orbit),move=adjust(lens.move),zoom=adjust(lens.zoom),reset=adjust(lens.reset)
+  const cycle=adjust(()=>{
+    const index=shots.findIndex(shot=>shot.name===lens.frame.shot)
+    return lens.frameShot(shots[index+1])
+  })
   function redraw(){
     if(!lens.frame || draw()===false)return false
     dirty=false
@@ -32,10 +36,11 @@ export function photoMode({camera,canvas,ground,blocked,pause,draw}){
     depth=enabled
     dirty=true
   }
-  const panel=photoPanel(canvas,{close,reset,orbit,move,zoom,redraw,setDepth})
-  function open(anchor,yaw,vehicle){
+  const panel=photoPanel(canvas,{close,reset,cycle,orbit,move,zoom,redraw,setDepth})
+  function open({anchor,yaw,vehicle,shots:angles}){
     if(lens.frame)return
     car=vehicle
+    shots=angles
     pause(true)
     panel.show(lens.start(anchor,vehicle?3.15:.45,ground,blocked,yaw))
     dirty=true
@@ -46,7 +51,7 @@ export function photoMode({camera,canvas,ground,blocked,pause,draw}){
     const step=lens.frame.height*.085
     // A custom play binding may overlap a fixed framing key. Keep the
     // shutter and pan available in that case. Escape always exits.
-    const framing=['KeyA','KeyD','KeyW','KeyS','Space','ShiftLeft','ShiftRight']
+    const framing=['KeyA','KeyD','KeyW','KeyS','KeyC','Space','ShiftLeft','ShiftRight']
     if(code==='Escape'||exit&&!framing.includes(code)){
       if(!repeat)close()
     }else switch(code){
@@ -60,6 +65,7 @@ export function photoMode({camera,canvas,ground,blocked,pause,draw}){
       case 'KeyS':move(0,-step);break
       case 'Equal':case 'NumpadAdd':zoom(1);break
       case 'Minus':case 'NumpadSubtract':zoom(-1);break
+      case 'KeyC':if(!repeat)cycle();break
       case 'KeyR':if(!repeat)reset();break
       case 'Space':if(!repeat)panel.capture();break
       default:return

@@ -117,6 +117,8 @@ For a reproducible visual inspection open `/?replay=drive&quality=max&step&captu
 
 To inspect the view over the steering wheel, add `&camera=driver` to the capture URL. Keep the default chase view for comparisons with older reference runs. To supply your own inputs frame by frame use `?record&step&capture`. Press the normal keys while the game has focus, then call `renderFrame` on the canvas to advance. The canvas method `review()` returns the last sampled pose, which may precede the current simulation tick. Both methods exist only in capture mode.
 
+Use the optional second argument of `renderFrame` to inspect a Photo Mode angle with depth blur disabled. This draws one view and restores the gameplay camera before the next simulation step. During the hill drive try `renderFrame(.9, 'Door')`, `renderFrame(2.45, 'Driver')` and `renderFrame(11.4, 'Front wheel')`. Call `renderFrame(11.4)` again for the chase view on the same tick. The other driving angle is `Rear`. On foot choose `Portrait`, `Full length` or `Street`. During a transfer use `Door`, `Front wheel` or `Rear`. Keep these close views separate from standard comparison frames.
+
 ## Blind visual review
 
 Run `node tools/visual-review.mjs captures study d8e0cd81ef0f130a` with your own 16-character game build ID and a new output directory. Under `captures/air` and `captures/max`, put one unlabelled PNG for each view. Match the camera, weather, traffic seed, lighting and buffer size across each pair. Check for identifying text in the pixels and metadata. For the 1280 × 720 daylight study use the following samples with `&step&capture` and the appropriate `&quality=` parameter.

@@ -112,7 +112,7 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
   const hints=transfer?[]:aboard?
     [[pad?'R':'RMB','Look'],[pad?'X':label('KeyC'),'Camera'],[service,cue]]:ride?[[pad?'RT / LT':move,'Drive'],[jump,'Brake'],[action,'Exit']]:
     [[move,'Move'],[pad?'B':label('ShiftLeft'),'Sprint'],[jump,'Jump'],[pad?'R':'RMB','Look']]
-  if(ride)hints.push([pad?'X':label('KeyC'),'Camera'])
+  if(ride&&!transfer)hints.push([pad?'X':label('KeyC'),'Camera'])
   const token=hints.flat().join()+(ride?.obj.userData.plate??'')
   if(token!==hintKey){
     hintKey=token

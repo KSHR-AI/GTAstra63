@@ -1,6 +1,6 @@
 import './photo-panel.css'
 
-export function photoPanel(canvas, { close, reset, orbit, move, zoom, redraw, setDepth }) {
+export function photoPanel(canvas, { close, reset, cycle, orbit, move, zoom, redraw, setDepth }) {
   const panel = document.createElement('dialog')
   panel.id = 'photo-panel'
   panel.setAttribute('aria-labelledby', 'photo-title')
@@ -10,11 +10,11 @@ export function photoPanel(canvas, { close, reset, orbit, move, zoom, redraw, se
       <div class="photo-thirds" hidden></div>
     </div>
     <div id="photo-help" hidden>Drag or use arrow keys to orbit. Shift-drag or use WASD to pan.
-      Scroll or use plus and minus to zoom. R resets the camera. Space saves a PNG. Escape exits.</div>
+      Scroll or use plus and minus to zoom. C cycles camera angles. R resets the camera. Space saves a PNG. Escape exits.</div>
     <div class="photo-meter">
       <span id="photo-title">Photo mode</span>
       <span title="35 mm equivalent focal length"><b id="photo-focal"></b> mm</span>
-      <span title="Camera distance"><b id="photo-distance"></b> m</span>
+      <span title="Distance to subject"><b id="photo-distance"></b> m</span>
     </div>
     <button id="photo-exit" type="button" aria-keyshortcuts="Escape">Exit<kbd aria-hidden="true">Esc</kbd></button>
     <output id="photo-limit"></output>
@@ -29,6 +29,10 @@ export function photoPanel(canvas, { close, reset, orbit, move, zoom, redraw, se
         <div class="photo-compact" aria-hidden="true">
           Drag to orbit · <span>WASD to pan · Scroll to zoom</span><span>Pan or pinch with two fingers</span>
         </div>
+        <button id="photo-shot" type="button" aria-keyshortcuts="C" aria-label="Cycle camera angles" title="Cycle camera angles">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 7V3h4m8 0h4v4m0 6v4h-4m-8 0H2v-4"/><circle cx="10" cy="10" r="3.4"/></svg>
+          <span aria-live="polite">Angle</span><kbd aria-hidden="true">C</kbd>
+        </button>
         <button id="photo-depth" type="button" aria-pressed="true" title="Soften the background" aria-label="Depth of field">
           <svg viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="9.5"/><path d="m11 1.5 5.5 9.5m2.7-4.75-5.5 9.5m5.5 0h-11M11 20.5 5.5 11m-2.7 4.75 5.5-9.5m-5.5 0h11"/></svg><span>Depth</span>
         </button>
@@ -47,13 +51,19 @@ export function photoPanel(canvas, { close, reset, orbit, move, zoom, redraw, se
   const surface = find('.photo-surface'), thirds = find('.photo-thirds')
   const focal = find('#photo-focal'), distance = find('#photo-distance')
   const grid = find('#photo-grid'), limit = find('#photo-limit')
+  const shot = find('#photo-shot'), angle = find('#photo-shot span')
   const save = find('#photo-save'), result = find('#photo-result')
   const pointers = new Map()
   let frame, clearTimer, pending
 
   function update(next) {
     frame = next
-    const mm = String(Math.round(frame.focalLength)), metres = frame.distance.toFixed(1)
+    const mm = String(Math.round(frame.focalLength)), metres = (frame.focus ?? frame.distance).toFixed(1)
+    const name = frame.shot ?? 'Angle'
+    if (angle.textContent !== name) {
+      angle.textContent = name
+      shot.setAttribute('aria-label', 'Cycle camera angles' + (frame.shot ? ', current angle ' + frame.shot : ''))
+    }
     if (focal.textContent !== mm) focal.textContent = mm
     if (distance.textContent !== metres) distance.textContent = metres
     const message = frame.blocked ? 'Camera near an obstacle' : ''
@@ -134,6 +144,7 @@ export function photoPanel(canvas, { close, reset, orbit, move, zoom, redraw, se
   }
   find('#photo-exit').onclick = () => close()
   find('#photo-reset').onclick = () => reset()
+  shot.onclick = () => cycle()
   save.onclick = capture
   panel.oncancel = event => {
     event.preventDefault()

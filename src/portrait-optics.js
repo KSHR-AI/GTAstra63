@@ -3,10 +3,10 @@
 // The last term bounds the cost and radius on very narrow fields of view.
 export function focusSettings(camera,frame,vehicle){
  const f=camera.getFocalLength()*.001
- const distance=Math.max(.16,frame.distance-(vehicle ? .6 : .08))
+ const distance=Math.max(.16,frame.focus??(frame.distance-(vehicle ? .6 : .08)))
  const aperture=vehicle?1.55:2.35
  const radius=.5*f*f/(aperture*.035*Math.max(distance-f,.05))
- return [distance,vehicle?1.76:.13,Math.min(radius,.011)]
+ return [distance,frame.sharp??(vehicle?1.76:.13),Math.min(radius,.011)]
 }
 
 export const focusShader=`

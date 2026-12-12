@@ -14,7 +14,7 @@ Move or drive with WASD or the arrows. Shift sprints. Space jumps on foot and br
 
 Press **M** or click the minimap to pause and plan a route. Choose a destination under **Places**, **Hyde line**, **Sights** or **Cars**, select **Last car** after leaving a vehicle or click a street for a custom stop. Select **Set waypoint**. The minimap updates the line and distance as you move. A dashed line marks sections on foot. At the seawall, park and walk to the pier. **Clear** removes the waypoint. A waypoint lasts until arrival, restart or a new selection.
 
-When you take a car in traffic, its driver gets out and heads for the sidewalk. If only one door can open, your character waits by the fender for the driver to step clear. If both sides are blocked, try again when there's space.
+Some drivers signal and turn right, slowing for people in the crosswalk and traffic in the next street. You can watch one turn from Hyde onto Lombard near the starting point. When you take a car in traffic, its driver gets out and heads for the sidewalk. If only one door can open, your character waits by the fender for the driver to step clear. If both sides are blocked, try again when there's space.
 
 On **Cars**, choose a model by paint, plate and route distance. The list includes the original coupe, a sedan and the wharf wagon when parked. Vehicles you leave behind appear first, most recent first. The marker follows the parking spot, even when you change cars. Taking that vehicle clears its waypoint. A save keeps the car list and your camera choice. Older 55- and 59-car saves keep the existing vehicles and add the new ones in free bays.
 
@@ -40,7 +40,9 @@ On a standard gamepad use the left stick to move and steer, the right stick to l
 
 ## Photo mode
 
-Press **P** or choose **Photo mode** from the pause menu when on foot or seated in a car. The city freezes while you compose the picture. The driver stays visible in exterior photos from the cockpit. **Esc** or the photo shortcut returns to the original camera. You can also [start in Photo Mode](http://127.0.0.1:4173/?photo).
+Press **P** or choose **Photo mode** from the pause menu when on foot, in a car or partway through opening a car door. The city freezes while you compose the picture. The driver stays visible in exterior photos from the cockpit. **Esc** or the photo shortcut returns to the original camera and resumes the action. You can also [start in Photo Mode](http://127.0.0.1:4173/?photo).
+
+Press **C** or click **Angle** to cycle through portrait, full-length and street views on foot. In a car, try the front wheel, driver and rear views. During entry or exit the first angle frames the open side of the car. The portrait and driver views focus on the face. The wheel view follows the front left hub, including changes in suspension height. In tight parking spaces or on steep slopes the camera moves closer or changes angle to avoid obstacles.
 
 Drag or use the arrow keys to orbit. Shift-drag or use WASD to pan, scroll or press + and − to zoom, and press R to reset. On a touchscreen, use two fingers to pan and pinch. Toggle **Grid** for thirds and **Depth** to soften the background. The depth effect uses an additional rendering pass on stills in Air. It has no effect on the simulation.
 
