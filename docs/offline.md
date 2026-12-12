@@ -14,6 +14,14 @@ The browser rechecks the downloaded files before switching. If any are missing a
 
 ## Test a production build locally
 
+### Check camera compatibility during rollback
+
+Save on foot in first person while looking down at your shoes. Look up before choosing **Restart and update**. A release from before first person should keep your place and use its usual exterior camera. In a second tab, verify that the manual save still loads in that release. In the original tab, return to the current release within three minutes without moving or changing the view. You should be looking up again. Load the manual save to return to the original downward view.
+
+New saves keep the original angle separately when it exceeds the range accepted by older releases. Opening a save never rewrites it. If you made a steep-angle save with an early first-person build, load it and save again in the current release before rolling back. Saving manually in an older release replaces the slot with the camera information that release supports.
+
+### Test the offline pack
+
 1. Run `npm run build` and `npm run serve`. Keep this origin separate from Vite development on port 5173. Development reports `development` and skips registration.
 2. Open `http://127.0.0.1:4173/`, wait for `ready`, and drive. Stop the server, close the tab and reopen `http://127.0.0.1:4173/?quality=air` in the same profile. Check movement, entering a car, driving, audio and changing graphics quality.
 3. Restart the server on the same port and open a second game tab. Leave both open, serve a changed build at that address and bring the first tab back into focus. Wait for `window.astraUpdateAvailable` to become true. Open **Pause**, decline the update once and verify you can resume.
