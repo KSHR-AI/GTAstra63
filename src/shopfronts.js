@@ -90,20 +90,24 @@ function entrance(g,fine,face,index){
   const {width,panel,box}=face
   const {paint,trim}=shops[index]
   const w=width/2
-  panel(g,-w,w,-3,3.35,-.38,shade)
-  panel(g,-1,1,.125,2.45,-.37,white,tiles.door)
+  // The Paloma has an open passage and articulated glass leaves.
+  if(index!==0){
+    panel(g,-w,w,-3,3.35,-.38,shade)
+    panel(g,-1,1,.125,2.45,-.37,white,tiles.door)
+  }
   box(g,0,-3,width,3.12,.64,.21,0x867868,tiles.stucco)
   box(g,0,.10,width-.08,.023,.49,.12,0xe4d5bc,tiles.mosaic)
   for(const s of [-1,1]){
-    box(g,s*(w-.16),.12,.32,3.24,.57,.18,paint)
-    box(g,s*1.056,.12,.12,2.49,.20,-.18,trim)
+    box(g,s*(w-.16),.12,.32,3.24,index===0?.36:.57,.18,paint)
+    box(g,s*1.056,.12,.12,2.49,index===0?.04:.20,-.18,trim)
     box(fine,s*(w-.16),.32,.22,2.65,.06,.21,brass)
     box(fine,s*(w-.16),.39,.15,2.51,.04,.23,paint)
+    if(index===0)continue
     box(fine,s*.095,.91,.035,.46,.095,-.274,brass)
     box(fine,s*.095,.89,.071,.062,.106,-.266,bronze)
     box(fine,s*.095,1.35,.071,.062,.106,-.266,bronze)
   }
-  box(g,0,.12,.06,2.36,.07,-.31,brass)
+  if(index!==0)box(g,0,.12,.06,2.36,.07,-.31,brass)
   box(g,0,2.45,2.18,.63,.25,-.13,paint)
   panel(g,-1.06,1.06,2.57,2.955,-.12,white,tiles.subtitle(index))
   box(g,0,3.04,width,.31,.68,.22,paint)

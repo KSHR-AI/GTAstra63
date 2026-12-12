@@ -23,7 +23,10 @@ test('portable release embeds the actual game and rejects mixed builds', async (
   assert.equal(linked?.length, 1)
   assert.match(linked[0], /^<link rel="icon" href="data:image\/svg\+xml,%3Csvg [^"]*%3C\/svg%3E">$/)
   const songs=[...files['index.html'].matchAll(/<audio [^>]*src="\.\/(assets\/[\w-]+\.mp3)"/g)]
-  assert.equal(songs.length,3)
+  assert.equal(songs.length,4)
+  const playlist=files['index.html'].match(/<template id="radioTracks">([\s\S]*?)<\/template>/)[1]
+  assert.equal(playlist.match(/<audio /g).length,3)
+  assert.match(songs[0][1],/last-ferry-/)
   const data=[...page.matchAll(/<audio [^>]*src="data:audio\/mpeg;base64,([^"]+)"/g)]
   assert.equal(data.length,songs.length)
   for(const [i,[,name]] of songs.entries()){

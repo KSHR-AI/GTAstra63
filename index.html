@@ -8,6 +8,9 @@ addEventListener('error', event => {
 </script>
 <link rel="stylesheet" href="/src/style.css"></head>
 <body>
+<template id="palomaScore">
+  <audio title="Last Ferry" src="/src/radio/last-ferry.mp3"></audio>
+</template>
 <template id="radioTracks">
   <audio title="Headlands" src="/src/radio/headlands.mp3"></audio>
   <audio title="Glass Arcade" src="/src/radio/glass.mp3"></audio>
@@ -49,6 +52,10 @@ addEventListener('error', event => {
   <output role="status"></output>
 </div>
 <footer><div id="hints"></div><button id="graphics" type="button" aria-keyshortcuts="G"><kbd aria-hidden="true">G</kbd>Graphics <b></b></button></footer>
+<div id="program" role="group" aria-label="Paloma Cinema">
+  <button type="button"><kbd>C</kbd>Change seat</button>
+  <button type="button"><kbd>E</kbd>Stand up</button>
+</div>
 <div id="viewfinder">
   <div class="view-scale"><span id="rail"></span><b>Hyde Street Pier</b><output id="bearing" aria-live="off"></output></div>
   <div class="view-tools">

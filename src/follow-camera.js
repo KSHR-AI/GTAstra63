@@ -4,6 +4,7 @@ import { followGrade } from './driving.js'
 import { ground, wall } from './world.js'
 import { obstaclesNear } from './obstacles.js'
 import { cafeX, cafeZ } from './cafe-layout.js'
+import { palomaApproach, palomaThreshold } from './paloma-layout.js'
 
 const { clamp, damp, lerp, smoothstep } = MathUtils
 const turn = (a, b) => Math.atan2(Math.sin(b-a), Math.cos(b-a))
@@ -106,7 +107,7 @@ export function followCamera(camera) {
     const indoor=!car && x<cafeX+8.7 && Math.abs(z-cafeZ)<4.82
       ? smoothstep(x,cafeX-2.6,cafeX-.35)*
         Math.max(smoothstep(x,cafeX,cafeX+.38),smoothstep(2.45-Math.abs(z-cafeZ),0,1.56))
-      : 0
+      : car?0:palomaApproach(x,z)
     const lens=lerp(fov,64+(1-aspect)*10,indoor)
     if (Math.abs(camera.fov-lens) > .001) {
       camera.fov = lens
@@ -119,7 +120,7 @@ export function followCamera(camera) {
       test.copy(focus).addScaledVector(back, Math.min(distance,d))
       // Once the walker is outside, the closing leaf occupies the aperture
       // behind them. Keep the boom on the sidewalk through the entire swing.
-      const doorway=x<cafeX && test.x>cafeX-.27 && Math.abs(test.z-cafeZ)<1.22
+      const doorway=x<cafeX && test.x>cafeX-.27 && Math.abs(test.z-cafeZ)<1.22 || palomaThreshold(test.x,test.z)
       if (test.z > -285 && (doorway||wall(test.x,test.z,.22,0,test.y-.08)||blocksTram(tram,test,.18))) {
         limit = Math.max(.22,d-.2)
         break

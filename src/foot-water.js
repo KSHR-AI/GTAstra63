@@ -3,12 +3,13 @@ import {night} from './daylight.js'
 import {block,parks} from './world.js'
 import {driveHalfWidth,isDrive,pathCenter,windingCenter} from './street-surface.js'
 import {atCafe} from './cafe-layout.js'
+import {atPaloma} from './paloma-layout.js'
 
 const {smoothstep,lerp}=T.MathUtils
 const prints=12,beads=128,life=1.58
 
 function paved(x,z){
-  if(atCafe(x,z))return false
+  if(atCafe(x,z)||atPaloma(x,z))return false
   const a=block(x),b=block(z)
   if(Math.max(Math.abs(x-a),Math.abs(z-b))>18 || !parks.has(a+','+b))return true
   if(isDrive(a,b))return Math.abs(x-windingCenter(z))<=driveHalfWidth

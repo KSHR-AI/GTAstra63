@@ -155,6 +155,13 @@ dialog p{font-size:13px;line-height:1.5;color:#d3dbe2;margin-bottom:0;font-weigh
 @media(max-width:680px){#prompt{font-size:12px;gap:6px;padding:8px}#prompt kbd{padding:4px 6px}}
 .clean #line{display:none!important}
 
+#program,.screening :is(header,section,footer,#status,#prompt,#cross,#pause,#line,#forecast,#stereo){display:none!important}
+.screening:not(.clean) #program{position:absolute;bottom:var(--pad);right:var(--pad);display:flex!important;gap:4px;padding:5px;border-radius:7px;background:#140f0bd4;backdrop-filter:blur(8px);transition:opacity .4s}
+#program.faded:not(:hover,:focus-within){opacity:0;pointer-events:none}
+#program button{background:none;border:0;color:#fff5df;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;border-radius:4px;padding:8px 10px}
+#program kbd{color:#ffdc96;border-color:#ffdc9666;margin-right:8px}
+#program button:is(:hover,:focus-visible){background:#aa783942}
+@media(prefers-reduced-motion:reduce){.screening:not(.clean) #program{transition:none}}
 #viewfinder,.viewing :is(header,section,footer,#status,#prompt,#cross,#pause,#line){display:none!important}
 .viewing:not(.clean) #viewfinder{display:block!important;position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 64% 82% at 50% 49%,transparent 55%,#05111920 69%,#09131ae8 90%,#030c13 99%)}
 .viewing>canvas{cursor:grab}

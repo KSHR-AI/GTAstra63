@@ -5,6 +5,7 @@ import { createCableAudio } from './cable-audio.js'
 import { createVehicleAudio, engineRPM } from './vehicle-audio.js'
 import { createImpactAudio } from './impact-audio.js'
 import { createRainAudio } from './rain-audio.js'
+import { createCinemaAudio } from './cinema-audio.js'
 import { createCafeAudio } from './cafe-audio.js'
 import { createWaterfrontAudio } from './waterfront-audio.js'
 import { createNightAudio } from './night-audio.js'
@@ -14,7 +15,7 @@ import { createFootAudio, surfaceAt } from './foot-audio.js'
 let context, output, master, exterior, cabin, vehicle, impacts, footsteps
 let city, wind, surf, level=1, surface='asphalt', pace=0
 let nextTraffic=0, trafficWave, bay, bayGain, street=1
-let fieldTime=-1, launch, cableAudio, waterfront, rainAudio, cafeAudio, nightAudio
+let fieldTime=-1, launch, cableAudio, waterfront, rainAudio, cafeAudio, cinemaAudio, nightAudio
 const variation=seeded(631)
 const samples = new Map()
 const lastPlayed = new Map()
@@ -135,6 +136,7 @@ function start(Context) {
   impacts=createImpactAudio(context,output)
   footsteps=createFootAudio(context,output)
   rainAudio=createRainAudio(context,output,{texture,gain,lowpass,pan,target})
+  cinemaAudio=createCinemaAudio(context,output,{gain,lowpass,target})
   cafeAudio=createCafeAudio(context,output,{gain,lowpass,pan,target})
   city=noise(cabin,190)
   wind=[noise(pan(cabin,-.77),460),noise(pan(cabin,.77),460)]
@@ -156,6 +158,7 @@ function start(Context) {
       footsteps.silence()
       rainAudio()
       cafeAudio()
+      cinemaAudio()
       nightAudio?.()
       cableAudio()
       waterfront()
@@ -431,7 +434,7 @@ function ambience(p,yaw,time,boats,weather,airflow) {
   }
 }
 
-export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,inside=false,weather,slide,baristaTime}) {
+export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,inside=false,weather,slide,baristaTime,cinema}) {
   level=focus&&!globalThis.document?.hidden?unit(volume):0
   if(!context)return
   if(!level||context.state!=='running'){
@@ -443,6 +446,7 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,ins
     footsteps.silence()
     rainAudio()
     cafeAudio()
+    cinemaAudio()
     nightAudio?.()
     fieldTime=time
     return
@@ -450,8 +454,10 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,ins
   const now=context.currentTime
   target(master.gain,level,.025)
   pace=Math.abs(speed)
-  const room=cafeAudio(ride||tram?.riding?null:p,yaw,time,baristaTime)
-  surface=room>.5?'tile':surfaceAt(p.x,p.z)
+  const walker=ride||tram?.riding?null:p
+  const cafe=cafeAudio(walker,yaw,time,baristaTime)
+  const room=Math.max(cafe,cinemaAudio(walker,cinema))
+  surface=cafe>.5?'tile':surfaceAt(p.x,p.z)
   const wet=weather?.wet.value??0
   if(ride){
     const rough=surface==='brick'||surface==='grass'

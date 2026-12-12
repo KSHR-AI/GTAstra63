@@ -1,6 +1,6 @@
 # Grand Theft Astra 6.3
 
-An original desktop WebGL 2 game set in a condensed, fictionalized San Francisco. The game generates its geometry, textures, animation and sound effects locally. Three original instrumental tracks ship with the game. There are no missions. The bridge and distant skyline are scenery.
+An original desktop WebGL 2 game set in a condensed, fictionalized San Francisco. The game generates its geometry, textures, animation and sound effects locally. The game includes three instrumental radio tracks and an original film score. There are no missions. The bridge and distant skyline are scenery.
 
 Use Node 22.12 or newer. Run `npm ci`, then `npm run dev` for live editing. For the production version run `npm run build`, then `npm run serve` and open [the local game](http://127.0.0.1:4173/). Use `npm test` for the simulation, graphics, recording, packaging and asset checks.
 
@@ -34,7 +34,9 @@ For a return trip, start [beside the wood-paneled Marina Estate](http://127.0.0.
 
 Under **Sights**, choose **Sunset Coffee** to find the café beside Paloma Cinema. You can also [start facing the door](http://127.0.0.1:4173/?view=cafe). Walk up the stone ramp and through the glass door. The view moves to eye height. Approach the counter to see the barista serve a latte. Turn with **Z** or **X** to see the travel posters and the street outside. Walk back through the doorway to return to the usual camera. Add `&weather=rain&quality=air` to try it in the rain on Air.
 
-On **Sights**, follow the walking directions to Paloma Cinema, Rye & Laurel bakery or Tern Books along Hyde. These are street exteriors. Start nearby with `?view=cinema`, `?view=bakery` or `?view=books`. For a view of the sea lion dock or the fishing boat Gull 63, walk to the east or west rail of Hyde Street Pier. The shortcuts `?view=colony` and `?view=cutter` start beside the two outer viewers.
+Select **Paloma Cinema** under **Sights** or [start facing the entrance](http://127.0.0.1:4173/?view=paloma&light=afternoon). Walk through the sliding doors and press **E** to watch *Last Ferry* from the beginning. The house lights dim for a 36-second animated crossing of the bay. Press **C** to switch among two aisle seats and a view from the projection booth. **E** or **Esc** returns you to where you stood. On a controller, use **Y** to sit or stand and **X** to change seats. The film and its stereo score loop locally. The main volume slider controls the score.
+
+Use `?view=cinema` for the marquee from across Lombard, `?view=theater` for the center aisle or `?view=concessions` for the popcorn counter. **Sights** also lists two other shopfronts along Hyde, Rye & Laurel bakery and Tern Books. Start nearby with `?view=bakery` or `?view=books`. For a view of the sea lion dock or the fishing boat Gull 63, walk to the east or west rail of Hyde Street Pier. The shortcuts `?view=colony` and `?view=cutter` start beside the two outer viewers.
 
 Press **E** by any of the four binocular stands. Drag or use the movement keys to pan. Use the wheel for 1–8× magnification or **C** to cycle magnification. Click **Photo** or press **Space** to save the current frame as a PNG without the interface. Press **E** or **Esc** to step back. On a standard controller use **Y** to enter or leave, the right stick to pan, **X** to change magnification and **A** to take a photo. The pier and its wildlife keep moving while you look around.
 

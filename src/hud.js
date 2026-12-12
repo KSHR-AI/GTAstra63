@@ -100,7 +100,7 @@ const put=(selector,value)=>{
   if(target.textContent!==String(value))target.textContent=value
 }
 
-export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCenter,label,pad,route,journey,stand,transfer,blocked,handbrake,walking){
+export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCenter,label,pad,route,journey,stand,transfer,blocked,handbrake,walking,watch){
   const {tram,waiting,leaving,stop,crossing,warning}=journey
   const aboard=tram.riding
   const service=pad?'RB':label('KeyT')
@@ -139,6 +139,7 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
   if(blocked&&!stand&&!aboard)prompt='No room to open the door'
   if(transfer)prompt=transfer.staging&&transfer.driver.seated?'Waiting for the driver':''
   if(warning)prompt=warning
+  if(watch)prompt='<kbd>'+action+'</kbd> Watch Last Ferry'
   const line=$('#line')
   line.hidden=!aboard&&!waiting
   if(!line.hidden){
@@ -148,11 +149,11 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
     put('#line b',waiting?.name||(tram.stopped?tram.current:tram.next))
   }
   if(previous!==prompt){$('#prompt').innerHTML=prompt;previous=prompt}
-  put('#location',p.z<-300?'Hyde Street Pier':p.z<-205?'Fisherman’s Wharf':p.x>125?'Financial District':p.x<-105?'Pacific Heights':p.z>125?'Nob Hill':'Russian Hill')
+  put('#location',watch?'Paloma Cinema':p.z<-300?'Hyde Street Pier':p.z<-205?'Fisherman’s Wharf':p.x>125?'Financial District':p.x<-105?'Pacific Heights':p.z>125?'Nob Hill':'Russian Hill')
   const x=Math.round(p.x/60),z=Math.round(p.z/60)
   const alongX=Math.abs(p.z-z*60)<Math.abs(p.x-x*60)
   const bends=p.z>-120 && p.z<0 && Math.abs(p.x+30)<14
   const gardens=p.z>-120 && p.z<0 && Math.abs(p.x-30)<14
-  put('#street',p.z<-286?'The waterfront':bends?'Lombard turns':gardens?'Terrace gardens':(alongX?cross[z+4]:roads[x+4])||'San Francisco')
+  put('#street',watch?'Now playing · Last Ferry':p.z<-286?'The waterfront':bends?'Lombard turns':gardens?'Terrace gardens':(alongX?cross[z+4]:roads[x+4])||'San Francisco')
   drawMap(p,yaw,ride,cars,parks,windingCenter,route,tram)
 }

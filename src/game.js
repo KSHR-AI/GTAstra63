@@ -59,6 +59,9 @@ import {gardenLawn} from './garden-lawn.js'
 import {focusThroughLeaves} from './planting.js'
 import {sunsetCoffee} from './cafe.js'
 import {atCafe,cafeY} from './cafe-layout.js'
+import {paloma,auditoriumLayer} from './paloma.js'
+import {screening,screeningPanel} from './screening.js'
+import {atPaloma,canWatch,houseX,houseY,houseZ} from './paloma-layout.js'
 
 const $=s=>document.querySelector(s),V=T.Vector3
 const pack=$('#pack')
@@ -112,6 +115,7 @@ const light=atmosphere(scene)
 world(scene)
 scene.userData.updateLawn=gardenLawn(scene,height)
 scene.userData.updateCafe=sunsetCoffee(scene)
+const showPaloma=paloma(scene)
 await prepare('Adding traffic')
 const player=person(),cars=[],crowd=[],keys=new Set()
 player.userData.ground=ground
@@ -120,6 +124,8 @@ const spawn=drive?null:params.get('view')
 const views={
  overlook:[287,58,1.38,.075],west:[-287,117,-1.85,.12],ridge:[-1.6,286,Math.PI,.094],
  cafe:[10.32,90,Math.PI/2,-.04],
+ paloma:[11.44,71.44,Math.PI*.75,-.04],theater:[houseX+1.9,houseZ+4.93,Math.PI/2,-.064],
+ concessions:[houseX+2.21,houseZ+8.58,-1.21,.18],
  pier:[0,-350,1.06],cutter:[-5.65,-355.5,-1.72,.14],colony:[5.9,-356.2,1.29,.3],
  cinema:[11.85,54.6,2.84,-.035],bakery:[-2.3,-131.3,-1.34,-.01],books:[11.8,-241.9,2.78,-.03],
  market:[0,-300.8,Math.PI,.034],turns:[-30,3],garden:[30,-11],curb:[-4.69,36.9,Math.PI],cable:[-1.28,74.8],
@@ -235,6 +241,15 @@ const pause=value=>{
 const controller=createController()
 const tracking=followCamera(camera)
 const drivingView=driverCamera(camera,player,tracking,weather)
+const cinema=screening(camera)
+const program=screeningPanel(()=>cinema.cycle(),leaveCinema)
+function leaveCinema(){
+ if(!cinema.active)return
+ cinema.end()
+ program(false)
+ keys.clear()
+ tracking.reset()
+}
 const scope=fieldScope(camera)
 const viewer=viewerPanel(canvas,leaveStand)
 function leaveStand(){
@@ -260,6 +275,7 @@ function restore(data,restartTrip=false){
  if(!data)return false
  awaitingPassenger=false
  leaveStand()
+ leaveCinema()
  drivingView.detach()
  slide.reset()
  resetWalk()
@@ -335,6 +351,7 @@ const probe=new V()
 function photoBlocked(x,z,y){
  probe.set(x,y,z)
  if(atCafe(x,z)&&y>cafeY+3.4)return true
+ if(atPaloma(x,z)&&y>houseY+5.1)return true
  return wall(x,z,.18,0,y)||blocksTram(tram,probe,.18)||
    cars.some(car=>car!==(transfer?.car??ride)&&y<car.p.y+1.62&&clearance(probe,car)<1.14)
 }
@@ -358,7 +375,7 @@ const photos=scripted||recording?null:photoMode({
  }
 })
 function openPhoto(){
- if(!photos||lost||menu.locked)return
+ if(!photos||lost||menu.locked||cinema.active)return
  if(journey.crossing||tram.riding||scope.active){
   $('#notice').textContent='Step off the cable car or leave the binoculars to take a photo.'
   return
@@ -419,11 +436,11 @@ const session=createRecorder({renderer,camera,scene,cars,player,build:BUILD_ID,s
 function updateAudio(focus=document.hasFocus()&&!paused&&!lost&&!document.hidden){
  radio?.update(!!ride&&!transfer,focus,inside,!!pad)
  mix({p:ride?.p??player.position,yaw:scope.active?scope.yaw:yaw,ride,inside,cars,tram,boats:scene.userData.boats,
-  baristaTime:scene.userData.baristaTime,speed,time,focus,weather,slide,volume:settings.volume})
+  baristaTime:scene.userData.baristaTime,cinema,speed,time,focus,weather,slide,volume:settings.volume})
 }
 
 function nearest(best=5.2){
- if(!ride&&atCafe(player.position.x,player.position.z))return
+ if(!ride&&(atCafe(player.position.x,player.position.z)||atPaloma(player.position.x,player.position.z)))return
  let result
  for(const c of cars){const d=dist(player.position,c.p);if(d<best){best=d;result=c}}
  return result
@@ -431,6 +448,17 @@ function nearest(best=5.2){
 function interact(){
  if(transfer||replay||tram.riding||walker.busy)return
  if(scope.active)return leaveStand()
+ if(cinema.active)return leaveCinema()
+ if(!ride&&canWatch(player.position.x,player.position.z)){
+  sound('unlock')
+  resetWalk()
+  keys.clear()
+  speed=aim=fire=0
+  beam.visible=flash.visible=false
+  cinema.begin()
+  program(true,pad,menu.label)
+  return
+ }
  const stand=!ride&&standAt(player.position)
  if(stand){
   resetWalk()
@@ -512,7 +540,8 @@ function cableAction(){
  if(!ride&&!transfer&&!walker.busy)journey.interact(time)
 }
 function changeCamera(){
- if(scope.active)scope.cycle()
+ if(cinema.active)cinema.cycle()
+ else if(scope.active)scope.cycle()
  else if(ride)inside=!inside
  else if(tram.riding&&!journey.crossing){
   journey.switchCamera()
@@ -534,11 +563,16 @@ onkeydown=e=>{
  }
  if(e.key==='Escape'){
   e.preventDefault()
-  if(scope.active&&!paused)leaveStand()
+  if(cinema.active&&!paused)leaveCinema()
+  else if(scope.active&&!paused)leaveStand()
   else if(!menu.locked)menu.toggle()
   return
  }
  if(paused||lost||e.target.closest?.('button')&&keyCode(e)==='Space')return
+ if(cinema.active&&!['KeyE','KeyC','KeyB','KeyG','KeyH'].includes(command)){
+  if(command?.startsWith('Arrow')||command==='Space')e.preventDefault()
+  return
+ }
  if(mapKey){e.preventDefault();atlas.toggle();return}
  if(!command)return
  if(command==='KeyN')return daylight.cycle?.()
@@ -578,7 +612,7 @@ onblur=clearInput
 document.addEventListener('visibilitychange',()=>{if(document.hidden)clearInput();last=performance.now()})
 oncontextmenu=e=>{if(e.target===canvas)e.preventDefault()}
 onmousedown=e=>{
- if(e.target!==canvas||window.astraReport||scripted||paused||lost||e.button===1)return
+ if(cinema.active||e.target!==canvas||window.astraReport||scripted||paused||lost||e.button===1)return
  sound('unlock')
  const code=e.button===0?'Fire':'Aim'
  session?.input(code,true)
@@ -599,7 +633,7 @@ canvas.addEventListener('wheel',e=>{
  session?.zoom(amount)
 },{passive:false})
 onmousemove=e=>{
- if(!scripted&&!paused&&!lost&&(keys.has('Aim')||keys.has('Fire')||document.pointerLockElement)){
+ if(!cinema.active&&!scripted&&!paused&&!lost&&(keys.has('Aim')||keys.has('Fire')||document.pointerLockElement)){
   session?.look(e.movementX,e.movementY)
   if(scope.active)return scope.pan(e.movementX*.003*settings.sensitivity,e.movementY*.003*settings.sensitivity)
   lookDelay=1.2;yaw+=e.movementX*.004*settings.sensitivity
@@ -623,21 +657,28 @@ canvas.addEventListener('webglcontextrestored',()=>{
 const held=(...list)=>list.some(k=>keys.has(k))
 const sprinting=()=>held('ShiftLeft','ShiftRight')||pad?.sprint
 const walking=()=>held('KeyQ')||pad?.walk
+const stepped=recording&&params.has('step')
 function update(dt){
+ if(stepped)cinema.advance(dt)
  daylight.step(dt)
  weather.step(dt,time+dt)
  session?.beforeStep(keys,interact,pad)
  if(pad?.use)interact()
- if(scope.active){
-  if(pad?.camera)scope.cycle()
-  if(pad?.jump)viewer.request()
-  if(pad?.cancel)leaveStand()
+ if(scope.active||cinema.active){
+  if(pad?.camera)changeCamera()
+  if(pad?.jump&&scope.active)viewer.request()
+  if(pad?.cancel){
+   if(cinema.active)leaveCinema()
+   else leaveStand()
+  }else if(cinema.active)cinema.follow()
   else{
    const horizontal=held('ArrowRight','KeyD','KeyX')-held('ArrowLeft','KeyA','KeyZ')+(pad?.rx||pad?.x||0)
    const vertical=held('ArrowDown','KeyS')-held('ArrowUp','KeyW')+(pad?.ry||pad?.y||0)
    scope.pan(horizontal*dt*settings.sensitivity,vertical*dt*settings.sensitivity)
    if(pad?.throttle)scope.turn(pad.throttle*dt)
    scope.follow(dt,settings.reduced)
+  }
+  if(scope.active||cinema.active){
    time+=dt
    stepTires(dt)
    player.userData.animate(time,0)
@@ -741,11 +782,34 @@ districtLight(scene)
 cullCars(scene,camera,cars)
 const reflect=streetReflections(renderer,scene,camera,cars)
 const updateFootShadows=footShadows(scene,player,crowd,ground)
+function presentFrame(){
+ const focus=photos?.focus
+ if(scene.userData.graphics.name==='max'||focus){
+  finish??=lens(renderer)
+  finish(scene,camera,0,focus)
+ }else{
+  finish?.release()
+  finish=undefined
+  presentAir(renderer,scene,camera)
+ }
+}
 function drawFrame(){
  const framing=!!(photos?.active||reviewLens?.frame)
+ const pedestrian=ride||transfer||tram.riding||replay||cinema.active?null:player.position
+ showPaloma(camera,time,pedestrian,cinema,settings.reduced)
+ // All seats face the screen. Keep simulating the city, but don't draw
+ // exterior lights, shadows or reflections behind the auditorium walls.
+ if(cinema.active){
+  player.visible=false
+  renderer.info.reset()
+  const mask=camera.layers.mask
+  camera.layers.set(auditoriumLayer)
+  try{presentFrame()}finally{camera.layers.mask=mask}
+  return
+ }
  if(!replay)player.visible=!tracking.atEye||framing
  scene.userData.updateLawn(camera,time)
- scene.userData.updateCafe(camera,time,ride||transfer||tram.riding||replay?null:player.position)
+ scene.userData.updateCafe(camera,time,pedestrian)
  updateCrowd(!!(framing||ride||transfer||tram.riding),framing)
  updateDrivers(camera,time)
  updateUmbrellas(camera,time)
@@ -762,15 +826,7 @@ function drawFrame(){
  scene.userData.reflectBay(renderer,camera,framing)
  scene.userData.pavementFocus=replay?null:ride?.p??player.position
  pavement(renderer,camera,framing)
- const focus=photos?.focus
- if(scene.userData.graphics.name==='max'||focus){
-  finish??=lens(renderer)
-  finish(scene,camera,0,focus)
- }else{
-  finish?.release()
-  finish=undefined
-  presentAir(renderer,scene,camera)
- }
+ presentFrame()
  if(scope.active)viewer.capture()
 }
 renderer.info.autoReset=false
@@ -778,7 +834,10 @@ const draw=profile?profile.wrap(drawFrame):drawFrame
 const tick=1/60,accelerated=drive&&params.has('step')
 let showAim=false,last=performance.now(),accumulator=accelerated?0:tick
 function frame(now){
- const delta=clamp((now-last)/1000,0,.15)
+ // Keep the projection and music together when the simulation caps a long frame.
+ const elapsed=Math.max(0,(now-last)/1000)
+ if(!stepped&&!paused&&!lost&&!document.hidden)cinema.advance(elapsed)
+ const delta=Math.min(elapsed,.15)
  last=now
  if(!lost&&!document.hidden&&photos?.active){
   photos.paint()
@@ -791,7 +850,7 @@ function frame(now){
     accumulator=0
     break
    }
-   if(pad?.map&&!paused)atlas.toggle()
+   if(pad?.map&&!paused&&!cinema.active)atlas.toggle()
    else if(pad?.pause&&!menu.locked)menu.toggle()
    if(paused){accumulator=0;break}
    update(tick)
@@ -806,13 +865,13 @@ function frame(now){
     build:BUILD_ID,gl:context,trafficSeed
    })
    else if(scope.active)viewer.update(scope)
-   else if(!drive){
+   else if(!drive&&!cinema.active){
     atlas.keyLabel(!!pad)
     const route=atlas.tick(p,yaw,ride,time)
     const onFoot=!ride&&!transfer&&!walker.busy
     hud(p,yaw,ride,speed,ammo,reload,showAim,transfer?null:nearest(),cars,parks,windingCenter,menu.label,!!pad,
      route,journey.status(time,onFoot),onFoot&&standAt(p),transfer,time<doorBlockedUntil,
-     slide.lock>0,onFoot&&walking()&&!sprinting())
+     slide.lock>0,onFoot&&walking()&&!sprinting(),onFoot&&canWatch(p.x,p.z))
    }
    scene.userData.seconds=time
    updateAudio()

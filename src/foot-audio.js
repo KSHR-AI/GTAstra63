@@ -1,5 +1,6 @@
 import {seeded} from './acoustics.js'
 import {atCafe} from './cafe-layout.js'
+import {atPaloma} from './paloma-layout.js'
 import {block,parks} from './world.js'
 import {driveHalfWidth,isDrive,pathCenter,windingCenter} from './street-surface.js'
 
@@ -12,6 +13,7 @@ export function surfaceAt(x,z,shoe=false){
   }
   if(z<=-286)return 'concrete'
   if(shoe && atCafe(x,z))return 'tile'
+  if(shoe && atPaloma(x,z))return 'carpet'
   const a=block(x), b=block(z)
   const span=Math.max(Math.abs(x-a),Math.abs(z-b))
   if(span>22){
@@ -46,6 +48,7 @@ const finishes={
   brick:    {low:173,high:544, decay:.015,edge:.71,grains:14},
   stone:    {low:270,high:1098,decay:.013,edge:.96,grains:4},
   tile:     {low:313,high:1690,decay:.016,edge:1,  grains:1},
+  carpet:   {low:113,high:252, decay:.006,edge:.14,grains:3},
   rail:     {low:468,high:1328,decay:.039,edge:.97,grains:2},
   grass:    {low:117,high:268, decay:.008,edge:.2, grains:38},
   plank:    {low:156,high:416, decay:.029,edge:.67,grains:5},
@@ -56,7 +59,7 @@ function render(context,kind,landing,{speed,impact,side,wet},random){
   const {low,high,decay,edge,grains}=finishes[kind]
   const wood=kind==='plank'||kind==='timber', grass=kind==='grass'
   const run=unit(speed/9), load=unit(impact/3), fall=landing?unit(impact/9):0
-  const film=kind==='tile' ? 0 : unit(wet)*(grass ? .27 : wood ? .69 : 1)
+  const film=kind==='tile'||kind==='carpet' ? 0 : unit(wet)*(grass ? .27 : wood ? .69 : 1)
   const roll=landing ? .021+.013*random() : .078-.057*run+.014*(random()-.5)
   const level=(.54+.34*run+.41*load+.59*fall)*(.93+.14*random())
   const duration=.23+Math.max(0,decay-.02)*3+.06*fall
@@ -100,7 +103,7 @@ function render(context,kind,landing,{speed,impact,side,wet},random){
   const shoe=(.92+.14*random()+.018*side)*(1-.12*fall)
   const floor=.95+.10*random()
   const bite=edge*(.73+.33*load)*(1-.31*film)
-  const weight=grass ? .69 : 1
+  const weight=kind==='carpet' ? .46 : grass ? .69 : 1
   knock(body,.001,92*shoe,.016,.055*weight)
   knock(body,.004,181*shoe,.009,.022*weight)
   knock(body,roll,124*shoe,.013,(.035-.013*run)*weight)

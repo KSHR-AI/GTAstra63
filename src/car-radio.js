@@ -1,17 +1,4 @@
-function portableSong(data){
-  const encoded=data.slice(data.indexOf(',')+1)
-  if(Uint8Array.fromBase64)return Uint8Array.fromBase64(encoded).buffer
-  const binary=atob(encoded)
-  const bytes=new Uint8Array(binary.length)
-  for(let i=0;i<bytes.length;i++)bytes[i]=binary.charCodeAt(i)
-  return bytes.buffer
-}
-
-async function fetchSong(url,signal){
-  const response=await fetch(url,{signal})
-  if(!response.ok)throw Error('Radio track unavailable')
-  return response.arrayBuffer()
-}
+import {audioBytes} from './sound-data.js'
 
 // Decode one record at a time. A paused car keeps its place in the song
 // without a running source. Reuse the game's audio context and master bus.
@@ -83,7 +70,8 @@ export function createRadio(tracks,getBus,changed){
     const {signal}=loading
     try{
       const data=tracks[index].src
-      const bytes=data.startsWith('data:')?portableSong(data):await fetchSong(data,signal)
+      const request=audioBytes(data,signal)
+      const bytes=request instanceof ArrayBuffer?request:await request
       if(signal.aborted)return
       const decoded=await bus.context.decodeAudioData(bytes)
       if(!signal.aborted)buffer=decoded

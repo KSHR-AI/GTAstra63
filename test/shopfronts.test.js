@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {PerspectiveCamera,Scene,ShaderLib,Texture,Vector3} from 'three'
+import {Mesh,PerspectiveCamera,Raycaster,Scene,ShaderLib,Texture,Vector3} from 'three'
 import {buildings} from '../src/buildings.js'
 import {cornerAddress,cornerMatrix,cornerShop} from '../src/shopfronts.js'
 import {ground,height,wall} from '../src/world.js'
@@ -26,12 +26,13 @@ test('each shop has one address, away from the waterfront stalls and crest house
   assert.deepEqual(found.sort(),[0,1,2])
 })
 
-test('entrances meet grade and all fittings stay on the existing solid lots',()=>{
+test('entrances meet grade and all fittings stay on the existing lots',()=>{
   for(const [index,lot] of lots.entries()){
     const matrix=cornerMatrix(lot,height)
     const p=new Vector3(3.88,.12,3.88).applyMatrix4(matrix)
     const step=p.y-ground(p.x,p.z)
-    assert.ok(step>.085 && step<.15)
+    if(index===0)assert.ok(Math.abs(step)<.005)
+    else assert.ok(step>.085 && step<.15)
     const {mesh,detail}=cornerShop(index)
     assert.ok(mesh.index.count/3<1700)
     assert.ok(detail.index.count/3<3100)
@@ -42,9 +43,24 @@ test('entrances meet grade and all fittings stay on the existing solid lots',()=
         assert.ok(Math.abs(p.fromBufferAttribute(normal,j).length()-1)<1e-5)
         p.fromBufferAttribute(position,j)
         assert.ok(p.x>=-5.2 && p.z>=-5.2)
+        // The marquee and roof can overhang walkable space inside the block.
+        const overhead=index===0 && p.y>2.4
         p.applyMatrix4(matrix)
-        assert.ok(wall(p.x,p.z))
+        if(overhead)assert.ok(Math.abs(p.x-30)<16 && Math.abs(p.z-90)<16)
+        else assert.ok(wall(p.x,p.z))
       }
+    }
+  }
+})
+
+test('only the cinema has a clear passage through the fixed shopfront',()=>{
+  const ray=new Raycaster(new Vector3(),new Vector3(-1,0,-1).normalize(),0,2)
+  for(const index of lots.keys()){
+    const {mesh,detail}=cornerShop(index)
+    const shop=[new Mesh(mesh),new Mesh(detail)]
+    for(const offset of [-.62,0,.62])for(const y of [.16,1,1.75,2.36]){
+      ray.ray.origin.set(4.5+offset,y,4.5-offset)
+      assert.equal(ray.intersectObjects(shop).length===0,index===0)
     }
   }
 })

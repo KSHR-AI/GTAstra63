@@ -15,6 +15,7 @@ import {cullStreets} from './visibility.js'
 import {streetMaterials} from './street-materials.js'
 import {hitsObstacle,resetObstacles} from './obstacles.js'
 import {cafeGround,cafeWall} from './cafe-layout.js'
+import {palomaGround,palomaWall} from './paloma-layout.js'
 export {height,pathCenter,windingCenter}
 
 export const clamp=T.MathUtils.clamp
@@ -29,7 +30,7 @@ export function ground(x,z){
   if(span<=22){
     if(isDrive(a,b) && Math.abs(x-windingCenter(z))<=driveHalfWidth)return h+driveRise(z,b)
     h+=pavementRise(x,z,a,b)
-    if(a===30 && b===90)return cafeGround(x,z,h)
+    if(a===30 && b===90)return z<84.7?palomaGround(x,z,h):cafeGround(x,z,h)
   }
   if(span<=18 && parks.has(a+','+b)){
     h+=.01
@@ -79,7 +80,7 @@ export function wall(x,z,r=0,heading=0,base=-Infinity,hit){
   // The seaward row faces onto the promenade, with an open pedestrian arcade behind it.
   if(b===-270 && z< -275.2-rz)return false
   if(Math.abs(x-a)>=16+rx||Math.abs(z-b)>=16+rz)return false
-  if(a===30 && b===90 && r<=1)return cafeWall(x,z,r)
+  if(a===30 && b===90 && r<=1)return z<84.7?palomaWall(x,z,r):cafeWall(x,z,r)
   if(parks.has(a+','+b))return false
   return blockFace(hit,x-a+16+rx,a+16+rx-x,z-(b===-270?-275.2:b-16)+rz,b+16+rz-z)
 }
