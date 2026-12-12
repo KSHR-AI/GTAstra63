@@ -6,6 +6,7 @@ import {marketGate} from './market-gate.js'
 import {record} from './obstacles.js'
 import {streetSigns} from './streetSigns.js'
 import {signalPhase} from './traffic.js'
+import {weathering} from './street-grit.js'
 
 const PI = Math.PI
 
@@ -18,6 +19,55 @@ function paint(w,h,draw) {
   map.colorSpace=T.SRGBColorSpace
   map.anisotropy=4
   return map
+}
+
+// Share one small tile across the painted ironwork. The red channel
+// controls polish, with bare metal at chips and rust in the deeper pits.
+function ironwork(){
+  const size=128,bytes=new Uint8ClampedArray(4*size*size)
+  let seed=871
+  const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
+  const wear=weathering(size,random,[[32,35],[8,38],[2,31],[1,19]])
+  for(let i=0;i<wear.length;i++){
+    const pit=wear[i]+65*(random()-.5)
+    const rust=Math.max(0,-pit-49)
+    const chip=pit>72?64:0
+    bytes[4*i]=135+pit+chip
+    bytes[4*i+1]=126+pit*.86+chip
+    bytes[4*i+2]=rust*4
+    bytes[4*i+3]=255
+  }
+  const tile=new T.DataTexture(new Uint8Array(bytes.buffer),size,size)
+  tile.wrapS=tile.wrapT=T.RepeatWrapping
+  tile.magFilter=T.LinearFilter
+  tile.minFilter=T.LinearMipmapLinearFilter
+  tile.generateMipmaps=tile.needsUpdate=true
+  const paint=new T.MeshPhongMaterial({specular:0x72706a,shininess:39,specularMap:tile})
+  paint.onBeforeCompile=shader=>{
+    shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>',`
+      #include <uv_vertex>
+      vSpecularMapUv.y*=max(1.,length(instanceMatrix[1].xyz));
+    `)
+    shader.fragmentShader=shader.fragmentShader.replace('#include <specularmap_fragment>',`
+      #include <specularmap_fragment>
+      diffuseColor.rgb*=.44+texelSpecular.g*1.14;
+      diffuseColor.rgb+=vec3(.114,.049,.018)*texelSpecular.b;
+    `)
+  }
+  return paint
+}
+
+function signalVisor(){
+  // Cut the sides back to the lens rim. The top still shields the glass
+  // from the sun without covering the lit disc on oblique approaches.
+  const hood=new T.CylinderGeometry(.194,.165,1,8,1,true,PI/2,PI)
+  const p=hood.attributes.position
+  for(let i=0;i<p.count;i++)if(p.getY(i)>0){
+    const crown=Math.abs(p.getZ(i))/.194
+    p.setY(i,-.32+.82*crown**3)
+  }
+  hood.computeVertexNormals()
+  return hood
 }
 
 // Budget for the densest possible neighbourhood. The eye can sit up
@@ -69,7 +119,7 @@ function streetBatches(scene) {
   const transform=new T.Object3D()
   const builders=[],cells=new Map()
   const view=staticView(scene), bounds=new T.Box3()
-  function batch(geometry,material=matte,cast=true,distance=Infinity) {
+  function batch(geometry,material=matte,cast=true,distance=Infinity,detailDistance=138) {
     const groups=new Map()
     geometry.computeBoundingBox()
     builders.push(()=>{
@@ -139,7 +189,7 @@ function streetBatches(scene) {
       if(!cells.has(key))cells.set(key,{x:cx,z:cz})
       const bucket=key*2+Number(detail)
       if(!groups.has(bucket))groups.set(bucket,{
-        cell:cells.get(key),box:new T.Box3(),distance:detail?138:distance,matrices:[],colors:[]
+        cell:cells.get(key),box:new T.Box3(),distance:detail?detailDistance:distance,matrices:[],colors:[]
       })
       const block=groups.get(bucket)
       // Include the maximum breeze displacement of the animated leaf tips.
@@ -172,13 +222,14 @@ export function props(scene,height) {
   let seed=63
   const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
   const {batch,install}=streetBatches(scene)
-  const box=batch(new T.BoxGeometry())
-  const post=batch(new T.CylinderGeometry(.5,.5,1,9))
-  const cone=batch(new T.CylinderGeometry(.25,.5,1,8,1,true))
+  const metal=ironwork()
+  const box=batch(new T.BoxGeometry(),metal,true,Infinity,76)
+  const post=batch(new T.CylinderGeometry(.5,.5,1,9),metal)
+  const cone=batch(new T.CylinderGeometry(.25,.5,1,8,1,true),metal,true,Infinity,76)
   const glow=batch(new T.BoxGeometry(),new T.MeshBasicMaterial(),false)
-  const fine=batch(new T.CylinderGeometry(.5,.5,1,8),undefined,false,115)
-  const hood=batch(new T.CylinderGeometry(.16,.16,1,8,1,true,PI/2,PI),
-    new T.MeshLambertMaterial({side:T.DoubleSide}),false,96)
+  const fine=batch(new T.CylinderGeometry(.5,.5,1,8),metal,false,115,56)
+  const hood=batch(signalVisor(),
+    new T.MeshPhongMaterial({side:T.DoubleSide,specular:0x55504b}),false,96)
   const wire=batch(new T.CylinderGeometry(.5,.5,1,4,1,true),new T.MeshBasicMaterial(),false)
   const signs=streetSigns(scene,paint)
   const shadow=paint(128,128,c=>{
@@ -207,20 +258,23 @@ export function props(scene,height) {
   garden({batch,paint,height,contact,onSlope})
   marketGate({batch,paint,post,cone,wire,fine,box,contact,height})
 
-  const steel=0x303739, trim=0x626865
+  const steel=0x414747,trim=0x77756a
   function lamp(x,z,side) {
     record(x,z,.21)
     const y=height(x,z)+.14
-    contact(x,z,1.12)
-    post(x,y+.06,z,.41,.25,.41,steel)
+    contact(x,z,1.29)
+    post(x,y+.048,z,.41,.25,.41,0x3c3935)
+    fine(x,y+.158,z,.426,.045,.426,trim)
     cone(x,y+.63,z,.34,1,.34,steel)
     post(x,y+3.15,z,.145,6.3,.145,steel)
     for(const dy of [1.08,5.92,6.26])fine(x,y+dy,z,.217,.079,.217,trim)
     post(x-side*.35,y+6.56,z,.115,.98,.115,steel,0,0,side*.88)
     post(x-side*1.35,y+6.94,z,.09,1.99,.09,steel,0,0,side*1.5)
     post(x-side*.75,y+6.47,z,.047,1.79,.047,steel,0,0,side*1)
-    box(x-side*2.25,y+6.99,z,.91,.13,.4,trim)
-    glow(x-side*2.25,y+6.91,z,.77,.05,.32,0xffedc9)
+    post(x-side*2.25,y+6.99,z,.91,.107,.4,trim)
+    cone(x-side*2.25,y+7.072,z,.89,.09,.39,steel,0,0,0,true)
+    fine(x-side*2.25,y+7.114,z,.45,.021,.198,steel,0,0,0,true)
+    glow(x-side*2.25,y+6.91,z,.65,.055,.228,0xffedc9)
   }
 
   function hydrant(x,z) {
@@ -228,13 +282,16 @@ export function props(scene,height) {
     record(x,z,.23,0,y+.945)
     contact(x,z,1.1)
     post(x,y+.4,z,.28,.79,.28,0xd3ccba)
-    post(x,y+.042,z,.41,.17,.41,0x655548)
-    post(x,y+.77,z,.36,.09,.36,0xede1ca)
+    post(x,y+.037,z,.41,.17,.41,0x655548)
+    fine(x,y+.135,z,.354,.039,.354,0x9b7d5b,0,0,0,true)
+    fine(x,y+.712,z,.318,.047,.318,0x6c6458,0,0,0,true)
+    post(x,y+.769,z,.36,.068,.36,0xede1ca)
     cone(x,y+.85,z,.34,.09,.34,0xd5cab9)
     fine(x,y+.91,z,.11,.07,.11,0x67544d)
     post(x,y+.54,z,.143,.5,.143,0xebe5d5,0,0,PI/2)
     for(const s of [-1,1]){
-      post(x+s*.239,y+.54,z,.184,.089,.184,0xa1947f,0,0,PI/2)
+      post(x+s*.239,y+.54,z,.184,.089,.184,0xb09b7a,0,0,PI/2)
+      fine(x+s*.205,y+.54,z,.204,.027,.204,0x746654,0,0,PI/2,true)
       fine(x+s*.295,y+.54,z,.081,.059,.081,0x594336,0,0,PI/2)
     }
   }
@@ -244,36 +301,52 @@ export function props(scene,height) {
     contact(x,z,.73)
     post(x,y+1.41,z,.057,2.86,.057,trim)
     const a=-s*PI*.39
-    box(x,y+2.57,z,.47,.616,.035,trim,a)
-    signs.face(x+.02*Math.sin(a),y+2.57,z+.02*Math.cos(a),.46,.61,a,23)
+    box(x+.044*Math.sin(a),y+2.57,z+.044*Math.cos(a),.47,.616,.035,trim,a)
+    signs.face(x+.065*Math.sin(a),y+2.57,z+.065*Math.cos(a),.46,.61,a,23)
   }
 
   function signal(x,z,ix,iz,side,streetNames=true) {
     record(x,z,.25)
     const y=height(x,z)+.09
-    contact(x,z,1.03,-.055)
-    post(x,y+.057,z,.55,.25,.55,steel)
-    post(x,y+.37,z,.37,.48,.37,steel)
-    cone(x,y+.69,z,.35,.23,.35,steel)
-    post(x,y+2.76,z,.183,5.52,.183,steel)
-    for(const dy of [.18,.58,.77,2.58,3.11,3.41,4.36,4.61,5.51])
-      fine(x,y+dy,z,dy<.7 ? .414 : .247,.06,dy<.7 ? .414 : .247,trim)
+    contact(x,z,1.41,-.059)
+    post(x,y+.026,z,.55,.25,.55,0x393734)
+    post(x,y+.356,z,.35,.446,.35,steel)
+    cone(x,y+.643,z,.354,.189,.354,steel)
+    post(x,y+2.76,z,.19,5.52,.19,steel)
+    // Cast ribs between the collars and four exposed anchor bolts.
+    for(let i=0;i<4;i++){
+      const a=PI*i/4
+      box(x,y+.354,z,.034,.367,.374,0x585950,a,0,0,true)
+      fine(x+.222*Math.cos(2*a),y+.165,z+.222*Math.sin(2*a),.051,.036,.051,0x857761,0,0,0,true)
+    }
+    for(const [dy,d,h,col] of [[.148,.491,.034,trim],[.179,.414,.039,steel],
+      [.552,.399,.052,steel],[.589,.372,.025,trim],[.728,.222,.037,trim]])
+      fine(x,y+dy,z,d,h,d,col)
+    for(const dy of [1.54,2.35,2.74,3.08,3.41,4.36,4.61,5.21])
+      fine(x,y+dy,z,.226,.031,.226,trim)
     for(const alongX of [true,false]) {
       const a=(alongX?PI/2:0)+(side>0?PI:0)
       const nx=Math.sin(a),nz=Math.cos(a)
       const sx=x+nx*.34-nz*.33,sz=z+nz*.34+nx*.33
       const sy=y+3.91
-      box((sx+x)/2,sy,(sz+z)/2,.14,.135,.49,steel,a-PI/4)
-      box(sx,sy,sz,.47,1.263,.35,0x222321,a)
-      box(sx,sy-1.09,sz,.49,.49,.35,0xbb782f,a)
-      box(sx,sy-.75,sz,.083,.27,.086,steel,a)
+      // Two cast housings with projecting rims and a steel yoke.
+      box((sx+x)/2,sy,(sz+z)/2,.115,.1,.49,steel,a-PI/4)
+      box(sx,sy,sz,.406,1.189,.274,0x30302c,a)
+      box(sx+nx*.15,sy,sz+nz*.15,.467,1.251,.052,0x282928,a,0,0,true)
+      box(sx+nx*.024,sy-1.09,sz+nz*.024,.447,.45,.245,0xb07838,a)
+      box(sx+nx*.154,sy-1.09,sz+nz*.154,.485,.485,.044,0x4d4234,a,0,0,true)
+      box(sx+nx*.2,sy-.867,sz+nz*.2,.477,.026,.14,0x302f2c,a,0,0,true)
+      box(sx,sy-.75,sz,.081,.334,.082,steel,a)
       signs.traffic(sx+nx*.179,sy,sz+nz*.179,a,alongX,(ix-4)*60,(iz-4)*60)
-      for(let j=-1;j<=1;j++)hood(sx+nx*.272,sy+j*.407,sz+nz*.272,1,.21,1,0x212322,a,PI/2)
+      for(let j=-1;j<=1;j++)hood(sx+nx*.248,sy+j*.407,sz+nz*.248,1,.16,1,0x2b2d2c,a,PI/2)
       if(!streetNames)continue
+      // Clamp the blade outside the pole so both directions see the full name.
       const by=y+4.92+(alongX ? .58 : 0)
-      const bx=x+(alongX?0:side*1.02),bz=z+(alongX?side*1.02:0)
-      box(bx,by,bz,2.32,.54,.086,steel,a)
-      for(const dir of [-1,1])signs.face(bx+nx*dir*.048,by,bz+nz*dir*.048,
+      const dx=alongX?0:side,dz=alongX?side:0
+      const bx=x+dx*1.318,bz=z+dz*1.318
+      box(x+dx*.129,by,z+dz*.129,.129,.33,.083,steel,a)
+      box(bx,by,bz,2.31,.527,.048,trim,a)
+      for(const dir of [-1,1])signs.face(bx+nx*dir*.029,by,bz+nz*dir*.029,
         2.28,.506,a+(dir<0?PI:0),alongX?ix:iz+9)
     }
   }

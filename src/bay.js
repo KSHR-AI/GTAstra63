@@ -318,6 +318,22 @@ function marineHaze(scene, options, kind) {
         steel=(instanceMatrix*vec4(position,1.)).xyz;
       `)
     }
+    if(kind==='BAYSIDE'){
+      // The tower boxes are axis-aligned. Keep the entire face in metres
+      // so reveals and panel joints can terminate exactly at its corners.
+      shader.vertexShader='varying vec4 bayFace;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        bayFace=vec4(0.);
+        #ifdef USE_INSTANCING
+          vec3 site=instanceMatrix[3].xyz;
+          if(site.x>355. && abs(site.z)<320. && site.y>3.){
+            vec2 span=vec2(abs(normal.x)>.5 ? instanceMatrix[2].z : instanceMatrix[0].x,instanceMatrix[1].y);
+            bayFace=vec4(vec2(abs(normal.x)>.5 ? position.z : position.x,position.y)+.5,span);
+            if(abs(normal.y)>.5)bayFace.w=-1.; // Unlit top and bottom of each ribbon.
+          }
+        #endif
+      `)
+    }
     shader.fragmentShader = `
       uniform sampler2D marineField;
       uniform float marineTime,marineNoon,bayMist,bayCloud,bayRain,bayWet,night,sunset;
@@ -325,6 +341,9 @@ function marineHaze(scene, options, kind) {
       ${coastalSunset}
       #ifdef BRIDGE
         varying vec3 steel;
+      #endif
+      #ifdef BAYSIDE
+        varying vec4 bayFace;
       #endif
     ` + shader.fragmentShader.replace('#include <opaque_fragment>', `
       vec3 coast = cameraPosition - vViewPosition * mat3(viewMatrix);
@@ -344,26 +363,106 @@ function marineHaze(scene, options, kind) {
         outgoingLight=mix(glazing,outgoingLight*.61,max(frame.x,frame.y));
       #endif
       #ifdef BAYSIDE
-        // Aperiodic warm and cool office windows inside the existing
-        // floor bands. Keep the small village cottages at their own scale.
-        vec2 pane=vec2((coast.x+coast.z)/2.79,coast.y/4.5);
-        vec2 pixel=clamp(fwidth(pane),.006,.74);
-        float city=step(350.,coast.x)*step(abs(coast.z),325.)*step(3.,coast.y);
-        float courtyard=smoothstep(5.,83.,coast.y);
-        outgoingLight*=1.-city*(.51-.38*courtyard);
-        if(diffuseColor.b>1.54*diffuseColor.r && coast.y>3.){
+        bool windowBand=diffuseColor.b>1.54*diffuseColor.r;
+        vec2 extent=bayFace.zw;
+        vec2 metric=bayFace.xy*extent;
+        vec2 footprint=max(fwidth(metric),vec2(.015));
+        if(extent.y>0.){
+          vec3 axis=normalize(vNormal*mat3(viewMatrix));
+          float sunAcross=dot(sun.xz,abs(axis.zx));
+          float sunFace=max(0.,dot(sun,axis));
+          float beam=smoothstep(.02,.33,sunFace)*(1.-bayCloud)*(1.-night);
+          float courtyard=smoothstep(4.,74.,coast.y);
+          float closeUp=1.-smoothstep(.19,.73,max(footprint.x,footprint.y));
+          float lateral=dot(coast.xz,abs(axis.zx));
+          float above=extent.y-metric.y;
+          float flank=sunAcross>0. ? extent.x-metric.x : metric.x;
+          float corner=min(metric.x,extent.x-metric.x);
+          float shadow=1.-smoothstep(.0,.94,flank);
+          outgoingLight*=.47+.44*courtyard;
+          if(windowBand){
+            // Fit complete bays between piers. Meter-wide panels of glass
+            // pick up a continuous reflection across several office suites.
+            float module=extent.y<2.6 ? 2.17 : extent.y<3.1 ? 1.77 : extent.y<3.3 ? 2.31 : 1.68;
+            float count=max(1.,floor(extent.x/module+.5));
+            float pane=bayFace.x*count;
+            float x=fract(pane);
+            float px=footprint.x*count/extent.x;
+            float visibility=1.-smoothstep(.16,.64,px);
+            float floorId=floor(coast.y/4.5);
+            float suite=floor(pane/3.)+floorId*23.+floor((coast.x+coast.z-metric.x)/17.)*71.;
+            // No temporal seed. Suites share occupancy but individual
+            // blinds stop at different heights.
+            float id=fract(sin(suite*.879)*117.39);
+            float blind=fract(sin(floor(pane)*5.71+floorId*8.917)*235.37);
+            float shade=step(.43,blind)*(1.-smoothstep(.0,footprint.y,above-2.75*(blind-.4)));
+            float jamb=min(x,1.-x);
+            float bar=smoothstep(.034-px*.54,.034+px*.54,jamb);
+            float rail=abs(above-.55);
+            float frame=bar*smoothstep(.052-.54*footprint.y,.052+.54*footprint.y,rail);
+            float reveal=smoothstep(.03,.41,above)*smoothstep(.02,.21,metric.y);
+            float inset=smoothstep(.0,.26,(sunAcross>0.?1.-x:x)*module);
+            float glass=mix(.84,frame*reveal*(.68+.32*inset),visibility);
+
+            // Reflect a band of opposing rooftops below the sky. Attaching
+            // the projection to the street leaves parallax as the eye moves.
+            vec3 ray=reflect((coast-cameraPosition)/max(.1,rangeToCoast),axis);
+            float facing=max(.28,dot(ray,axis));
+            float reach=(coast.x<404. ? 85. : 38.)/facing;
+            float aim=dot(ray.xz,abs(axis.zx));
+            vec2 opposite=vec2(lateral,coast.y)+reach*vec2(aim,ray.y);
+            float block=opposite.x*.054;
+            vec2 roof=fract(sin(4.817*(floor(block)+vec2(0.,1.)))*33.84);
+            float ridge=16.+21.*mix(roof.x,roof.y,smoothstep(.93,1.,fract(block)));
+            float skyline=smoothstep(ridge-2.,ridge+2.,opposite.y+(blind-.5)*3.*visibility);
+            float alignment=dot(ray,sun);
+            vec3 sky=mix(vec3(.163,.263,.375),vec3(.319,.419,.534),smoothstep(-.08,.12,ray.y));
+            sky=mix(sky,coastalLight(alignment),sunset);
+            sky=mix(sky,vec3(.16,.21,.25),bayCloud);
+            vec3 reflected=mix(vec3(.055,.082,.113),sky,.13+.79*skyline);
+            reflected+=vec3(1.,.69,.33)*smoothstep(.922,1.,alignment)*beam;
+            reflected*=mix(.27,.79,courtyard)*(.85+.38*(1.-facing));
+            vec3 glazing=outgoingLight*.42+reflected*(1.-night);
+            glazing*=1.+visibility*(.43*(id-.5)+.15*(blind-.5));
+            glazing+=vec3(.16,.132,.099)*shade*visibility*(.39+.61*beam)*(1.-night);
+            glazing*=1.-.37*shadow*beam;
+            vec3 trim=mix(vec3(.024,.027,.029),vec3(.19,.167,.139),bar*beam);
+            outgoingLight=mix(trim*(1.-.92*night),glazing,glass);
+            float occupancy=step(.57,id)*(.41+.59*blind)*(1.-.43*shade)*glass;
+            // At dusk the back of each suite falls into shadow below its
+            // ceiling fixtures. Low partitions sit behind the outer glass.
+            float insetX=abs(fract(pane+.34*aim/facing)-.5);
+            float desk=(1.-smoothstep(.20,.32+px,insetX))*(1.-smoothstep(.52,.86+footprint.y,metric.y));
+            occupancy*=.69+.47*smoothstep(.19,1.91,metric.y)-.48*desk;
+            vec3 lamps=mix(vec3(.79,.399,.157),vec3(.41,.49,.59),step(.88,id));
+            outgoingLight+=mix(vec3(.154,.104,.066),lamps*occupancy,visibility)*(.041+night*.92);
+            outgoingLight+=vec3(.006,.012,.021)*night*glass*skyline;
+          }else{
+            // Dressed stone and precast panels. Recessed bed joints, a
+            // narrow sunlit arris, and weather streaks beneath the coping.
+            vec2 panel=vec2(metric.x,coast.y)/vec2(2.34,1.5);
+            vec2 mortar=abs(fract(panel+.5)-.5)*vec2(2.34,1.5);
+            vec2 joint=1.-smoothstep(vec2(.012),vec2(.04)+footprint*.62,mortar);
+            float fleck=texture2D(marineField,vec2(lateral*.098,coast.y*.024)).r;
+            float grain=texture2D(marineField,vec2(lateral,coast.y)*.32).r;
+            float stone=fract(sin(dot(floor(panel),vec2(5.72,8.13)))*87.39);
+            float lip=1.-smoothstep(.04,.42,above);
+            float arris=1.-smoothstep(.03,.19,corner);
+            float seam=max(joint.x*step(2.5,extent.x),joint.y);
+            float relief=1.+closeUp*(.51*(fleck-.5)+.56*(grain-.5)+.117*(stone-.5)-.23*seam+.22*arris);
+            float returnShade=1.-smoothstep(.0,.5,metric.y);
+            outgoingLight*=relief*(1.-.32*returnShade+.29*lip*beam);
+            float limestone=smoothstep(.46,.77,diffuseColor.r);
+            outgoingLight*=1.+vec3(.097,.01,-.108)*limestone*beam;
+            outgoingLight*=1.-.33*beam*shadow;
+          }
+        }else if(extent.y==0. && windowBand && coast.y>3.){
+          // Cottage and shed windows retain their original scale and light.
+          vec2 pane=vec2((coast.x+coast.z)/2.79,coast.y/4.5);
+          vec2 pixel=clamp(fwidth(pane),.006,.74);
           float id=fract(sin(dot(floor(pane),vec2(7.61,13.447)))*569.721);
-          vec2 uv=fract(pane);
-          float paneWidth=1.-smoothstep(.401-pixel.x*.56,.469+pixel.x*.56,abs(uv.x-.5));
-          // Give each strip a darker transom and glimpses of drawn blinds
-          // behind the glass. Average into a single tone below pixel scale.
-          float falloff=1.-smoothstep(.26,.72,max(pixel.x,pixel.y));
-          float blind=smoothstep(.7-.33*id-pixel.y,.7-.33*id+pixel.y,uv.y)*step(.59,id);
-          float sky=mix(.54,1.16,courtyard);
-          float paneLight=mix(.93,paneWidth*(.56+.61*id+.49*blind),falloff);
-          vec3 tint=mix(vec3(.057,.11,.18),vec3(.49,.243,.154),sunset*(1.-bayCloud));
-          outgoingLight=mix(outgoingLight,(.56*outgoingLight+tint*sky*(1.-night))*paneLight,city);
-          float illuminated=mix(.42,step(.57,id)*paneWidth,falloff);
+          float paneWidth=1.-smoothstep(.401-pixel.x*.56,.469+pixel.x*.56,abs(fract(pane.x)-.5));
+          float illuminated=mix(.42,step(.57,id)*paneWidth,1.-smoothstep(.26,.72,max(pixel.x,pixel.y)));
           vec3 windowTint=mix(vec3(.66,.326,.107),vec3(.37,.46,.56),step(.854,id));
           outgoingLight+=windowTint*(.038+night*.83)*illuminated;
         }
@@ -386,7 +485,13 @@ function marineHaze(scene, options, kind) {
       #ifdef HEADLANDS
         // Stagger warm grass and wooded gullies over the lit contours.
         // Keep the striation grain fine enough to survive a low viewing angle.
-        vec2 slope=coast.xz-coast.y*vec2(.31,.69);
+        // Project in the direction of the rise. A north-facing hillside
+        // and the slope across the opposite inlet climb in opposite Z.
+        float south=smoothstep(280.,410.,coast.z);
+        float west=smoothstep(350.,414.,-coast.x)*smoothstep(-495.,-372.,coast.z);
+        vec2 rise=mix(vec2(-.31,-.69),vec2(-.13,.82),south);
+        rise=mix(rise,vec2(-.82,.175),west*(1.-south));
+        vec2 slope=coast.xz+rise*coast.y;
         float brush=texture2D(marineField,slope*.0037).r;
         float grain=texture2D(marineField,slope*.022).r;
         // The patch boundary meanders down each spur. Small outcrops
@@ -400,6 +505,14 @@ function marineHaze(scene, options, kind) {
         float shaft=smoothstep(-.09,.58,-slopeNormal.x-.25*slopeNormal.z+.5*brush-.24);
         outgoingLight*=canopy*(.26+.89*grain+.69*crown);
         outgoingLight+=vec3(.107,.078,.027)*shaft*scrub*(1.-night)*(1.-bayCloud);
+        // A finer canopy layer is resolvable from the three lookouts.
+        // Fade the broad gold scrub into cool, broken eucalyptus stands.
+        float nearRange=max(south,west);
+        float shoots=texture2D(marineField,warped*.283).r;
+        float grove=smoothstep(.355,.581,.64*grain+.48*crown+.47*(shoots-.66));
+        vec3 understory=mix(vec3(.47,.685,.836),vec3(.944,.984,.973),grove);
+        outgoingLight*=mix(vec3(1.),understory*(.47+1.09*shoots),nearRange);
+        outgoingLight+=nearRange*vec3(.011,.017,.017)*(1.-night);
         vec3 stoneTone=vec3(.113,.095,.079)*(.19+1.44*crown+.74*shaft);
         outgoingLight=mix(outgoingLight,stoneTone*(1.-.91*night),stone*.83);
         float rim=smoothstep(.23,.83,slopeNormal.y-.55*slopeNormal.x);
@@ -425,12 +538,24 @@ function marineHaze(scene, options, kind) {
       #ifdef HEADLANDS
         air*=mix(.82,1.31,smoothstep(425.,1050.,rangeToCoast));
         air+=.12*(1.-smoothstep(2.,57.,coast.y))+.21*smoothstep(920.,1120.,-coast.z);
+        air+=.136*nearRange*smoothstep(655.,953.,max(-coast.x,coast.z));
         scatter=mix(scatter,vec3(.55,.615,.705),smoothstep(910.,1280.,-coast.z));
       #endif
       float dark=night*(2.-night);
       scatter=mix(scatter,vec3(.022,.046,.095),dark);
       float groundFog=(.036*plume+.21*bank)*smoothstep(165.,730.,rangeToCoast);
       vec3 veil=mix(vec3(.704,.717,.744),vec3(.057,.082,.143),dark);
+      // Horizontal wisps skim the foot of the hills. Use the same wind
+      // field as the marine layer to keep their reflection in step.
+      float daylight=(1.-dark)*(1.-bayCloud)*(1.-marineNoon)*(1.-sunset);
+      float strand=1.-smoothstep(3.,24.,abs(altitude-14.-12.*streak));
+      float curl=smoothstep(.24,.68,density+.26*(streak-.5));
+      float wisp=daylight*strand*curl*smoothstep(245.,740.,rangeToCoast);
+      #ifdef BRIDGE
+        wisp*=.52;
+      #endif
+      groundFog+=.41*wisp;
+      veil+=vec3(.235,.171,.111)*wisp;
       // The same directional haze colours the bridge, distant slopes and
       // their mirrored silhouettes. Cloud cover mutes the warm backlight.
       if(sunset>0.){

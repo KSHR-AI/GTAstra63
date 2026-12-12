@@ -46,9 +46,9 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
   for (let y=0;y<512;y+=25) {
     for (let x=-rand()*800;x<2048;) {
       const w = 530+rand()*350
-      wash(x,y,w,25,rand()<.08?'#c7c4bd':'#e4e1dc','#fafaf7')
-      wash(x,y,w,6,'#31212580','#50403400')
-      rect(x,y+23,w,2,'#fffdf89c')
+      wash(x,y,w,25,rand()<.08?'#ccc9c3':'#edece7','#fffefb')
+      wash(x,y,w,6,'#31212599','#50403400')
+      rect(x,y+22,w,3,'#fffdf8c4')
       rect(x,y,1.5,25,'#574a418c')
       for (const dx of [7,w-6]) {
         oval(x+dx,y+17,1,1,'#594e466e')
@@ -74,12 +74,12 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
   for(let i=0;i<78;i++) {
     const x=rand()*2048,y=Math.floor(rand()*15)*25,w=17+rand()*71
     const stain=c.createRadialGradient(x,y,1,x,y,w)
-    stain.addColorStop(0,'#85573926')
+    stain.addColorStop(0,'#85573919')
     stain.addColorStop(1,'#ab836300')
     rect(x-w,y-w*.42,2*w,w*1.4,stain)
     for(let j=0;j<16;j++) {
       const u=x+rand()*w
-      wash(u,y+2,rand()*6,20+rand()*88,'#73593d23','#73593d00')
+      wash(u,y+2,rand()*6,20+rand()*88,'#73593d1e','#73593d00')
       rect(u,y+rand()*5,2+rand()*27,.5+rand()*2,'#b29b7c75')
     }
   }
@@ -190,7 +190,7 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
       rect(27,110,115,138,warm?'#5c4236':'#2b343a')
       rect(87,392,164,117,'#221712a8')
     }
-    if(i===1 || i===3){
+    if(i===1){
       // The shade is painted behind the sheers. Its lit footprint follows
       // this same patch as the parallax layer moves behind the meeting rail.
       rect(115,0,3,151,'#231b18')
@@ -198,11 +198,11 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
       oval(116,160,36,9,'#edce95')
       rect(81,152,70,6,'#b98860')
     }
-    if(i===0 || i===4){
+    if(i===0 || i===3 || i===4){
       rect(181,275,4,118,'#443731')
       oval(183,390,27,4,'#251b1c')
-      wash(155,271,56,51,'#cdb599','#a38062')
-      rect(155,320,56,3,'#f7e7b8')
+      wash(155,271,56,51,'#998369','#644d3e')
+      rect(155,320,56,3,'#c2ab82')
       for(let x=158;x<210;x+=6)rect(x,271,2,49,'#45322a46')
     }
     if (i===7) {
@@ -233,19 +233,22 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
     if ([1,2,3,6].includes(i)) {
       // A row of voile scallops with uneven hems and hand-pulled pleats.
       // Full drapes fall straight. The parted ones cinch at the tieback.
-      const width=i===2?133:i===3?86:i===1?71:46
+      const width=i===2?126:i===3?101:i===1?71:46
       const tie=i===3||i===6
+      // Let light through between the panels. The fine woven hem finishes
+      // above the sill, so the potted plants and dark room show beneath it.
+      const drop=i===2?448:492
       for(const side of [1,-1]) {
         for(let j=0;j<width;j+=2) {
-          const phase=j*.267+Math.sin(j*.076)
-          const v=.48+.19*Math.sin(phase)+.099*Math.sin(j*.63)
+          const phase=j*.209+side*Math.sin(j*.068)+.51*Math.sin(j*.11)
+          const v=.35+.16*Math.sin(phase)+.062*Math.sin(j*.63)
           const x=side>0?j:256-j
           const top=34+Math.sin(j*.13)*5
-          const hem=500+5*Math.sin(phase)+4*Math.cos(j*.52)
-          const end=tie?x-side*j*.19:x
-          const fold=tie?x-side*j*.42:x
-          c.strokeStyle='rgba(246,240,224,'+v+')'
-          c.lineWidth=2
+          const hem=drop+6*Math.sin(phase)+4*Math.cos(j*.52)
+          const end=tie?x-side*j*.19:x-j*(.035+.08*side)
+          const fold=tie?x-side*j*.42:x-6*side
+          c.strokeStyle='rgba(248,235,216,'+v+')'
+          c.lineWidth=2.8
           c.beginPath()
           c.moveTo(x,top)
           c.bezierCurveTo(x+side*3,186,fold,274,fold,333)
@@ -258,15 +261,15 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
       // Sheer net with a woven hem, embroidered sprigs and a scalloped
       // return. Draw into the room tile so the lace moves behind the sash.
       if(i===2){
-        for(let y=48;y<489;y+=5)rect(0,y,256,.73,'#fef9e645')
+        for(let y=48;y<drop-9;y+=5)rect(0,y,256,.73,'#fef9e627')
         for(let x=8;x<256;x+=24){
-          const hem=476+5*Math.sin(x*.08)
-          for(let y=hem;y>65;y-=45){
-            const u=x+4*Math.cos(y*.07)
+          const hem=drop-12+5*Math.sin(x*.08)
+          for(let y=hem;y>65;y-=51){
+            const u=x+7*Math.cos(y*.07+x*.14)
             oval(u,y+3,5,5,'#3e3a3c34')
             for(let k=0;k<5;k++){
               const a=k*Math.PI*.4
-              oval(u+Math.sin(a)*5,y+Math.cos(a)*5,2.1,4.2,'#fffbed7b',-a)
+              oval(u+Math.sin(a)*5,y+Math.cos(a)*5,2.1,4.2,'#fffbed67',-a)
             }
             oval(u,y,2,2,'#fff5ecab')
           }
@@ -274,8 +277,8 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
           oval(x,hem+9,7,7,'#57484248')
           oval(x,hem+9,4.3,4.3,'#fffae991')
         }
-        rect(0,451,256,6,'#fff9e593')
-        rect(0,444,256,2,'#fff9e58a')
+        rect(0,drop-34,256,5,'#fff9e57a')
+        rect(0,drop-41,256,2,'#fff9e58a')
       }
       for(let x=0;x<=256;x+=25) {
         oval(x,46,17,19,'#f4e6c87d')
@@ -366,12 +369,27 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
     rect(1536+rand()*512,y,rand()*182,rand()*2,rand()<.5?'#ffffff5b':'#6345382d')
   }
   for(const y of [1921,1935,2028]) {
-    wash(1536,y,512,7,'#49332984','#503d2e00')
-    rect(1536,y+7,512,3,'#fffff8')
+    wash(1536,y,512,9,'#44322da2','#503d2e00')
+    rect(1536,y+9,512,5,'#fffef6')
   }
   for(let i=0;i<142;i++) {
     const y=(rand()<.5?1922:2036)+rand()*6
     oval(1536+rand()*512,y,rand()*12,rand()*2,'#62483160')
+  }
+  // Wick marks beneath projecting edges and flaked paint along the grain.
+  // Keep the worn areas in clusters so there are also long clean stretches.
+  for(const [y,h] of [[1544,151],[1710,193],[1920,120]]) {
+    wash(1544,y,496,h*.31,'#49363559','#60453700')
+    for(let j=0;j<24;j++) {
+      const x=1561+454*(.5+.47*Math.sin(j*1.53+y))
+      const length=12+h*(.28+.27*Math.cos(j*7.9))
+      wash(x,y+3,5,length,'#673e254f','#52372a00')
+      wash(x+6,y+3,12,length*.72,'#8052382d','#57362600')
+      const lip=y+h-12+Math.sin(j*8.3)*6
+      oval(x,lip,10,3,'#fffaf09a')
+      oval(x,lip-2,10,2.4,'#80583d91')
+      oval(x+12,lip-3,3,2,'#594633a5')
+    }
   }
   const data=c.getImageData(0,0,2048,2048)
   for(let i=0;i<data.data.length;i+=4) {
@@ -423,7 +441,11 @@ const glassHeader=`
   varying vec4 vHouse;
   varying float vExposure,vRoomKey;
   vec3 streetLightInGlass(vec3 ray) {
-    vec3 sky = textureLod(streetReflection,equirectUv(ray),.75).rgb;
+    // The panorama was captured at walking height between walls 15 m
+    // away. From the attic, see the sky above those same rooflines.
+    vec3 horizon = ray;
+    horizon.y += max(0.,vExposure-.46)*abs(ray.x);
+    vec3 sky = textureLod(streetReflection,equirectUv(normalize(horizon)),.75).rgb;
     vec3 p = vHouse.xyz - vec3(0.,36.,60.);
     float blend = 1. - smoothstep(38.,58.,max(abs(p.x),abs(p.z)));
     if(blend>0.) {
@@ -482,18 +504,32 @@ const windowFinish=`
     // on the unpaired return windows with the address.
     if(room==1. || room==4. || room==5.) room=mod(room+floor(vHouse.w*6.),6.);
     vec2 behind = pane - sight * ((room==0. || room==4.) ? vec2(.22,.135) : vec2(.072,.044));
+    // Vary the drop and the gap between the curtains without displacing
+    // their rail. Blinds in the same room share a single pull cord.
+    float clarity = saturate((vColor.g-.58)*2.2);
+    float lift = fract(vRoomKey*5.71);
+    if(room==2. || room==3.) {
+      behind.y -= (1.-behind.y)*(.14*lift-.037);
+      behind.x += (behind.x-.5)*(.21*clarity-.15);
+    } else if(room==4. || room==5.) {
+      behind.y -= (1.-behind.y)*(.32*lift-.13);
+    }
     vec2 inside = min(behind,1.-behind);
     float reveal = smoothstep(-.07,.05,min(inside.x,inside.y));
     if(vHouse.w>.54) behind.x = 1.-behind.x;
     vec2 uvRoom = (vec2(room,1.)+clamp(behind,vec2(.025),vec2(.975))) * vec2(.125,.25);
     vec3 interior = textureGrad(map,uvRoom,texelDx,texelDy).rgb;
-    float transmittance = room>5. ? .35 : (room==2. || room==3. ? .52 : .225);
+    float transmittance = room>5. ? .32 : (room==2. || room==3. ? .46 : .205);
+    // Cloth catches some daylight through the glass. Use the shadowed
+    // Lambert irradiance so tree branches also shade the lace behind it.
+    float sun = saturate(reflectedLight.directDiffuse.g / max(.014,diffuseColor.g));
+    transmittance *= .86+.21*lift+.41*sun;
     if(windowNight>0.){
       float bias=fract(vRoomKey*7.413+vHouse.w*.634);
       float lit=room>5. ? 1. : 1.-smoothstep(.48,.57,vRoomKey);
       vec3 kelvin=mix(vec3(1.,.499,.185),vec3(.46,.748,1.),smoothstep(.71,.825,bias));
       float lamps=lit*mix(.58,1.27,fract(vRoomKey*11.7));
-      bool pendant=room==1. || room==3. || room==7.;
+      bool pendant=room==1. || room==7.;
       vec2 centre=pendant?vec2(.456,.687):room==6.?vec2(.672,.423):vec2(.714,.417);
       vec2 r=(behind-centre)*vec2(3.91,7.82);
       float pool=1./(1.+dot(r,r));
@@ -509,18 +545,19 @@ const windowFinish=`
     // Each half of a double-hung sash sits at a subtly different angle.
     // A slight bow in old float glass bends reflected cornices. Top and
     // bottom lights have independent settings in the putty.
-    float tilt = pane.y>.55 ? .007 : -.005;
+    float tilt = (pane.y>.55 ? .012 : -.008) * (.6+.95*clarity);
     vec2 sag = (pane-.5)*vec2(.014,.018);
-    sag.x += .0025*sin(pane.x*11.+pane.y*3.+vHouse.w*19.);
+    sag.x += .0035*sin(pane.x*11.+pane.y*3.+vHouse.w*19.+clarity*5.);
     vec3 paneNormal = normalize(worldNormal+tangent*sag.x+vec3(0.,tilt+sag.y,0.));
     vec3 reflected = streetLightInGlass(reflect(-worldEye,paneNormal));
     float fresnel = pow(1.-facing,4.);
     vec2 edge = min(pane,1.-pane);
-    float contact = (.43+.57*smoothstep(.018,.114,edge.x)) *
-                    (.41+.59*smoothstep(.009,.106,edge.y));
+    float contact = (.29+.71*smoothstep(.018,.14,edge.x)) *
+                    (.33+.67*smoothstep(.009,.12,edge.y));
     // Fine rain trails and a dark putty shadow break the hard glass edge.
     float trail = sin(pane.x*166.+vHouse.w*29.) * sin(pane.x*87.);
-    vec3 glazing = interior*(1.-.73*fresnel)+reflected*vec3(.181,.205,.232)* (1.+2.95*fresnel);
+    vec3 glazing = interior*(1.-.78*fresnel)+reflected*vec3(.157,.177,.191)*
+                   (1.15-.34*clarity+3.42*fresnel);
     glazing += (.004+.003*trail)*smoothstep(.61,.96,pane.y)*(1.-.75*windowNight);
     float join = 1.-smoothstep(.015,.067,abs(pane.y-.542));
     glazing *= 1.-join*.43;

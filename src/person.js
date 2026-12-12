@@ -140,23 +140,23 @@ function model(id,near=false,portrait=false) {
     ])
     knitBand(chest,shade(coat,.74),tailor)
     finish=surfaces.skin
+    // The nape curves into the skull behind the jaw. Keep its upper
+    // edge inside the head even as the chin turns above the collar.
     loft(chest,skin,[
-      [.526,.16,.16,0,0,0,.4],[.58,.139,.143,-.006,0,0,.58],[.613,.133,.14,-.009,0,0,.41],[.68,.131,.15,-.013,0,0,.25]
-    ])
+      [.526,.172,.163,0,0,0,.4],[.58,.149,.153,-.002,0,0,.53],
+      [.614,.137,.148,-.006,0,0,.44],[.642,.129,.142,-.009,0,0,.39],
+      [.666,.134,.144,-.01,0,0,.47],[.69,.139,.14,-.009,0,0,.54],
+      [.712,.132,.133,-.009,0,0,.46],[.735,.095,.096,-.017,0,0,.29]
+    ],20)
     finish=surfaces.cotton
     for(const s of [-1,1]) {
       piping(chest,white,.004,[[s*.065,.506,-.146],[s*.056,.447,-.168],[s*.058,.337,-.162]])
     }
     const thread=shade(coat,.38)
     for(const s of [-1,1]) {
-      // Shoulder panel seams and hand-warmer pockets.
-      piping(chest,thread,.0025,[[s*.238,.488,.043],[s*.182,.443,.113],[s*.146,.363,.14]])
+      // Hand-warmer pockets.
       piping(chest,thread,.005,[[s*.165,.239,-.09],[s*.129,.16,-.123],[s*.099,.106,-.143]])
       oval(chest,leather,s*.065,.504,-.143,.023,.024,.013)
-      const yoke=[[s*.221,.403,.089],[s*.177,.399,.126],[s*.104,.395,.154],[0,.391,.171]]
-      piping(chest,thread,.004,yoke)
-      piping(chest,shade(coat,1.51),.002,yoke.map(([x,y,z])=>[x,y+.005,z]))
-      piping(chest,thread,.004,[[s*.186,.52,.074],[s*.211,.47,.105],[s*.204,.369,.097],[s*.201,.318,.085]])
     }
     // Soft hood with a rolled edge and recessed lining.
     const hood=garment(chest,[
@@ -168,10 +168,6 @@ function model(id,near=false,portrait=false) {
       [.625,.24,.216,.03,0,.003,.48]
     ],'hood')
     add(chest,shade(coat,.94),hood)
-    piping(chest,thread,.003,[[0,.448,.206],[0,.472,.213],[0,.503,.222],[0,.526,.208],[0,.574,.181]])
-    for(const s of [-1,1]){
-      piping(chest,shade(coat,.57),.004,[[s*.171,.55,.089],[s*.144,.536,.156],[s*.093,.499,.204],[0,.481,.219]])
-    }
     jacketDetail(chest,coat,tailor,hood)
     satchel(chest,tailor)
   }
@@ -237,8 +233,6 @@ function model(id,near=false,portrait=false) {
       bareHand(fore,s,skin,tailor)
       hands.set(fore,[start,parts.get(fore).length])
       finish=surfaces.cotton
-      piping(arm,shade(coat,.48),.003,[[s*.045,-.026,.079],[s*.047,-.136,.072],[s*.044,-.239,.066],[s*.04,-.304,.065]])
-      piping(fore,shade(coat,.47),.003,[[s*.04,-.012,.067],[s*.037,-.127,.058],[s*.025,-.214,.067]])
       if(s===-1) {
         box(arm,dark,-.071,-.129,0,.017,.078,.087)
         box(arm,white,-.078,-.126,0,.008,.015,.062)

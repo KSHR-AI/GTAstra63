@@ -7,8 +7,8 @@ import {ground,wall} from '../src/world.js'
 
 const position = (x,z)=>new Vector3(x,ground(x,z)+.02,z)
 
-function crest() {
-  const camera = new PerspectiveCamera(60,16/9,.06,2000)
+function crest(aspect=16/9) {
+  const camera = new PerspectiveCamera(60,aspect,.06,2000)
   const tracker = followCamera(camera)
   const player = {position:position(-1.6,74)}
   const options = {dt:1/60,player,yaw:0,pitch:.155,speed:0}
@@ -21,6 +21,23 @@ function crest() {
   step()
   return {camera,player,tracker,step}
 }
+
+test('the opening stays at eye level on both landscape frames until input',()=>{
+  for(const aspect of [16/9,2]){
+    const {camera,player,step}=crest(aspect)
+    const start=camera.position.clone()
+    const rise=start.y-player.position.y
+    assert.ok(rise>1.6 && rise<1.8)
+    step({},90)
+    assert.ok(start.distanceTo(camera.position)<1e-6)
+    for(const point of [player.position,position(2.1,74)]){
+      const {x,y}=point.clone().project(camera)
+      assert.ok(Math.abs(x)<.96 && y>-.92 && y<.1)
+    }
+    step({speed:2})
+    assert.ok(camera.position.distanceTo(start)<.1)
+  }
+})
 
 test('opening keeps the walker and far corner of the coupe in frame, then widens on foot',()=>{
   const {camera,player,tracker,step}=crest()

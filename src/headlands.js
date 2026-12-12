@@ -140,9 +140,10 @@ export function headlands(box,windowLight=()=>{}){
   ridge(183,-985,560,230,84,23)
   ridge(-645,-615,241,195,115,23)
   ridge(645,-506,294,161,78)
-  ridge(-770,112,300,476,181,14)
-  ridge(20,820,900,370,184,14)
-  ridge(574,502,315,230,111,13)
+  // Keep the bridge approaches and village groves on their original
+  // random streams, independent of the ranges on the other shores.
+  const villageStart=trees.length
+  seed=2526414034
   ridge(195,-713,230,173,59,19)
   ridge(305,-654,152,108,35,13)
   ridge(98,-645,121,66,29,13)
@@ -159,7 +160,8 @@ export function headlands(box,windowLight=()=>{}){
     }
   }
   const crowns=vertices.length/3
-  for(const [x,y,z,saddle] of trees){
+  for(const [i,[x,y,z,saddle]] of trees.entries()){
+    if(i===villageStart)seed=666649363
     // Omit the hidden downslope behind the two northern ridgelines.
     if(z< -1010&&y<71)continue
     if(x>200&&homes.some(p=>Math.abs(p.x-x)<p.w*.5+4&&Math.abs(p.z-z)<p.d*.5+4))continue
@@ -191,6 +193,70 @@ export function headlands(box,windowLight=()=>{}){
       indices.push(k,k+1,k+steps+1,k+1,k+steps+2,k+steps+1)
     }
   }
+  // The south and west coasts are visible from much nearer the water.
+  // Sample across the face of each range, with a low foreground shoulder
+  // and a separate distant crest so that the two move in parallax.
+  seed=8731
+  const meadow=new T.Color(0x9c945f),grass=new T.Color(0x687c4e)
+  const cedar=new T.Color(0x264541),haze=new T.Color(0x445c68),groves=[]
+  function range(west,far,lo,hi,steps){
+    const rise=far?[0,115,143,0]:[0,12,22,42,59,72,60,0]
+    const depth=far?[644,895,997,1180]:[462,496,532,567,611,658,702,846]
+    const first=vertices.length/3
+    for(let i=0;i<=steps;i++){
+      const u=lo+(hi-lo)*i/steps
+      const edge=smoothstep(u,lo,lo+190)*smoothstep(hi-u,0,200)
+      const bend=28*Math.sin(u*.013)+14*Math.sin(u*.024)+5*Math.sin(u*.064)
+      for(let j=0;j<rise.length;j++){
+        const d=depth[j]+bend+8*(random()-.5)
+        const x=west?-d:u,z=west?u:d
+        // Offset the drainage channels between heights. Broad dry ridges
+        // catch the sun, with cooler stands of trees in the sheltered folds.
+        const v=u+(west?214:0)+.34*(d-650)+18*Math.sin(.021*d+.013*u)
+        const valley=Math.sin(.027*v)+.51*Math.cos(.054*v+.011*d)
+        const detail=.53*Math.cos(.075*v)+.27*Math.sin(.148*v)+random()-.5
+        const roll=far
+          ?.96+.104*Math.sin(.009*v)+.049*Math.cos(.017*v)+.023*valley+.018*detail
+          :.94+.128*Math.sin(.012*v)+.093*valley+.031*detail
+        const y=rise[j]*edge*roll-5
+        const cover=smoothstep(valley+.87*detail+.78*Math.cos(d*.053),-1.3,1.5)
+        if(far)color.copy(dark).lerp(haze,.21+.61*cover)
+        else color.copy(cedar).lerp(grass,smoothstep(cover,.08,.68))
+          .lerp(meadow,smoothstep(cover,.55,1)).lerp(rock,1-smoothstep(y,0,9))
+        vertex(x,y,z,color)
+        if(!far&&y>12&&cover<.001)groves.push([u,y,d,west])
+        if(i&&j){
+          const k=first+i*rise.length+j,p=k-rise.length
+          indices.push(p-1,p,k-1,k-1,p,k)
+        }
+      }
+    }
+  }
+  range(false,false,-860,920,116)
+  range(true,false,-386,850,84)
+  range(false,true,-985,1030,173)
+  range(true,true,-451,985,112)
+  const forest=vertices.length/3
+  // Wind-shaped copses follow the contours. Connect the tree crowns in
+  // each thicket, burying their shared skirt in the shaded slope.
+  for(const [u,y,d,west] of groves){
+    const extent=7+random()*10,h=3+random()*5
+    const first=vertices.length/3
+    // Fan from the two buried corners to concentrate the detail on
+    // the canopy. Slightly taller central trees soften the outer edge.
+    for(const along of [u-extent,u+extent]){
+      vertex(west?7-d:along,y-8,west?along:d-7,dark)
+    }
+    for(let j=0;j<10;j++){
+      const along=u+extent*(2*j/9-1)
+      const end=j===0||j===9
+      const top=end?y-3:y+h*(.38+.38*Math.sin(j*Math.PI/9)+.61*random())
+      const tint=end?dark:color.copy(cedar).lerp(grass,.52*random())
+      vertex(west?-d:along,top,west?along:d,tint)
+      if(j)indices.push(j<=4?first:first+1,first+j+1,first+j+2)
+    }
+    indices.push(first,first+6,first+1)
+  }
   const g=new T.BufferGeometry()
   g.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
   g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
@@ -199,11 +265,15 @@ export function headlands(box,windowLight=()=>{}){
   // Each crown is a cluster of leaves. Keep its lighting diffuse and
   // avoid triggering the steep rock shading on the sides of the canopy.
   const normal=g.attributes.normal,v=new T.Vector3()
-  for(let i=crowns;i<crownEnd;i++){
-    v.fromBufferAttribute(normal,i)
-    v.y+=1.84
-    v.normalize()
-    normal.setXYZ(i,v.x,v.y,v.z)
+  function soften(start,end){
+    for(let i=start;i<end;i++){
+      v.fromBufferAttribute(normal,i)
+      v.y+=1.84
+      v.normalize()
+      normal.setXYZ(i,v.x,v.y,v.z)
+    }
   }
+  soften(crowns,crownEnd)
+  soften(forest,normal.count)
   return g
 }

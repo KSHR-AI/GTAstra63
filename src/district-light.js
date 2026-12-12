@@ -116,12 +116,17 @@ const fog=`
     distanceInMist*=1.+marineMist*(.52*(bank-.48)+.13-.24*altitude);
   }
   gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,smoothstep(fogNear,fogFar,distanceInMist));
-  if(horizonWeight>0. && vFogDepth>8.){
+  if(vFogDepth>8. && afterDark<1. && skyCover<1.){
     vec3 ray=normalize(districtPoint-cameraPosition);
     float sunSide=max(0.,dot(ray,lightBearing));
-    float aerosol=horizonWeight*(1.-skyCover)*(1.-exp(-.0028*(vFogDepth-8.)));
     float glow=1./(1.+16.*(1.-sunSide));
-    gl_FragColor.rgb=mix(gl_FragColor.rgb,mix(fogColor,vec3(1.,.54,.29),glow),aerosol*(.21+.56*glow));
+    float depth=1.-exp(-.0028*(vFogDepth-8.));
+    float haze=depth*(1.-skyCover)*(1.-afterDark);
+    // Forward scattering through the sunlit air at the crest. Confine
+    // the daytime veil to rays close to the sun and away from the eye.
+    vec3 warmth=mix(vec3(1.,.881,.712),vec3(1.,.54,.29),horizonWeight);
+    float weight=mix(.45*glow*glow,.21+.56*glow,horizonWeight);
+    gl_FragColor.rgb=mix(gl_FragColor.rgb,mix(fogColor,warmth,glow),haze*weight);
   }
 #else
   #include <fog_fragment>
@@ -160,10 +165,11 @@ export function districtLight(scene){
   scene.userData.updateLamps=lamps.update
   const {walls}=staticView(scene)
   const [day,low]=scene.userData.sunPath??[sunDirection]
-  const {texture,matrix,evening,rows}=buildingDepth(walls,day,low)
+  const atlas=buildingDepth(walls,day,low)
+  const {texture,matrix,evening,rows}=atlas
   const uniforms={buildingDepth:{value:texture},buildingProjection:{value:matrix},
     eveningProjection:{value:evening},dayRows:{value:rows},horizonWeight:sunset,lightBearing:{value:sunDirection},
-    skyMask:{value:streetShade(walls)},skyCover:weather.cloud,
+    skyMask:{value:streetShade(walls,atlas)},skyCover:weather.cloud,
     ...lamps.uniforms,afterDark:night,streetWet:weather.wet,
     marineField:{value:cloudField},marineClock:weather.time,marineMist:weather.mist}
   const surfaces=new Set()

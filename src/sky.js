@@ -45,7 +45,9 @@ function cloudField(){
 // Single source for direct light, cloud rims, reflections and water glints.
 export function atmosphere(scene){
  const noon = new URLSearchParams(globalThis.location?.search).get('light') === 'noon'
- const dayDirection = (noon ? new T.Vector3(.18,.94,.29) : new T.Vector3(-.46,.305,-.84)).normalize()
+ // Raking light clears the ridge and passes through the west palm crown
+ // before reaching the line of parked cars on the east side of Hyde.
+ const dayDirection = (noon ? new T.Vector3(.18,.94,.29) : new T.Vector3(-.418,.339,-1)).normalize()
  // Just above the saddle to the right of the east tower from the pier.
  // Keep the same vector in the sky, specular highlights and moving shadow.
  const eveningDirection = new T.Vector3(-.118,.152,-.98).normalize()

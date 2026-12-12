@@ -5,10 +5,10 @@ import * as T from 'three'
 // rise, angular spread, width of the folded edge, and outward displacement.
 const pleats={
   chest:[
-    [.092,1.7,.064,1.35,.023,.013],[.139,1.03,-.052,.82,.021,.012],
-    [.199,2.22,-.083,.96,.021,.014],[.264,1.52,.115,1.08,.027,.013],
-    [.311,1.38,-.074,.82,.024,.011],[.363,2.49,.128,.69,.025,.013],
-    [.386,.53,-.117,.72,.026,.012],[.197,-1.48,.107,1.4,.021,.011]
+    [.092,1.7,.064,1.35,.029,.018],[.139,1.03,-.052,.82,.029,.019],
+    [.199,2.22,-.083,.96,.029,.018],[.264,1.52,.115,1.08,.035,.024],
+    [.311,1.38,-.074,.82,.032,.019],[.363,2.49,.128,.69,.03,.02],
+    [.386,.53,-.117,.72,.029,.018],[.197,-1.48,.107,1.4,.021,.011]
   ],
   hood:[
     [.465,1.76,.047,1.16,.017,.011],[.486,1.33,-.059,1.34,.019,.013],
@@ -16,9 +16,9 @@ const pleats={
     [.593,.83,-.043,1.16,.014,.012]
   ],
   arm:[
-    [-.094,.76,.134,1.1,.021,.01],[-.149,1.68,-.124,1,.018,.012],
-    [-.207,1.91,.058,1.1,.019,.013],[-.248,.61,-.038,1.6,.018,.009],
-    [-.289,1.64,.041,1.35,.019,.012],[-.247,-1.52,-.061,1.3,.017,.012]
+    [-.094,.76,.134,1.1,.031,.014],[-.149,1.68,-.124,1,.028,.018],
+    [-.207,1.91,.058,1.1,.027,.02],[-.248,.61,-.038,1.6,.022,.013],
+    [-.289,1.64,.041,1.35,.024,.015],[-.247,-1.52,-.061,1.3,.017,.012]
   ],
   fore:[
     [-.044,.46,-.036,1.35,.021,.013],[-.078,1.43,.048,1.19,.021,.011],
@@ -43,18 +43,33 @@ export function garment(node,rows,pattern=node.name.replace(/-?1$/,'')){
   const side=node.name.endsWith('-1')?-1:1
   const torso=pattern==='chest', hood=pattern==='hood'
   const sleeve=pattern==='arm' || pattern==='fore'
-  const segments=torso?40:hood?30:sleeve?24:22
-  const positions=[],intensity=[],indices=[]
+  // Cut the panel seams into the same grid as the folds. Narrow columns
+  // mark a shadow line, raised turned edge and second line of stitching.
+  const count=torso?36:hood?28:sleeve?20:22
+  const seams=torso?[4,14]:hood?[7]:sleeve?[side>0?3:7]:[]
+  const columns=[]
+  const radius=torso?.21:hood?.16:.079
+  for(let j=0;j<count;j++){
+    const angle=2*Math.PI*j/count
+    if(seams.includes(j)){
+      for(const k of [-1,0,1,2])columns.push([angle+k*.0036/radius,k])
+    }else columns.push([angle])
+  }
+  const segments=columns.length
+  const positions=[],intensity=[],indices=[],tint=[]
   const first=rows[0][0],last=rows.at(-1)[0]
-  function ring([y,w,d,z=0,x=0,drape=0,light=1]){
+  function ring([y,w,d,z=0,x=0,drape=0,light=1],crossSeam){
     const start=positions.length/3
     const edge=T.MathUtils.smoothstep(Math.min(y-first,last-y),0,.036)
+    const loose=hood?1-T.MathUtils.smoothstep(y,.435,.573):0
+    x-=.009*loose
+    z-=.014*loose
     for(let j=0;j<segments;j++){
-      const angle=2*Math.PI*j/segments
+      const [angle,panel]=columns[j]
       const u=Math.cos(angle),v=Math.sin(angle)
       const a=Math.atan2(v,side*u)
       const gather=Math.sin(3*a+8*y+side*.7)+.37*Math.sin(7*a-16*y+side)
-      let amount=drape*.17*gather, tone=light*(1+.055*gather)
+      let amount=drape*.17*gather, tone=light*(1+.055*gather),wear=0
       // Cloth drawn into the waist and cuffs gathers lengthwise. The high
       // spots are worn smooth, the narrow channels catch very little light.
       const fall=torso?.23:sleeve?.155:.148
@@ -74,6 +89,7 @@ export function garment(node,rows,pattern=node.name.replace(/-?1$/,'')){
         const weight=across*edge
         amount+=depth*weight*(ridge-.65*hollow)*(torso?.81:.69)
         tone*=1+weight*(.46*ridge-.53*hollow)
+        wear+=weight*ridge
       }
       // Occlusion along inner seams, under the arms and beneath the hood.
       if(torso){
@@ -104,8 +120,11 @@ export function garment(node,rows,pattern=node.name.replace(/-?1$/,'')){
           const shadow=Math.exp(-(bagX**6+bagY**6))
           tone*=1-.72*shadow
           amount-=.011*shadow
-          const yoke=(y-.39-.012*u*u)/.011
-          tone*=1-.5*Math.max(0,1-yoke*yoke)
+          // Long pulls from the shoulder fade into the horizontal gathers.
+          const high=T.MathUtils.smoothstep(y,.24,.425)*edge*T.MathUtils.smoothstep(v,.1,.65)
+          const fluting=Math.sin(a*17+9*y+gather)+.42*Math.cos(31*a-23*y)
+          amount+=.009*high*fluting
+          tone*=1+.27*high*fluting
           // Bias-cut wrinkles sweep from the armhole to the strap.
           const seam=(Math.abs(px)-.14-(y-.41)*.37)/.026
           const pullLine=Math.max(0,1-seam*seam)*T.MathUtils.smoothstep(y,.195,.32)*edge
@@ -114,9 +133,8 @@ export function garment(node,rows,pattern=node.name.replace(/-?1$/,'')){
         }
       }else if(hood){
         const roll=Math.sin(10*a-14*y)+Math.cos(7*a+19*y)
-        amount+=.003*roll*edge
-        tone*=1+.11*roll
-        tone*=1-.39*Math.max(0,1-((a-1.57)/.085)**2)
+        amount+=.005*roll*edge
+        tone*=1+.16*roll
       }else{
         tone*=1-.5*Math.max(0,-side*u)**2
         // Vertical compression at a bent elbow or knee forms a long
@@ -144,13 +162,35 @@ export function garment(node,rows,pattern=node.name.replace(/-?1$/,'')){
           const line=Math.max(0,1-pleat*pleat)*tension
           amount-=.011*line
           tone*=1-.47*line
+          // Tension under the woven sleeve label flattens the cloth.
+          if(side<0)amount*=1-T.MathUtils.smoothstep(-u,.67,.86)*
+            (1-T.MathUtils.smoothstep(Math.abs(y+.129),.04,.072))
         }
         if(pattern==='thigh'){
           tone*=1-.38*Math.max(0,1-((y+.228)/.128)**2)*Math.max(0,side*u)
         }
       }
-      const sag=hood?.036*Math.max(0,v)**3*edge:0
-      positions.push(x+(.5*w+amount)*u,y+drape*.53*gather-sag,z+(.5*d+amount)*v)
+      if(hood || torso || sleeve){
+        const seam=crossSeam!==undefined && v>.25 ? crossSeam : panel
+        if(seam!==undefined){
+          const strength=edge*(torso && panel!==undefined && crossSeam===undefined
+            ? T.MathUtils.smoothstep(y,.19,.32) : 1)
+          const thread=1+.44*Math.sin(384*y+20*a+side)
+          amount+=strength*[-.001,-.002,.003,.001][seam+1]
+          tone*=T.MathUtils.lerp(1,[.86,.32,1.85*thread,.94][seam+1],strength)
+          if(seam===1)wear+=1.2*strength
+        }
+        // Fading is strongest on turned edges and the crowns of folds.
+        const fade=.27*wear*(1+.48*Math.sin(37*a+173*y))
+        tint.push(.91+.15*fade,1+.78*fade,1.14+1.4*fade)
+      }
+      let lift=torso?.013*u*u*edge:0
+      if(hood){
+        // Pool the hood at the shoulders. Its free end droops over the
+        // centre seam and the loaded fold skews toward the sling.
+        lift=.033*loose+edge*(.011*u-.026*Math.max(0,v)**3)
+      }
+      positions.push(x+(.5*w+amount)*u,y+drape*.53*gather+lift,z+(.5*d+amount)*v)
       intensity.push(tone)
       if(start){
         const i=start+j,k=start+(j+1)%segments
@@ -168,13 +208,16 @@ export function garment(node,rows,pattern=node.name.replace(/-?1$/,'')){
         return T.MathUtils.lerp(a[k]??fallback,b[k]??fallback,j/count)
       }))
     }
-    ring(b)
+    if((torso && b[0]===.389) || (hood && b[0]===.505)){
+      for(const k of [-1,0,1,2])ring([b[0]+(k-.5)*.003,...b.slice(1)],k)
+    }else ring(b)
   }
   const top=positions.length/3-segments
   for(let i=1;i<segments-1;i++) indices.push(0,i,i+1,top,top+i+1,top+i)
   const g=new T.BufferGeometry()
   g.setAttribute('position',new T.Float32BufferAttribute(positions,3))
   g.setAttribute('intensity',new T.Float32BufferAttribute(intensity,1))
+  if(tint.length)g.setAttribute('color',new T.Float32BufferAttribute(tint,3))
   g.setIndex(indices)
   g.computeVertexNormals()
   return g

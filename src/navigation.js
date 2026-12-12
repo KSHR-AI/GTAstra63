@@ -13,7 +13,10 @@ export const landmarks=[
   {name:'Wharf market',x:-60,z:-291},
   {name:'Hyde Street Pier',x:0,z:-351},
   {name:'Financial District',x:180,z:0},
-  {name:'Nob Hill',x:0,z:180}
+  {name:'Nob Hill',x:0,z:180},
+  {name:'Lombard Overlook',x:288,z:60},
+  {name:'Greenwich Point',x:-288,z:120},
+  {name:'Hyde Ridge',x:0,z:288}
 ]
 // End on the sidewalk or beside a viewer, never in the shop or the bay.
 function viewpoint(name,stand){

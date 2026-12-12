@@ -96,6 +96,13 @@ const profile=`
   float relief = cloth ? grain.r : (hair || lip ? grain.b : grain.g);
   float textureTone = relief+.36*grain.a;
   diffuseColor.rgb *= 1.+textureTone*vSurface.w*1.17;
+  // Patchy loss of dye along the yarn, and lighter fibres exposed at
+  // cracks in the leather. The shared mip chain softens both at distance.
+  if (kind==${tag('cotton')} || kind==${tag('hide')}) {
+    float worn = smoothstep(.09,.41,grain.a+.56*grain.r+.32*grain.g);
+    vec3 fibre = kind==${tag('cotton')} ? vec3(.25,.43,.63) : vec3(.83,.68,.51);
+    diffuseColor.rgb *= 1.+fibre*worn+.37*grain.a;
+  }
   if (iris) {
     // Radial pigment fibres stop short of the pupil and fade into the
     // limbal ring. Suppress them as they approach the pixel grid.

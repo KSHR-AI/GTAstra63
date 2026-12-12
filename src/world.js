@@ -8,6 +8,7 @@ import {seaLions} from './sea-lions.js'
 import {shoreline} from './water-reflection.js'
 import {bay} from './bay.js'
 import {pier} from './pier.js'
+import {overlook} from './overlook.js'
 import {height,pathCenter,windingCenter,driveHalfWidth,isDrive,pavementRise,driveRise,promenadeRise,terraces} from './street-surface.js'
 import {streetGeometry} from './street-mesh.js'
 import {cullStreets} from './visibility.js'
@@ -111,4 +112,5 @@ export function world(scene){
   scene.add(cornerVine(height))
   props(scene,height)
   cableMarkers(scene)
+  overlook(scene)
 }

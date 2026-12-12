@@ -110,6 +110,7 @@ player.userData.ground=ground
 scene.add(player)
 const spawn=drive?null:params.get('view')
 const views={
+ overlook:[287,58,1.38,.075],west:[-287,117,-1.85,.12],ridge:[-1.6,286,Math.PI,.094],
  cafe:[10.32,90,Math.PI/2,-.04],
  pier:[0,-350,1.06],cutter:[-5.65,-355.5,-1.72,.14],colony:[5.9,-356.2,1.29,.3],
  cinema:[11.85,54.6,2.84,-.035],bakery:[-2.3,-131.3,-1.34,-.01],books:[11.8,-241.9,2.78,-.03],

@@ -14,44 +14,66 @@ export function streetSigns(scene,paint) {
       c.setTransform(1,0,0,1,x,y)
     }
     c.textAlign='center'
+    const disc=(x,y,r,color)=>{
+      c.fillStyle=color
+      c.beginPath()
+      c.arc(x,y,r,0,Math.PI*2)
+      c.fill()
+    }
+    function rivet(x,y){
+      disc(x,y+1,6,'#0d100fc0')
+      disc(x,y,4.8,'#9b9076')
+      disc(x-1,y-1,2.7,'#e5d9bb')
+    }
     ;[...north,...east].forEach((name,i)=>{
       panel(i%2*512,Math.floor(i/2)*116,512,116)
-      c.fillStyle='#e6debd'
+      c.fillStyle='#cfc6a9'
       c.fillRect(0,0,512,116)
-      c.fillStyle='#113f37'
+      const green=c.createLinearGradient(48,0,105,116)
+      green.addColorStop(0,'#234b43')
+      green.addColorStop(.46,'#133e37')
+      green.addColorStop(1,'#0b302c')
+      c.fillStyle=green
       c.fillRect(5,5,502,106)
-      c.fillStyle='#eeeaca'
-      c.font='bold 77px Arial'
-      c.fillText(name,218,85,395)
-      c.font='bold 39px Arial'
-      c.fillText(i===0?'Av':'St',462,55)
-      for(const x of [16,496])for(const y of [16,100]){
-        c.fillStyle='#9a9d88'
-        c.fillRect(x-3,y-3,6,6)
+      c.fillStyle='#e1d9bf'
+      c.font='bold 88px Arial'
+      c.fillText(name,211,88,353)
+      c.font='bold 49px Arial'
+      c.fillText(i===0?'Av':'St',454,60)
+      for(const x of [18,494])for(const y of [18,98])rivet(x,y)
+      // Salt pits and nicks, concentrated on the exposed rolled rim.
+      for(let j=1;j<=480;j++){
+        const x=512*((j*.618034+i*.178)%1),y=116*((j*.414214+i*.311)%1)
+        const edge=Math.min(x,512-x,y,116-y)<8
+        c.fillStyle=j%3?'#140e0942':'#fff1ce3d'
+        c.fillRect(x,y,edge?4:1.7,edge?2:1)
       }
     })
     for(let active=0;active<3;active++){
       panel(active*168,1088,168,480)
-      c.fillStyle='#191a1a'
+      c.fillStyle='#171819'
       c.fillRect(0,0,168,480)
       for(let i=0;i<3;i++){
         const y=80+i*160
-        const ring=(r,color)=>{
-          c.fillStyle=color
-          c.beginPath()
-          c.arc(84,y,r,0,Math.PI*2)
-          c.fill()
-        }
-        ring(74,'#373536')
-        ring(70,'#0f1113')
-        ring(60,i===active?['#ff2c13','#ffb115','#15dfbe'][i]:'#222327')
+        const rim=c.createLinearGradient(45,y-75,82,y+75)
+        rim.addColorStop(0,'#74675a')
+        rim.addColorStop(.23,'#393634')
+        rim.addColorStop(1,'#131315')
+        disc(84,y,75,rim)
+        disc(84,y,70,'#090909')
+        const glass=c.createRadialGradient(72,y+22,4,84,y,63)
+        glass.addColorStop(0,i===active?['#ff401a','#ffbe28','#11d6ac'][i]:
+          ['#331d1c','#352b21','#16272a'][i])
+        glass.addColorStop(1,i===active?['#bb1305','#b25f0d','#008570'][i]:'#0b0c0d')
+        disc(84,y,59,glass)
+        for(const x of [11,157])rivet(x,y-65)
+        c.fillStyle='#080808'
+        c.fillRect(0,y+78,168,2)
         if(i===active){
-          for(let j=-9;j<=9;j++)for(let k=-9;k<=9;k++){
-            if(j*j+k*k>83)continue
-            c.fillStyle=['#ff9b73','#fff6ab','#b0ffef'][i]
-            c.beginPath()
-            c.arc(84+6*k+(j%2)*3,y+6*j,2,0,Math.PI*2)
-            c.fill()
+          for(let j=-7;j<=7;j++)for(let k=-7;k<=7;k++){
+            const x=9*k+(j%2)*4.5,v=8*j
+            if(x*x+v*v<55*55)
+              disc(84+x,y+v,3,['#ff8867','#fff6ab','#86ffdf'][i])
           }
         }
       }
@@ -60,7 +82,8 @@ export function streetSigns(scene,paint) {
       panel(walk?540:760,1088,192,192)
       c.fillStyle='#18191c'
       c.fillRect(0,0,192,192)
-      c.strokeStyle=c.fillStyle=walk?'#fff5dc':'#fb562d'
+      for(const x of [11,181])for(const y of [11,181])rivet(x,y)
+      c.strokeStyle=c.fillStyle=walk?'#f3e8d0':'#f4582f'
       c.lineCap='round'
       c.lineJoin='round'
       c.lineWidth=14
@@ -93,6 +116,8 @@ export function streetSigns(scene,paint) {
         c.lineTo(155,85)
         c.stroke()
       }
+      c.fillStyle='#08080c45'
+      for(let j=0;j<192;j+=7)c.fillRect(0,j,192,1.5)
     }
     panel(540,1320,288,384)
     c.fillStyle='#e4e0d4'

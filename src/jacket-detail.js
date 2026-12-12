@@ -50,20 +50,20 @@ function openHood(hood){
 const outer=[
   [.005,.478,-.154],[.034,.496,-.156],[.067,.514,-.139],
   [.104,.501,-.136],[.139,.514,-.112],[.16,.542,-.066],
-  [.163,.562,-.011],[.157,.562,.067],[.128,.558,.15],
-  [.074,.557,.188],[0,.557,.198]
+  [.154,.548,-.011],[.155,.532,.067],[.128,.531,.15],
+  [.074,.533,.188],[0,.532,.198]
 ]
 const rim=[
   [.004,.495,-.166],[.022,.522,-.157],[.048,.551,-.144],
-  [.071,.577,-.125],[.1,.599,-.106],[.14,.619,-.069],
-  [.169,.631,-.009],[.173,.639,.071],[.139,.634,.146],
-  [.076,.621,.191],[0,.615,.205]
+  [.071,.577,-.125],[.097,.598,-.102],[.118,.607,-.067],
+  [.121,.613,-.009],[.122,.626,.061],[.101,.645,.112],
+  [.069,.655,.127],[0,.661,.131]
 ]
 const inside=[
   [0,.492,-.158],[.006,.519,-.144],[.02,.547,-.113],
   [.035,.565,-.087],[.045,.575,-.06],[.058,.581,-.038],
-  [.063,.584,-.006],[.056,.589,.028],[.039,.59,.048],
-  [.021,.59,.056],[0,.589,.058]
+  [.063,.584,-.006],[.056,.597,.028],[.039,.601,.048],
+  [.021,.609,.056],[0,.612,.058]
 ]
 const curve=points=>new T.CatmullRomCurve3(points.map(p=>new T.Vector3(...p)))
 // Interpolate along the folded edge itself so each short length of thread
@@ -90,10 +90,11 @@ function collar(chest,coat,{add,shade,finish}){
       const t=i/26
       const [base,lip,neck]=rails.map(c=>c.getPoint(t))
       const drift=Math.sin(t*Math.PI)
-      lip.y+=drift*(.004*Math.sin(17*t+2*s)+s*.003)
+      lip.y+=drift*(.008*Math.sin(17*t+2*s)+s*.005)
       const nx=Math.sin(t*Math.PI),nz=-Math.cos(t*Math.PI)
       const ease=.23+.77*smoothstep(t,0,.28)
-      const wrinkle=.0027*drift*Math.sin(35*t+3*s)
+      const wrinkle=.004*drift*Math.sin(35*t+3*s)
+      const tuck=drift*.017*Math.sin(13*t+s*1.7)
       function roll(a,b,k,offset,height,tone) {
         const d=(offset+wrinkle)*ease
         return [s*(lerp(a.x,b.x,k)+d*nx),lerp(a.y,b.y,k)+height*ease,
@@ -102,14 +103,14 @@ function collar(chest,coat,{add,shade,finish}){
       const shell=(...values)=>roll(base,lip,...values)
       const inner=(...values)=>roll(lip,neck,...values)
       const fold=[
-        shell(0,-.005,0,.36),shell(.17,.006,0,.7),
-        shell(.38,.014,.002,1.25),shell(.53,.011,0,.75),
-        shell(.61,.008,-.001,.49),shell(.68,.013,0,1.27),
-        shell(.87,.011,0,1.05),shell(.96,.009,.001,1.28),
+        shell(0,-.005,0,.32),shell(.17,.009,tuck*.6,.68),
+        shell(.35,.022,tuck,1.22),shell(.48,.009,tuck,.59),
+        shell(.57,-.005,tuck*.85,.29),shell(.68,.015,tuck*.6,1.34),
+        shell(.87,.011,tuck*.17,1.05),shell(.96,.009,.001,1.28),
         shell(1,.004,.002,1.5),shell(1,-.002,0,.94)
       ]
       rows.push(fold)
-      thread.push([shell(.77,.013,0,.7),shell(.8,.0135,.0005,1.14)])
+      thread.push([shell(.77,.014,tuck*.4,.7),shell(.8,.014,tuck*.33,1.14)])
       lining.push([
         fold.at(-1),inner(.095,.001,-.003,.82),inner(.152,0,-.008,.48),
         inner(.226,0,-.012,.86),inner(.406,0,-.008,1.23),

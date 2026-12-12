@@ -30,6 +30,8 @@ On **Sights**, follow the walking directions to Paloma Cinema, Rye & Laurel bake
 
 Press **E** by any of the four binocular stands. Drag or use the movement keys to pan. Use the wheel for 1–8× magnification or **C** to cycle magnification. Click **Photo** or press **Space** to save the current frame as a PNG without the interface. Press **E** or **Esc** to step back. On a standard controller use **Y** to enter or leave, the right stick to pan, **X** to change magnification and **A** to take a photo. The pier and its wildlife keep moving while you look around.
 
+Open **M → Places** for three scenic drives to the railings at the edge of town. **Lombard Overlook** faces the office towers, **Greenwich Point** looks across the western inlet and **Hyde Ridge** looks south over the hills. Each destination also works on foot. Start nearby with `?view=overlook`, `?view=west` or `?view=ridge`.
+
 Look for a red **H** at a Hyde Street stop. Press **T** beside the tracks to board. If the car is away, this queues your ride until it arrives. Press **T** again or walk away to cancel. The [cable car entrance](http://127.0.0.1:4173/?view=cable) starts beside a waiting car at Russian Hill.
 
 On board, **C** switches between the open platform and the outside camera. **T** requests the next stop or steps off a stationary car. You can also press **M**, pick a station on **Hyde line** and select **Get off here**. The car serves seven stops between the Wharf and Union, then reverses. Press **T** to cancel a request. On foot, use the same map layer to find the car and set a waypoint to a stop. Saving mid-ride restores the passenger at the nearest clear station with the same view and destination.

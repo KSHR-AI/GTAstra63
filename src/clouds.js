@@ -116,6 +116,7 @@ export const marineSky=`
     vec3 coast=mix(vec3(.586,.648,.719),vec3(.564,.707,.84),noon);
     vec3 air=mix(blue,coast,aerosol);
     air+=source*(.225*glow*glow+.18*glow*exp(-8.*y));
+    air+=vec3(.344,.182,.062)*glow*glow*glow*(1.-noon)*(1.-cover);
     air+=vec3(.36,.116,.036)*glow*dusk;
 
     // The north bay stays cool. A low amber light dome rises over the

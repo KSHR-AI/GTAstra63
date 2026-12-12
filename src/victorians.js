@@ -88,8 +88,8 @@ export function victorian(index,material) {
     function beam(g,l,b,r,t,d,tint,depth=0,tile=boards,closed=false,openEnds=false) {
       // Taper the bounced light under horizontal mouldings. Long jambs
       // are occluded by the projecting sill and lintel at either end.
-      const shade=t-b>1.4 && r-l<.32 ? [.76,.76,.68,.68]
-        : r-l>.46 && t-b<.22 ? [.74,.74,1,1] : 1
+      const shade=t-b>1.4 && r-l<.32 ? [.94,.94,.77,.77]
+        : r-l>.46 && t-b<.22 ? [.63,.63,1.13,1.13] : 1
       sheet(g,l,b,r,t,d,tint,tile,shade)
       g.quad(p(l,b,depth),p(l,b,d),p(l,t,d),p(l,t,depth),tint,boards,leftReturn)
       g.quad(p(r,b,d),p(r,b,depth),p(r,t,depth),p(r,t,d),tint,boards,rightReturn)
@@ -103,7 +103,11 @@ export function victorian(index,material) {
       const variant=curtain ?? nextRoom()
       // Coarse casing, pane and sill remain visible across the intersection.
       sheet(shell,l-.12,y-.1,r+.12,top+.13,.021,trim,boards,[.82,.82,.64,.64])
-      sheet(shell,l,y,r,top,.042,white,room(variant))
+      // Adjacent lights in one room share their curtains and night lighting,
+      // but different sheets of glass let through different amounts of light.
+      const [x,,z]=p(u,y,0)
+      const clarity=.85+.15*Math.sin(2.1*x+3.4*z+2.56*y)
+      sheet(shell,l,y,r,top,.042,white,room(variant),clarity)
       sheet(shell,l-.16,y-.12,r+.16,y-.04,.075,trim)
       // A narrow band of reflected shade below each projecting stool.
       // On the bays the apron is proud of the siding, so keep the
@@ -114,7 +118,7 @@ export function victorian(index,material) {
         // Jamb ends disappear inside the lintel and sill. Spend those
         // triangles on a recessed glazing bead and the narrow lift rail.
         beam(close,k-.057,y-.04,k+.057,top+.07,.18,trim,.016,boards,false,true)
-        sheet(close,k-.018,y,k+.018,top,.188,ornate?accent:trim,boards,.88)
+        sheet(close,k-.018,y,k+.018,top,.188,ornate?accent:trim,boards,[.72,1.14,.95,.62])
         const seal=k-s*.078
         sheet(close,seal-.023,y,seal+.023,top,.081,accent,boards,.68)
       }
@@ -136,7 +140,8 @@ export function victorian(index,material) {
             p(k+.081,top+.102,.242),p(k-.081,top+.102,.242),trim,carving,[.57,.57,1,1])
         }
       }
-      if(width>1.35 || index===2) {
+      // Broad single lights on the cream house, narrow pairs on the ochre one.
+      if((width>1.35 && index!==5) || index===2) {
         sheet(shell,u-.024,y,u+.024,top,.057,trim)
         beam(close,u-.024,y,u+.024,top,.119,trim,.049,boards,false,true)
       }
@@ -328,8 +333,8 @@ export function victorian(index,material) {
       for(const f of facets) {
         const span=f.length
         f.sheet(shell,0,y,span,y+rise,0,wall,siding(span,level*94),[1,1,.81,.81])
-        f.sheet(shell,0,y+.105,span,y+.683,.021,index===5?trim:wall,panel,[1,1,.74,.74])
-        f.sheet(shell,0,y+rise-.515,span,y+rise-.13,.023,trim,carving,[1,1,.6,.6])
+        f.sheet(shell,0,y+.105,span,y+.683,.021,index===5?trim:wall,panel,[1,1,.67,.67])
+        f.sheet(shell,0,y+rise-.515,span,y+rise-.13,.023,trim,carving,[1.18,1.18,.51,.51])
         // At a mitred corner the mouldings overlap slightly at their tips.
         f.beam(shell,-.05,y-.128,span+.05,y+.051,.18,trim)
         f.beam(close,-.047,y+.051,span+.047,y+.11,.122,accent)
@@ -337,7 +342,7 @@ export function victorian(index,material) {
         f.beam(close,-.064,y+rise-.203,span+.064,y+rise-.139,.212,accent)
         if(f===facets[1]) cartouche(f,y)
         if(span>2.35) {
-          const curtains=index===1 ? (level===2?2:3) : undefined
+          const curtains=index===1 ? (level===0?3:2) : undefined
           for(const off of [.25,.75]) f.sash(span*off,y+.813,span/2-.34,rise-1.46,true,curtains)
         } else {
           // The cream double bay has a pair of lace-draped parlours and

@@ -7,17 +7,19 @@ export function roundedPanel(node,color,x,y,z,w,h,d,r,add,tilt=0){
   add(node,color,g.rotateZ(tilt).translate(x,y,z))
 }
 
-export function satchel(chest,{add,box,piping,shade,finish}) {
+export function satchel(chest,{add,box,piping,shade,finish,oval}) {
   finish('hide')
-  const leather=0x4f433c, edge=0x232327, brass=0xd8b477
+  const leather=0x514740, edge=0x242427, brass=0xb68e59
+  // The left edge bears against the hip. Tip all parts, including the
+  // hardware, into that curve about the centre of the satchel.
+  const pose=new T.Matrix4().makeRotationY(-.24)
+    .multiply(new T.Matrix4().makeRotationZ(.42)).setPosition(-.035,.165,.172)
+  const path=points=>points.map(p=>new T.Vector3(...p).applyMatrix4(pose).toArray())
   function panel(color,x,y,z,w,h,d,r) {
     finish(color===brass?'hardware':'hide')
-    if(r<=.004) {
-      box(chest,color,...path([[x,y,z]])[0],w,h,d,.42)
-    } else roundedPanel(chest,color,...path([[x,y,z]])[0],w,h,d,r,add,.42)
+    if(r<=.004)add(chest,color,new T.BoxGeometry(w,h,d).translate(x,y,z).applyMatrix4(pose))
+    else roundedPanel(chest,color,x,y,z,w,h,d,r,(node,c,g)=>add(node,c,g.applyMatrix4(pose)))
   }
-  const path=points=>points.map(([x,y,z])=>[
-    -.048+x*Math.cos(.42)-y*Math.sin(.42),.166+x*Math.sin(.42)+y*Math.cos(.42),.175+z])
   panel(edge,0,0,0,.292,.224,.109,.038)
   panel(leather,0,0,.037,.285,.209,.097,.03)
   panel(edge,0,-.017,.075,.259,.148,.055,.017)
@@ -25,20 +27,23 @@ export function satchel(chest,{add,box,piping,shade,finish}) {
   // while leaving the undercut around the fasteners dark.
   panel(0x332922,0,.021,.097,.277,.139,.018,.008)
   const face=[],triangles=[],wear=[]
-  const cols=24,rows=14
+  const cols=30,rows=16
   for(let j=0;j<=rows;j++){
     const v=j/rows
     for(let i=0;i<=cols;i++){
       const u=i/cols*2-1
       const dome=(1-u*u)*Math.sin(v*Math.PI)
       const roll=Math.sin(u*13+v*4)*Math.abs(u)**3
-      const crease=Math.exp(-(((v+.19*u-.65)/.09)**2))
+      const crease=Math.exp(-(((v+.19*u-.65-.06*Math.sin(4*u))/.08)**2))
       const scuff=(Math.sin(57*u+21*v)+Math.sin(16*v-u*9))*Math.abs(u)**5
       const pinch=Math.exp(-(((Math.abs(u)-.81)/.101)**2))*(1-v)**3
+      const rubbed=Math.max(Math.abs(u)**9,(1-v)**7,v**9)
+      const scratches=Math.sin(73*u+47*v)*Math.cos(11*u-35*v)
       const y=-.042+.13*v-.005*(1-u*u)*(1-v)
-      const z=.107+.018*dome+.002*roll-.003*crease-.003*pinch+.0008*scuff
+      const z=.108+.018*dome+.002*roll-.004*crease-.003*pinch+.0008*scuff
       face.push(...path([[u*.134*(1-.05*(1-v)**8),y,z]])[0])
-      wear.push(.74+.61*dome+.65*Math.abs(u)**8+.21*roll-.31*crease+.26*scuff-.45*pinch)
+      wear.push(Math.max(.17,.63+.83*dome+rubbed*(1.55+1.1*scratches)
+        +.21*roll-.32*crease+.29*scuff-.45*pinch+.25*scratches))
       if(i && j){
         const k=j*(cols+1)+i
         triangles.push(k-cols-2,k-cols-1,k,k-cols-2,k,k-1)
@@ -53,16 +58,17 @@ export function satchel(chest,{add,box,piping,shade,finish}) {
   add(chest,shade(leather,1.17),flap)
   // Sew the top fold just below the raised welt. Worn edge, channel
   // and shadow fall within the same draw as the leather flap.
-  piping(chest,0x1d1c1b,.005,path([[-.13,.079,.11],[0,.084,.115],[.13,.079,.11]]))
-  piping(chest,0x876e55,.002,path([[-.13,.082,.112],[0,.087,.118],[.13,.082,.112]]))
+  piping(chest,0x1d1c1b,.005,path([[-.13,.079,.108],[0,.084,.111],[.13,.079,.108]]))
+  piping(chest,0x937860,.002,path([[-.13,.082,.11],[0,.087,.114],[.13,.082,.11]]))
   panel(edge,.128,.079,.041,.041,.072,.024,.005)
   panel(brass,.128,.093,.059,.056,.023,.013,.002)
   panel(edge,.128,.093,.063,.043,.012,.013,.002)
   panel(brass,-.132,.062,.082,.014,.021,.015,.003)
   panel(edge,-.134,.036,.09,.017,.049,.014,.003)
   panel(brass,-.134,.021,.1,.014,.009,.007,.003)
-  panel(0x302a26,0,-.026,.115,.045,.021,.007,.002)
-  panel(brass,0,-.024,.121,.035,.012,.006,.002)
+  panel(0x302a26,0,-.026,.115,.043,.019,.007,.002)
+  panel(brass,0,-.024,.121,.033,.009,.006,.002)
+  panel(0x6b4e32,0,-.024,.124,.017,.003,.002,.001)
   // Zipper slider and tapered pull hang to one side of the bag.
   finish('hardware')
   piping(chest,brass,.003,path([[-.141,.068,.082],[-.157,.064,.09],
@@ -77,7 +83,7 @@ export function satchel(chest,{add,box,piping,shade,finish}) {
     finish('hide')
     piping(chest,edge,.004,path([[s*.135,.06,.076],[s*.14,.01,.072],[s*.13,-.074,.068],[0,-.092,.069]]))
     panel(brass,s*.109,-.047,.108,.024,.012,.007,.002)
-    panel(brass,s*.112,.056,.114,.009,.009,.006,.002)
+    oval(chest,brass,...path([[s*.112,.056,.114]])[0],.011,.011,.007)
     finish('hide')
     piping(chest,0x79604a,.00165,path([[s*.124,.07,.111],[s*.125,-.018,.112],[s*.112,-.036,.112],[0,-.038,.114]]))
     piping(chest,0x19171a,.004,path([[s*.138,.064,.101],[s*.136,-.026,.104],[s*.114,-.043,.105],[0,-.047,.106]]))
@@ -85,11 +91,13 @@ export function satchel(chest,{add,box,piping,shade,finish}) {
   finish('twill')
   webbing(chest,edge,add)
   finish('hardware')
-  box(chest,brass,.101,.404,.184,.078,.039,.016,-.49)
-  finish('twill')
-  box(chest,edge,.101,.404,.187,.063,.027,.016,-.49)
-  finish('hardware')
-  box(chest,0x8c714e,.101,.404,.197,.065,.006,.005,-.49)
+  // Brass slider bent around the actual webbing. Leave both slots open
+  // so the raised edges of the strap continue through the buckle.
+  const slider=points=>points.map(([x,y])=>[
+    .095+.879*x+.477*y,.404+.879*y-.477*x,.185-.1*y])
+  piping(chest,brass,.0038,slider([[0,-.017],[-.031,-.017],[-.036,-.012],
+    [-.036,.012],[-.031,.017],[.031,.017],[.036,.012],[.036,-.012],[.031,-.017],[0,-.017]]))
+  box(chest,0x806345,.095,.404,.186,.072,.006,.007,-.498)
 }
 
 // Pad a flat sling around the shoulder. At the hip the guiding axis
