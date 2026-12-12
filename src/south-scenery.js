@@ -8,8 +8,9 @@ import {record} from './obstacles.js'
 import {pumpHouse,southEnd,southWidth} from './south-ridge.js'
 import {frontage,frontageLot} from './juniper-frontages.js'
 import {frontagePaint} from './juniper-paint.js'
+import {waterworks} from './waterworks.js'
 
-const stone=0xd5c1a0, brick=0x9b634e, copper=0x477e73, glass=0x304651
+const stone=0xd5c1a0
 const colors=[0xb58469,0xceaa87,0x9da49a,0xc7baa3,0xae8884,0x9997a2]
 
 export function southScenery(scene,materials){
@@ -158,50 +159,7 @@ export function southScenery(scene,materials){
   // and banded brick tower are visible across the saddle from Hyde.
   const {left,right,front,back}=pumpHouse
   const x=(left+right)/2,z=(front+back)/2,y=height(x,z)
-  box(brick,x,y+2,z,right-left,10,back-front)
-  box(stone,x,y+6.8,z,28.2,.66,23.2)
-  box(0x685d50,x,y+7.37,z,27,1,22)
-  box(stone,x,y+2,front-.12,13,5.7,.28)
-  for(const u of [-4,0,4]){
-    box(glass,x+u,y+1.7,front-.29,2.6,4.46,.24)
-    box(copper,x+u,y+3.92,front-.32,2.62,.53,.29)
-  }
-  box(brick,x,y+11,z+3,8.3,19,8.3)
-  for(const dy of [8.3,13.7,18.9,20.3])box(stone,x,y+dy,z+3,8.66,.47,8.66)
-  for(const s of [-1,1]){
-    box(glass,x,y+15.82,z+3+s*4.17,2.07,2.15,.12)
-    box(glass,x+s*4.17,y+15.82,z+3,.12,2.15,2.07)
-  }
-  cylinder(copper,x,y+22.5,z+3,4.2,4.55,4.3)
-  cylinder(0x679085,x,y+25.9,z+3,.48,4.45,2.55)
-  cylinder(stone,x,y+27.36,z+3,.08,.11,1.4)
-  // Keep the landmark in its own batch because it casts shadows.
-  const landmark=new T.Mesh(mergeGeometries(parts),material)
-  landmark.name='Juniper Waterworks'
-  landmark.castShadow=landmark.receiveShadow=true
-  scene.add(landmark)
-  for(const part of parts)part.dispose()
-  parts=[]
-  const plaque=document.createElement('canvas')
-  plaque.width=1024
-  plaque.height=128
-  const ctx=plaque.getContext('2d')
-  ctx.fillStyle='#243a36'
-  ctx.fillRect(0,0,1024,128)
-  ctx.strokeStyle='#ad986d'
-  ctx.lineWidth=5
-  ctx.strokeRect(9,9,1006,110)
-  ctx.font='600 59px Georgia'
-  ctx.fillStyle='#e7d5a9'
-  ctx.textAlign='center'
-  ctx.fillText('JUNIPER WATERWORKS',512,84)
-  const map=new T.CanvasTexture(plaque)
-  map.colorSpace=T.SRGBColorSpace
-  const sign=new T.Mesh(new T.PlaneGeometry(9.5,1.18),new T.MeshStandardMaterial({map,roughness:.84}))
-  sign.position.set(x,y+5.06,front-.31)
-  sign.rotation.y=Math.PI
-  sign.name='Juniper Waterworks plaque'
-  scene.add(sign)
+  waterworks(scene)
   for(const u of [12,48])for(const v of [435,470])tree(u,v,1.13)
   queueChunk(true)
 
