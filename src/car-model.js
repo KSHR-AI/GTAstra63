@@ -191,7 +191,22 @@ function wheel(part,x,y,z,s,detail,variant) {
 export function wheelGeometry(variant=0) {
   const part = new Part()
   wheel(part,0,0,0,1,true,variant)
-  return part.geometry()
+  const geometry=part.geometry()
+  const {position,normal}=geometry.attributes
+  // The diagonal split of each lathed quad biases the two edges of a
+  // tread rib in opposite directions. Remove that tangential component
+  // so neither the split nor the closing seam glints once per revolution.
+  // Keep the hard radial edges on the grooves and the raised mouldings.
+  const n=new T.Vector3()
+  for(let i=0;i<position.count;i++){
+    const y=position.getY(i),z=position.getZ(i),r2=y*y+z*z
+    if(r2<.23*.23)continue
+    n.fromBufferAttribute(normal,i)
+    const scale=(y*n.y+z*n.z)/r2
+    n.set(n.x,y*scale,z*scale).normalize()
+    normal.setXYZ(i,n.x,n.y,n.z)
+  }
+  return geometry
 }
 
 // A curved shoulder rises over each wheel, then sweeps back into the deck.

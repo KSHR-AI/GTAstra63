@@ -2,6 +2,7 @@ import {ground,wall,clamp,freePosition} from './world.js'
 import {obstaclesNear} from './obstacles.js'
 import {poseWalker} from './walker-pose.js'
 import {routeCenter} from './strolls.js'
+import {localTurn,turnPoint,crossingRoom} from './traffic-turns.js'
 import {blocksTram,blocksTramCar,resetCableLine,stepCableLine} from './cable-line.js'
 export {strolls} from './strolls.js'
 
@@ -84,7 +85,8 @@ function lookToward(n,ahead,offset) {
 
 function approachingPerson(point,car,person) {
   const d = gap(person.x+car.p.x-point.x,person.z+car.p.z-point.z,car)
-  return d<1.38 && d<clearance(person,car)
+  const a = car.trafficAngle ?? car.a
+  return d<1.38 && d<spineGap(person.x-car.p.x,person.z-car.p.z,Math.sin(a),Math.cos(a))
 }
 
 function stopForLight(time,car,dx,dz,speed) {
@@ -258,7 +260,7 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
     return false
   }
 
-  function drive(c,dt,time,ride,person) {
+  function straight(c,time,ride,person) {
     // Ambient cars run along cardinal streets. Resolve obstacles into
     // distances ahead of the bumper and across the lane.
     const heading = Math.round(c.a/(Math.PI/2))*(Math.PI/2)
@@ -325,17 +327,66 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
     // drivers already slowing down if the stop line is just ahead.
     const maneuver = lane.obstacle || Math.abs(c.a-heading)>.08
     const limit = Math.min(maneuver ? 5.2 : c.auto,Math.sqrt(8*Math.max(0,room)))
+    return {limit,target:heading+lane.angle,passing:!!lane.obstacle}
+  }
+
+  function cornerRoom(c,{path,s},person,ride) {
+    const nearby = grid.near(path.cx,path.cz,14)
+    let room = Infinity
+    for (const n of nearby) {
+      if (n.dir!==undefined) room = Math.min(room,crossingRoom(path,n)-s)
+    }
+    // Check through the far crosswalk before committing and while moving.
+    // Give walkers already on the crossing more room than a parked bumper.
+    for (const probe of path.probes) {
+      if (probe.s<=s) continue
+      if (probe.s-s-1.7>=room) break
+      if (person && clearance(person,probe)<1.85) room = probe.s-s-1.7
+      for (const other of nearby) {
+        if (other===c || distance2(other.p,probe.p)>25) continue
+        if (other.dir!==undefined) {
+          if (clearance(other.p,probe)<2) room = probe.s-s-1.7
+        } else if (vehicleGap(probe.p,probe.a,other)<2.3) {
+          // A parked vehicle won't clear the exit. Continue straight if
+          // we're still on the approach and take the next lap instead.
+          if (s<=0 && !other.auto && other!==ride) return null
+          room = probe.s-s-1.7
+        }
+      }
+    }
+    // Wait behind the bar if the exit is occupied. Once over the line,
+    // keep the original right of way until we have cleared the turn.
+    const bar = path.inset-s-stopLine
+    return bar>=-.2 && room<Infinity ? Math.min(room,bar) : room
+  }
+
+  function drive(c,id,dt,time,ride,person) {
+    const {x,z} = c.p
+    let corner = localTurn(id,c)
+    const lane = corner?.s>0 ? null : straight(c,time,ride,person)
+    if (lane?.passing) corner = null
+    let limit = lane?.limit ?? c.auto
+    if (corner) {
+      const room = cornerRoom(c,corner,person,ride)
+      if (room===null) corner = null
+      else limit = Math.min(limit,Math.sqrt(4.2**2+8*Math.max(0,-corner.s)),Math.sqrt(8*Math.max(0,room)))
+    }
+    c.signalling = !!corner
     const speed = c.velocity ?? Math.min(c.auto,limit)
     let velocity = Math.max(speed-8*dt,Math.min(speed+2.6*dt,c.auto,limit))
     const yaw = c.a, maxTurn = .2*velocity*dt
-    const turn = clamp(heading+lane.angle-yaw,-maxTurn,maxTurn)
-    c.a += turn
-    next.x = x+Math.sin(c.a)*dt*velocity
-    next.z = z-Math.cos(c.a)*dt*velocity
+    if (corner && corner.s+dt*velocity>0) {
+      c.a = turnPoint(next,corner.path,corner.s+dt*velocity,corner.entry)
+    } else {
+      c.a += clamp(lane.target-yaw,-maxTurn,maxTurn)
+      next.x = x+Math.sin(c.a)*dt*velocity
+      next.z = z-Math.cos(c.a)*dt*velocity
+    }
+    const turn = c.a-yaw
     const wrap = Math.abs(next.x)>285 || Math.abs(next.z)>285
     if (wrap) {
-      next.x -= dx*570
-      next.z -= dz*570
+      next.x -= Math.round(Math.sin(c.a))*570
+      next.z += Math.round(Math.cos(c.a))*570
     }
     if (blocked(next,c) || person && approachingPerson(next,c,person)) velocity = 0
     if (velocity>0) {
@@ -543,7 +594,16 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
         }
       } else if (ahead> -3 && ahead<6 && Math.abs(offset)<4) {
         if (other.auto || other===ride && rideSpeed2>.25) {
-          if (ahead>0 && clearance(p,other)<1.7) wait = true
+          if (clearance(p,other)<1.7) {
+            // A yielding driver can stop with its nose close to the walker's
+            // line. Keep going if the entire stationary bumper clears that
+            // line, otherwise step around the nose inside the crossing.
+            if (other.auto && !other.velocity && Math.abs(crosswalk)<8.5) {
+              const reach = 1.25*Math.abs(n.alongX ? Math.cos(other.a) : Math.sin(other.a))
+              const width = reach+1.5
+              if (Math.abs(offset)<width) target = other.p[side]-Math.sign(offset)*width
+            } else if (ahead>0) wait = true
+          }
           continue
         }
         const width = 1.55+1.25*Math.abs(n.alongX ? Math.cos(other.a) : Math.sin(other.a))
@@ -613,9 +673,10 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
       lastZ = ride.p.z
     }
     if (tram) stepCableLine(tram,dt,time,grid.near(tram.p.x,tram.p.z,7,21),person,ride,signalPhase)
-    for (const c of cars) {
+    for (let id=0;id<cars.length;id++) {
+      const c = cars[id]
       if (c===ride) continue
-      if (c.auto) drive(c,dt,time,ride,person)
+      if (c.auto) drive(c,id,dt,time,ride,person)
       else {
         c.velocity = 0
         if (distance2(c.p,eye)<900) c.obj.userData.drive(dt,0,0,0)

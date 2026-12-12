@@ -62,6 +62,31 @@ test('the driver and traffic use one projected light and one shared terrain mesh
   assert.equal(spill.geometry.drawRange.count,0)
 })
 
+test('the right signal flashes on both models until the turn finishes or the driver leaves',t=>{
+  const {cars,camera,update}=district(t)
+  const [,sedan]=cars
+  const near=shader(T.ShaderLib.standard,sedan.obj.userData.cabin.material)
+  const far=shader(T.ShaderLib.phong,sedan.obj.levels[2].object.material)
+  assert.equal(near.uniforms.rightSignal,far.uniforms.rightSignal)
+  const at=time=>{
+    update(camera,time,null)
+    return near.uniforms.rightSignal.value
+  }
+  assert.equal(at(0),0)
+  sedan.signalling=true
+  for(const light of [0,1]){
+    night.value=light
+    assert.equal(at(.72),1)
+    assert.equal(at(1.08),0)
+    assert.equal(at(1.44),1)
+  }
+  sedan.signalling=false
+  assert.equal(at(1.44),0)
+  sedan.signalling=true
+  sedan.auto=0
+  assert.equal(at(1.44),0)
+})
+
 test('both LODs share lamp state, shut down after parking and respond to daylight rain',t=>{
   const {cars,camera,weather,update}=district(t)
   night.value=1

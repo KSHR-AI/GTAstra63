@@ -240,6 +240,9 @@ export function headlights(scene,cars,player,ground=height) {
       const {lamps}=obj.userData
       lamps.run.value=powered
       lamps.power.value=powered*night.value
+      // A driver's flasher keeps its phase when the camera turns away.
+      // The game clock also freezes and resumes it with Photo Mode.
+      lamps.signal.value=car.auto && car.signalling && (time/.72+lamps.phase)%1<.5 ? 1 : 0
       if(car.auto && car.velocity<.1)lamps.brake.value=1
       if(strength<=.001)continue
       const distance=camera.position.distanceToSquared(p)

@@ -108,6 +108,48 @@ const fleetLighting=`
   }
 `
 
+// Work in the spinning wheel's frame. The Y row of its instance matrix
+// gives the normal of the road in this frame, even on a bank or at full
+// lock. The axle already sits at the loaded radius above the road.
+const tireShape=`
+  vec3 up = vec3(instanceMatrix[0].y, instanceMatrix[1].y, instanceMatrix[2].y);
+  vec3 tireOffset = vec3(0.);
+  float r = length(position.yz);
+  if (r > .231 && dot(position,up) < -.61*r) {
+    vec3 radial = vec3(0.,position.yz/r);
+    float y = dot(radial,up);
+    // Use the crown at this angle as the stop for the entire section.
+    // Clipping each vertex separately would fill in the drainage grooves.
+    float rise = max(0.,${radius}*(1.+y));
+    vec3 dRise = (${radius}/r)*(up-y*radial);
+    float sink = tireSink[gl_InstanceID];
+    float h = clamp(rise/.133,0.,1.);
+    float sag = sink*(1.-h*h*(3.-2.*h));
+    vec3 dSag = -sink*6.*h*(1.-h)/.133*dRise;
+    // A smooth minimum gives a flat footprint with a round entry and exit.
+    float t = clamp(.5+(rise-sag)/sink,0.,1.);
+    float drop = mix(rise,sag,t)-.5*sink*t*(1.-t);
+    vec3 dDrop = mix(dRise,dSag,t);
+
+    // Anchor the bead on the rim. The belt follows the tread, while the
+    // rubber between them bows out on both sides of the casing.
+    float q = clamp((r-.231)/.103,0.,1.);
+    float belt = q*q*(3.-2.*q);
+    vec3 dBelt = 6.*q*(1.-q)/.103*radial;
+    float bow = sign(position.x)*1.9*belt*(1.-belt);
+    tireOffset = vec3(bow*sag,0.,0.)-up*(belt*drop);
+
+    // Inverse transpose of the two displacements. Keep the shoulder
+    // highlights on the flexed rubber as the tread rolls through the patch.
+    #ifdef ASTRA_WHEEL
+      vec3 dx = bow*dSag + sign(position.x)*1.9*sag*(1.-2.*belt)*dBelt;
+      vec3 dy = belt*dDrop + drop*dBelt;
+      objectNormal -= objectNormal.x*dx;
+      objectNormal = normalize(objectNormal + dy*dot(up,objectNormal)/(1.-dot(up,dy)));
+    #endif
+  }
+`
+
 // Pack material properties into the mesh so the entire opaque body, including
 // the cabin and lenses, needs one draw. Each car has its own paint and lamp
 // uniforms while all the cars of each variant share geometry and programs.
@@ -125,11 +167,15 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
     shader.uniforms.lampNight=night
     shader.uniforms.lampPower=lamps?.power||{value:0}
     shader.uniforms.lampRun=lamps?.run||{value:0}
+    shader.uniforms.rightSignal=lamps?.signal||{value:0}
     shader.uniforms.registration={value:plate || new Int32Array(6)}
     const varying='varying vec3 vFinish; varying vec3 vPanel; varying float vClearance; uniform int registration[6];\n'
-    shader.vertexShader='attribute vec3 finish; '+varying+
+    const tire=surface.userData.tireSink
+    if(tire)shader.uniforms.tireSink=tire
+    shader.vertexShader=(tire?'uniform vec4 tireSink;\n':'')+'attribute vec3 finish; '+varying+
       shader.vertexShader.replace('#include <beginnormal_vertex>',`
         #include <beginnormal_vertex>
+        ${tire?tireShape:''}
         #if defined(STANDARD) && !defined(ASTRA_WHEEL)
           // A few tenths of a degree of springback in the stamped panels.
           // Vary the slope in part space so highlights stay anchored when
@@ -154,34 +200,59 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
         vClearance = 1.;
         // Hide the cast BAY63 letters on other coupes behind the plate face.
         if (finish.z < -3.5 && finish.z > -4.5 && registration[0]!=0) transformed.z -= .015;
-        #ifdef USE_INSTANCING
-          // Flatten only the contact patch in the vertical direction of the
-          // suspension, independent of the wheel's current spin and steering.
-          vec3 up = vec3(instanceMatrix[0].y, instanceMatrix[1].y, instanceMatrix[2].y);
-          float y = dot(up, transformed);
-          float compressed = max(-${radius}, y + .18 * min(0., y + .235));
-          transformed += up * (compressed - y);
-          vClearance = compressed + ${radius};
-          transformed.x *= 1. + .062 * (1.-smoothstep(.0,.084,vClearance));
+        #ifdef ASTRA_WHEEL
+          transformed += tireOffset;
+          vClearance = dot(up,transformed) + ${radius};
         #endif
       `)
     const rain=weather ? lampControl+(distant?'':waterFilm) : ''
     const fleet=distant?'uniform sampler2D fleetSky; uniform float fleetScale;\n':''
-    shader.fragmentShader=fleet+rain+'uniform vec3 paint; uniform float brake, lampPower, lampNight, lampRun;\n'+varying+
+    const grain=distant?'':`
+      // Hash each XY slice together. Adjacent cells share their corners,
+      // even across the origin of the hinged panels.
+      vec4 panelSlice(uvec4 h) {
+        h = (h ^ (h >> 16u)) * 0x7feb352du;
+        h = (h ^ (h >> 15u)) * 0x846ca68bu;
+        return vec4(h) * (1. / 4294967296.);
+      }
+      float panelGrain(vec3 p) {
+        vec3 f = smoothstep(vec3(0.),vec3(1.),fract(p));
+        uvec3 cell = uvec3(ivec3(floor(p)));
+        const uvec3 stride = uvec3(73856093u,19349663u,83492791u);
+        uvec3 id = cell * stride;
+        uvec4 xy = id.x + id.y + id.z + uvec4(0u,stride.x,stride.y,stride.x+stride.y);
+        vec4 plane = mix(panelSlice(xy),panelSlice(xy+stride.z),f.z);
+        vec2 row = mix(plane.xy,plane.zw,f.y);
+        return mix(row.x,row.y,f.x);
+      }
+    `
+    if(!distant){
+      // Screen-space PCF rotation shows up as diagonal stripes over the
+      // paint in close-ups. Use a fixed five-tap disk on the detailed cars.
+      shader.fragmentShader=shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',
+        T.ShaderChunk.shadowmap_pars_fragment.replace('interleavedGradientNoise( gl_FragCoord.xy ) * PI2','0.'))
+    }
+    shader.fragmentShader=fleet+rain+grain+'uniform vec3 paint; uniform float brake, lampPower, lampNight, lampRun, rightSignal;\n'+varying+
       shader.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
         bool enamel = vFinish.z < -.5 && vFinish.z > -1.5;
         if (enamel) diffuseColor.rgb *= paint;
         bool stopLight = vFinish.z < -1.5 && vFinish.z > -3.5;
         float glow = stopLight ? .33 + 2.5 * brake : max(vFinish.z, 0.);
+        bool lampPanel = abs(vPanel.z)>1.96;
         #ifdef STANDARD
-          // Stable, object-space flecks. Fade first the fine grain, then the
-          // dust, as the camera pulls back to avoid sparkling in motion.
+          // Reflect the lattice off-axis to avoid rows along the door.
+          // Resolve the fine aluminium flecks only at macro distances,
+          // then transition to broader variations in the pigment.
           float footprint = length(fwidth(vPanel));
-          vec3 seed = fract(floor(vPanel * 128.) * vec3(.1031,.103,.0973));
-          seed += dot(seed,seed.yzx+33.33);
-          float grain = fract((seed.x + seed.y) * seed.z);
           float fine = 1. - smoothstep(.005,.018,footprint);
+          float grain = .5;
+          if (fine > 0.) {
+            vec3 panel = vPanel - dot(vPanel,vec3(2./3.));
+            float detail = 1.-smoothstep(.0022,.0068,footprint);
+            grain = panelGrain(panel*136.);
+            if (detail > 0.) grain = mix(grain,panelGrain(panel*424.),.82*detail);
+          }
           float dirt = 0.;
           float occlusion = 1.;
           #ifdef ASTRA_WHEEL
@@ -222,25 +293,17 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
             if (enamel || vFinish.y > .6) {
               // Dirt collects behind the wheels and on the lower valance.
               // Use a second, coarser grain that survives at chase distance.
-              #ifdef ASTRA_COUPE
-                // A planar splatter field across each return of the bumper.
-                // Keep each deposit inside its cell and feather the edges,
-                // otherwise roughness changes in visible rectangular steps.
-                vec2 field = mat2(.8,.6,-.6,.8) * (vPanel.xy+vPanel.z*vec2(.91,.23))*52.;
-                vec3 flecks = fract(floor(field.xyx) * vec3(.103,.109,.097));
-              #else
-                vec3 flecks = fract(floor(vPanel * 52.) * vec3(.103,.109,.097));
-              #endif
+              // Feather the edges of each deposit on the bumper returns.
+              vec2 field = mat2(.8,.6,-.6,.8) * (vPanel.xy+vPanel.z*vec2(.91,.23))*52.;
+              vec3 flecks = fract(floor(field.xyx) * vec3(.103,.109,.097));
               flecks += dot(flecks,flecks.zxy+19.19);
               float speck = fract((flecks.x + flecks.z) * flecks.y);
               float coarse = 1.-smoothstep(.013,.037,footprint);
               float deposit = smoothstep(.79,.99,speck)*coarse;
-              #ifdef ASTRA_COUPE
-                vec2 drop = fract(field)-.5+.31*(fract(flecks.xy)-.5);
-                float spot = 1.-smoothstep(.015,.111,dot(drop,drop));
-                deposit *= spot*(.37+.56*grain);
-                speck = mix(.5,speck,spot);
-              #endif
+              vec2 drop = fract(field)-.5+.31*(fract(flecks.xy)-.5);
+              float spot = 1.-smoothstep(.015,.111,dot(drop,drop));
+              deposit *= spot*(.37+.56*grain);
+              speck = mix(.5,speck,spot);
               float low = 1. - smoothstep(.16,.61,vPanel.y);
               float streak = sin(dot(vPanel,vec3(5.2,7.9,2.5)));
               dirt = low*(.2 + .075*streak + deposit*.45) + .022*deposit;
@@ -351,6 +414,21 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
               occlusion *= (.46+.54*rim)*(1.-.42*smoothstep(.22,1.,uv.y));
             }
             #ifdef ASTRA_COUPE
+              // The end-light cutoff crosses the outer edges of both
+              // side markers. Light each lens as one piece at night.
+              if (vFinish.z>.15 && vFinish.z<.4 && abs(abs(vPanel.z)-1.91)<.069) {
+                lampPanel = true;
+                vec2 lens = vec2(abs(vPanel.z)-1.91,vPanel.y-.57);
+                vec2 uv = lens / vec2(.068,.019);
+                float edge = smoothstep(.73,1.,max(abs(uv.x),abs(uv.y)));
+                float bowl = 1.-smoothstep(.0,.88,dot(uv,uv));
+                float ridge = 1.-smoothstep(.04,.28,abs(uv.y-.64));
+                // Crossed prisms under the rolled upper edge of the glass.
+                float facets = cos(lens.x*810.)*cos(lens.y*810.);
+                float resolve = 1.-smoothstep(.003,.008,footprint);
+                float value = .91+.35*bowl-.42*edge+.34*ridge+.31*resolve*facets;
+                diffuseColor.rgb *= mix(vec3(1.),vec3(1.,1.52,1.8),bowl)*mix(1.,value,fine);
+              }
               // Fresnel fluting and concentric rings inside the four
               // round sealed beams. Keep the amber indicators independent.
               if(vFinish.z>.6 && vPanel.z< -2.20) {
@@ -376,10 +454,10 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
           }
         #endif
         #ifndef ASTRA_WHEEL
-          if(lampRun<1. && abs(vPanel.z)>1.96 && (stopLight || vFinish.z>.25)) {
+          if(lampRun<1. && lampPanel && (stopLight || vFinish.z>.25)) {
             glow*=.21+.79*lampRun;
           }
-          if (lampNight>.001 && abs(vPanel.z)>1.96) {
+          if (lampNight>.001 && lampPanel) {
             // Kill the daylight reflector fill on parked vehicles. The
             // outer sealed beams carry the dipped filaments, while the
             // inner pair picks up their light in the common chrome bezel.
@@ -424,6 +502,19 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
               totalEmissiveRadiance+=vec3(.113,.004,.001)*lampPower*rim*band*(1.+2.66*brake);
             }
           }
+          // The estate has its own amber rear lamp. Leave the inner brake
+          // lamps lit on the coupe and sedan as the outer section signals.
+          if(rightSignal>0. && vPanel.x>.39){
+            bool amber=abs(vFinish.z-.36)<.001;
+            bool strip=vPanel.x>.66 && lampPanel && (vFinish.z>.86 || stopLight);
+            #ifdef ASTRA_ESTATE
+              strip=false;
+            #endif
+            if(amber || strip){
+              totalEmissiveRadiance=mix(totalEmissiveRadiance,vec3(5.8,1.07,.014),rightSignal);
+              glow*=1.-rightSignal;
+            }
+          }
         #endif
         totalEmissiveRadiance += diffuseColor.rgb * glow;
       `).replace('#include <roughnessmap_fragment>', `
@@ -459,10 +550,13 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
               blur *= 1.-.32*film;
               coat = mix(coat,1.,.043*film+.37*drops.z);
             #endif
+            // Broaden the clear layer over tight rolls and wheel arches
+            // where a single pixel spans several reflection directions.
+            blur = sqrt(blur*blur + .48*min(.16,geometryRoughness));
             vec3 reflected = getIBLRadiance(eye,coatNormal,blur);
             // The flake rides under the clear layer. Only the brightest
             // flecks pick up the incident light, fading at chase distance.
-            float sparkle = smoothstep(.83,1.,grain)*fine*(1.-dirt);
+            float sparkle = smoothstep(.70,.93,grain)*fine*(1.-dirt);
             outgoingLight += reflected*(.012+.086*sparkle);
             outgoingLight = mix(outgoingLight,reflected,coat);
             outgoingLight += vec3(.44,.51,.58)*drops.w*(1.-.907*lampNight);
@@ -597,17 +691,29 @@ const shadow=new T.ShaderMaterial({
     #endif
     #ifdef CONTACT_GRID
       uniform float brake;
+      uniform vec4 tireSink, frontAxes;
     #endif
     void main(){
       float d = length(max(abs(offset) - vec2(.68,2.08),0.));
-      float patchDistance = length((abs(offset) - vec2(${track},${axle})) * vec2(1.,.63));
+      vec2 delta = abs(offset)-vec2(${track},${axle});
       #ifdef CONTACT_GRID
-      float seal = 1.-smoothstep(.124,.26,patchDistance);
+      // Keep the dark core under the actual contact area. Each front
+      // footprint turns with its own stub axle, independently of spin.
+      vec2 sink = offset.y<0. ? tireSink.xy : tireSink.zw;
+      float halfLength = sqrt(${radius}*(offset.x<0. ? sink.x : sink.y));
+      if(offset.y<0.) {
+        vec2 axis = offset.x<0. ? frontAxes.xy : frontAxes.zw;
+        delta *= vec2(offset.x<0. ? -1. : 1.,-1.);
+        delta = vec2(dot(delta,axis),dot(delta,vec2(-axis.y,axis.x)));
+      }
+      float edge = length(max(abs(delta)-vec2(.068,halfLength),0.));
+      float seal = 1.-smoothstep(.043,.181,edge);
       float shade = max(.99*seal,.91*(1.-smoothstep(.092,.89,d)));
       vec2 fromLamp = (vec2(abs(offset.x),offset.y)-vec2(.54,2.55))*vec2(1.39,1.05);
       float spill = brake * (1.-smoothstep(.07,.88,length(fromLamp))) * smoothstep(2.12,2.45,offset.y);
       gl_FragColor = vec4(vec3(.002,.002,.003) + vec3(.205,.008,.002)*spill,max(shade,spill*.38));
       #else
+      float patchDistance = length(delta*vec2(1.,.63));
       float contact = .96 * (1. - smoothstep(.128,.327,patchDistance));
       gl_FragColor = vec4(.009,.007,.014,max(contact,.80*(1.-smoothstep(.07,.74,d))));
       #endif
@@ -666,7 +772,7 @@ export function cullCars(scene,camera,cars) {
   }
 }
 
-function suspension(shell,wheels,steeringWheel,lamps) {
+function suspension(shell,wheels,steeringWheel,lamps,tireSink,frontAxes) {
   let rotation=0,steering=0,pitch=0,roll=0
   let pitchRate=0,rollRate=0
   const limit=T.MathUtils.clamp
@@ -681,6 +787,14 @@ function suspension(shell,wheels,steeringWheel,lamps) {
       pose.rotation.set(side*rotation,(side<0?Math.PI:0)-turn,0,'YXZ')
       pose.updateMatrix()
       wheels.setMatrixAt(i,pose.matrix)
+      // Corner spring travel includes the residual twist after fitting
+      // the road plane. Bound the visual load through curb strikes.
+      const travel=wheelHeights[i]+pitch*pose.position.z-roll*pose.position.x
+      tireSink[i]=limit(.019+.26*travel,.011,.030)
+      if(front && frontAxes){
+        frontAxes[i*2]=pose.matrix.elements[0]
+        frontAxes[i*2+1]=pose.matrix.elements[2]
+      }
     }
     wheels.instanceMatrix.needsUpdate=true
   }
@@ -728,7 +842,7 @@ export function car(color=0xcb3524,variant=0,id=variant,weather) {
   const group=new T.LOD(),near=new T.Group()
   const brake={value:0}
   const hero=variant===0 && id===0
-  const lamps={brake,steer:0,power:{value:0},run:{value:1}}
+  const lamps={brake,steer:0,power:{value:0},run:{value:1},signal:{value:0},phase:id*.173%1}
   const plate=hero?'BAY63':registration(id)
   const digits=hero ? null : Int32Array.from([...plate],c=>masks[c].reduce((n,row)=>(n<<5)|row))
   const paint=finish(color,brake,false,digits,uniforms,lamps)
@@ -766,13 +880,28 @@ export function car(color=0xcb3524,variant=0,id=variant,weather) {
   const wheels=new T.InstancedMesh(model.wheel,wheelFinish,4)
   wheels.castShadow=wheels.receiveShadow=true
   wheels.instanceMatrix.setUsage(T.DynamicDrawUsage)
-  const springs=suspension(cabin,wheels,steering,lamps)
   const detailedContact=hero || (variant===2 && id===59)
+  const tireSink={value:new Float32Array(4)}
+  const frontAxes=detailedContact?new Float32Array(4):null
+  wheelFinish.userData.tireSink=tireSink
+  // Match the silhouette in the sun's existing shadow pass. All vehicles
+  // reuse one depth program, with each car supplying its own four loads.
+  wheels.customDepthMaterial=new T.MeshDepthMaterial()
+  wheels.customDepthMaterial.onBeforeCompile=shader=>{
+    shader.uniforms.tireSink=tireSink
+    shader.vertexShader='uniform vec4 tireSink;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      ${tireShape}
+      transformed += tireOffset;
+    `)
+  }
+  const springs=suspension(cabin,wheels,steering,lamps,tireSink.value,frontAxes)
   const blob=new T.Mesh(detailedContact?contactPlane:plane,detailedContact?shadow.clone():trafficShadow(weather,uniforms))
   if(detailedContact){
     blob.material.defines.CONTACT_GRID=1
     if(weather)blob.material.defines.ASTRA_WEATHER=1
-    blob.material.uniforms={brake,heights:{value:springs.wheelHeights},...uniforms,localLamp:{value:1}}
+    blob.material.uniforms={brake,heights:{value:springs.wheelHeights},tireSink,
+      frontAxes:{value:frontAxes},...uniforms,localLamp:{value:1}}
   }
   // The shared projector replaces the short rain-only pool when installed.
   lamps.local=blob.material.uniforms.localLamp
