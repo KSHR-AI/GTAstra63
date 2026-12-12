@@ -147,11 +147,18 @@ export function southScenery(scene,materials){
     const paint=colors[i%colors.length]
     const trim=[stone,0xdecfb4,0xc1b8a1,0xc9c0ae][i%4]
     const plinth=[0x867566,0x8e8170,0x77776e][i%3]
+    // Measure each reveal from its exposed face, including the projecting
+    // centre bay. Keep the bay edges between neighbouring window frames.
+    const baseFace=w/2+.08,sideFace=w/2+.035,bayFace=w/2+.34
+    const hasBay=i%3===1
     box(paint,x,y+(h-3)/2,z,w,h+3,d)
-    box(plinth,x,y+.47,z,w+.16,1.16,d+.16)
+    box(plinth,x,y+.47,z,2*baseFace,1.16,d+.16)
     for(const side of [-1,1]){
-      box(stone,x+side*(w/2-.18),y+h/2,z,.43,h,.1+d)
-      if(i%3===1)box(paint,x+side*(w/2-.07),y+h*.59,z,.82,h*.69,d*.46)
+      box(stone,x+side*(sideFace-.43/2),y+h/2,z,.43,h,.1+d)
+      if(hasBay){
+        const bottom=3.1,top=h-.3
+        box(paint,x+side*(bayFace-.82/2),y+(top+bottom)/2,z,.82,top-bottom,d*.41)
+      }
     }
     box(trim,x,y+h,z,w+.55,.42+.13*(i%3),d+.55)
     box(0x525450,x,y+h+.25,z,w-.28,.24,d-.2)
@@ -164,9 +171,11 @@ export function southScenery(scene,materials){
             const u=x+offset*w*.28,v=z+offset*d*.28
             const pane=floor===0&&offset===0?0x425851:((i+floor+offset)%3?glass:0x3e5966)
             const breadth=1.53+.23*((i+floor)%3)
-            const sill=offset===0&&i%3===1 ? 2.11 : breadth+.16
+            const centreBay=offset===0&&hasBay
+            const sill=centreBay ? 2.11 : breadth+.16
             opening(u,level,z+side*d/2,side>0?0:Math.PI,breadth,1.92,trim,pane)
-            opening(x+side*w/2,level,v,side*Math.PI/2,breadth,1.92,trim,pane)
+            const face=floor===0 ? baseFace : centreBay ? bayFace : sideFace
+            opening(x+side*face,level,v,side*Math.PI/2,breadth,1.92,trim,pane)
             const rearZ=side>0?5:4
             box(trim,u,level,z+side*(d/2+.064),.065,1.34,.043,rearZ)
             box(trim,u,level-.89,z+side*(d/2+.15),sill,.14,.29)
