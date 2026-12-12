@@ -73,7 +73,6 @@ for(const [i,v] of grid.entries()){
 }
 for(const [z,name] of southCrossings)street(name,(z===420?[-120,-60,0,30,60,120]:southStreets).map(x=>[x,z]))
 for(const x of southStreets)street(roads[x/60+4],[[x,288],...southCrossings.map(([z])=>[x,z])])
-street(waterworks.name,[[30,420],[30,432]],true)
 street('Promenade',[-288,...grid,288].map(x=>[x,-291]),true)
 street('Hyde Street Pier',[[0,-291],[0,-364]],true)
 export const driveLine=[],walkLine=[]
