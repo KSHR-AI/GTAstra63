@@ -352,8 +352,14 @@ export function person(variant=0) {
     const stagger=idle*restLead
     const sway=stride*(1-idle)
     const twist=wave*sway*.105+stagger*(.094+.023*Math.sin(time*1.5))*Math.max(0,1-Math.abs(turn))
+    // Transfer weight over the loaded shoe, then cross back through the
+    // center during flight. Leave shuffles and hand-authored poses alone.
+    const streetPose=!id && walking && !transfer && !root.userData.rail && !root.userData.firstPerson
+    const groundedStride=streetPose && !flight
+    const support=groundedStride?sway*Math.cos(cycle-stance*Math.PI):0
+    const shift=(.037-.017*run)*support
     hips.rotation.y=turn+twist
-    hips.position.x=-.009*stagger
+    hips.position.x=-.009*stagger+shift
     const hipTravel=.093*Math.sin(twist)
     const hipWidth=travel ? .093*Math.cos(twist) : .093
     const pivot=Math.sin(grade)*.65
@@ -378,6 +384,13 @@ export function person(variant=0) {
       leg.step=step
       leg.lift=stride*arc*arc*(.132+run*.295+sprint*.098)*(1.23-.8*swing)*(1-.47*across)
       leg.pitch=-arc*arc*stride*(.44+run*.78)*(1.19-swing)*(1-.66*across)
+      if(groundedStride){
+        // Fold the trailing leg, then bring it forward close to the road.
+        // Keep extra clearance on the uphill reach and at sprint speed.
+        const clearance=.125+.121*run+.104*sprint+.10*Math.max(0,incline)
+        leg.lift=stride*arc*arc*clearance*(1.35-.91*swing)
+        leg.pitch=stride*arc*arc*(-.48-.53*run+(.79+.41*run)*swing)
+      }
       // Takeoff predicts a distance along the stride. Apply that before
       // projecting onto the two local axes in first person.
       if(flight && travel)jump.pushOff(leg,actual)
@@ -395,6 +408,12 @@ export function person(variant=0) {
       if(!id)target=tracker.pivot(leg,target,dt,walking && !approach && !flight?.height)
       leg.forward=target-leg.s*hipTravel
       leg.lateral=leg.plantX-leg.s*hipWidth-hips.position.x
+      if(streetPose){
+        // Solve in the tracker heading so shifting the hips never moves
+        // the foot target, even while the body is turning under the player.
+        leg.forward+=hips.position.x*Math.sin(turn)
+        leg.lateral+=leg.s*.093*(1-Math.cos(twist))+hips.position.x*(1-Math.cos(turn))
+      }
       leg.roll=0
       if(tracker && root.userData.ground && (walking || contact?.progress<.1)){
         tracker.place(leg,target,root.userData.ground)
@@ -445,6 +464,7 @@ export function person(variant=0) {
       chest.rotation.x+=(1-forward)*(.09*run+.061*sprint)
       chest.rotation.z-=right*sway*(.044+.094*run)
     }
+    chest.rotation.z+=.036*support
     if(contact){
       const lean=smoothstep(contact.close,0,.32)*(1-smoothstep(contact.close,.58,.92))
       chest.rotation.z-=side*.279*lean
@@ -496,9 +516,9 @@ export function person(variant=0) {
       const angle=Math.atan2(step,drop)+knee
       thigh.rotation.set(jumping?(s>0?1.16:.06):angle,-twist-s*spread,tilt,'YZX')
       shin.rotation.x=jumping?-.94:-bend
-      if(travel){
-        // On a wide step, undo the bent knee and sideways tilt before
-        // fitting the shoe to the road. Pitch and tilt don't commute.
+      if(travel || streetPose){
+        // Undo shin bend and sideways tilt in reverse order before
+        // applying the road plane. The rotations do not commute.
         foot.rotation.set(bend-angle,0,-tilt,'XZY')
         foot.rotateX(solePitch).rotateZ(roll).rotateY(-s*balance*(s<0?.19:.072))
       }else if(tracker)foot.rotation.set(jumping?-.34:solePitch-angle+bend,-s*balance*(s<0?.19:.072),roll-tilt,'XZY')

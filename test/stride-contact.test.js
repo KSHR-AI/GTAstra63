@@ -6,6 +6,30 @@ import { createOnFoot } from '../src/on-foot.js'
 
 const sole=foot=>foot.localToWorld(new Vector3(0,-.086,-.05))
 
+test('the running swing clears the street with a lower arc than the sprint',()=>{
+  for(const grade of [-.24,0,.24]){
+    const peaks=[4.8,9].map(speed=>{
+      const player=person(), ground=(x,z)=>-grade*z
+      const feet=[-1,1].map(side=>player.getObjectByName('foot'+side))
+      player.userData.ground=ground
+      let peak=0
+      for(let i=0;i<120;i++){
+        player.position.z=-i*speed/60
+        player.position.y=ground(0,player.position.z)+.02
+        player.userData.animate(i/60,speed,false,false,grade)
+        if(i<30)continue
+        for(const foot of feet){
+          const point=sole(foot)
+          peak=Math.max(peak,point.y-ground(point.x,point.z))
+        }
+      }
+      return peak
+    })
+    assert.ok(peaks[0]>.15 && peaks[0]<.26)
+    assert.ok(peaks[1]>peaks[0]+.07 && peaks[1]<.37)
+  }
+})
+
 test('the lead shoe holds through push-off at different rates, speeds and grades',()=>{
   for(const grade of [-.3,0,.3])for(const hz of [30,60,120])for(const speed of [1.8,4.8,9]){
     const player=person()
