@@ -12,10 +12,6 @@ const pleats={
     [.293,1.76,-.081,1.15,.03,.012],[.335,2.43,.136,.68,.036,.012],
     [.356,.54,-.125,.79,.035,.011],[.197,-1.48,.107,1.4,.021,.011]
   ],
-  hood:[
-    [.48,1.44,-.043,1.51,.026,.009],[.536,1.66,.034,1.33,.019,.007],
-    [.574,2.14,.043,1.28,.024,.012],[.593,.83,-.043,1.16,.019,.009]
-  ],
   arm:[
     [-.149,1.61,-.131,1.1,.041,.009],[-.202,1.21,.078,1.34,.034,.012],
     [-.247,.93,-.056,1.46,.027,.013],[-.285,1.93,.047,1.2,.024,.009],
@@ -41,18 +37,19 @@ const pleats={
 // Reduce displacement at the ends of a dart as well as its width.
 const lobe=t=>Math.max(0,1-t*t)**2
 
-export function garment(node,rows,pattern=node.name.replace(/-?1$/,'')){
+export function garment(node,rows){
+  const pattern=node.name.replace(/-?1$/,'')
   const side=node.name.endsWith('-1')?-1:1
-  const torso=pattern==='chest', hood=pattern==='hood'
+  const torso=pattern==='chest'
   const sleeve=pattern==='arm' || pattern==='fore'
   const pants=pattern==='shin' || pattern==='thigh'
   const upper=pattern==='arm' || pattern==='thigh'
   // The columns on each side of a turned seam carry the needle groove,
   // folded cloth and topstitch. Continue the outseam through the knee.
-  const count=torso?36:hood?28:sleeve?20:22
-  const seams=torso?[4,14]:hood?[7]:sleeve?[side>0?3:7]:[side>0?3:8]
+  const count=torso?36:sleeve?20:22
+  const seams=torso?[4,14]:sleeve?[side>0?3:7]:[side>0?3:8]
   const columns=[]
-  const radius=torso?.21:hood?.16:.079
+  const radius=torso?.21:.079
   for(let j=0;j<count;j++){
     const angle=2*Math.PI*j/count
     if(seams.includes(j)){
@@ -65,9 +62,6 @@ export function garment(node,rows,pattern=node.name.replace(/-?1$/,'')){
   function ring([y,w,d,z=0,x=0,drape=0,light=1],crossSeam){
     const start=positions.length/3
     const edge=smoothstep(Math.min(y-first,last-y),0,.036)
-    const loose=hood?1-smoothstep(y,.435,.573):0
-    x-=.009*loose
-    z-=.014*loose
     // The outer seam follows the turn of the arm or leg. Measure from
     // elbow or knee so the panels match when the limb is extended.
     const joint=y+(upper?(sleeve?.306:.438):0)
@@ -79,7 +73,7 @@ export function garment(node,rows,pattern=node.name.replace(/-?1$/,'')){
       const u=Math.cos(angle),v=Math.sin(angle)
       const a=Math.atan2(v,side*u)
       const gather=Math.sin(3*a+8*y+side*.7)+.37*Math.sin(7*a-16*y+side)
-      let amount=drape*.115*gather,tone=lerp(1,light,hood?.64:.69),wear=0
+      let amount=drape*.115*gather,tone=lerp(1,light,.69),wear=0
       let lift=drape*.34*gather
       // Gather excess length at the ribbed waistband and wrist, keeping
       // the elbow and knee free of circumferential cuff wrinkles.
@@ -111,7 +105,7 @@ export function garment(node,rows,pattern=node.name.replace(/-?1$/,'')){
           // Dip the yoke towards the small of the back. The hood bears
           // down on the middle and the sling bears on the right shoulder.
           lift-=.024*v**4*smoothstep(y,.19,.377)*edge
-          const hoodShadow=smoothstep(y,.388,.457)*v**4
+          const hoodShadow=smoothstep(y,.29+.11*Math.abs(u),.378+.14*Math.abs(u))*v**3
           tone*=1-.71*hoodShadow
           const strap=px-(y-.242)*.59
           const pinch=Math.exp(-((strap/.046)**2))*smoothstep(y,.217,.315)
@@ -139,13 +133,6 @@ export function garment(node,rows,pattern=node.name.replace(/-?1$/,'')){
           tone*=1-.19*yoke
           wear+=.23*yoke
         }
-      }else if(hood){
-        // A broad V below the rolled lip with the lowest point slightly
-        // to the left of the strap. Keep the stitching on this fold.
-        const fall=Math.max(0,Math.sin(a-.109))**4
-        lift+=.023*loose+edge*(.009*u-.036*fall)
-        amount+=.0032*edge*(Math.sin(5*a-12*y)+Math.cos(7*a+19*y))
-        tone*=1-.27*loose
       }else{
         // Longitudinal drape between the seam and the centre panel. The
         // angular offset varies with distance from the bent joint.
@@ -211,14 +198,14 @@ export function garment(node,rows,pattern=node.name.replace(/-?1$/,'')){
   ring(rows[0])
   for(let i=1;i<rows.length;i++){
     const a=rows[i-1], b=rows[i]
-    const count=Math.max(1,Math.ceil((b[0]-a[0])/(hood?.008:torso?.011:.013)))
+    const count=Math.max(1,Math.ceil((b[0]-a[0])/(torso?.011:.013)))
     for(let j=1;j<count;j++){
       ring(Array.from({length:7},(_,k)=>{
         const fallback=k===6?1:0
         return lerp(a[k]??fallback,b[k]??fallback,j/count)
       }))
     }
-    if((torso && b[0]===.389) || (hood && b[0]===.505)){
+    if(torso && b[0]===.389){
       for(const k of [-1,0,1,2])ring([b[0]+(k-.5)*.003,...b.slice(1)],k)
     }else ring(b)
   }

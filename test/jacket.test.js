@@ -50,3 +50,24 @@ test('the jacket, sleeves and satchel stay in five indexed joint meshes',()=>{
   }
   assert.ok(triangles<=26500)
 })
+
+test('the open hood exposes its lining above the hanging cotton shell',()=>{
+  const chest=mesh(person(),'chest')
+  const {surface}=chest.geometry.attributes
+  const back=new Vector3(0,0,-1)
+  const ray=new Raycaster()
+  chest.updateWorldMatrix(true,false)
+  for(const x of [-.06,-.03,0,.03,.06]){
+    function sample(y,finish){
+      ray.set(new Vector3(x,y,1),back)
+      ray.ray.applyMatrix4(chest.matrixWorld)
+      const [hit]=ray.intersectObject(chest,false)
+      assert.ok(hit)
+      assert.equal(surface.getY(hit.face.a),Math.round(255*finish[1])/255)
+      return chest.worldToLocal(hit.point).z
+    }
+    const lining=sample(.56,surfaces.twill)
+    const shell=sample(.47,surfaces.cotton)
+    assert.ok(shell>lining+.015)
+  }
+})
