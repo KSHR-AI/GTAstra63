@@ -25,7 +25,7 @@ test('the padded hood covers the stock housing shoulders and the spokes cover th
         const hit=firstOpaque(point)
         assert.equal(hit.object,panel)
         assert.ok(hit.point.z>point.z)
-        assert.equal(panel.geometry.attributes.surface.getZ(hit.face.a),-1)
+        assert.equal(panel.geometry.attributes.surface.getZ(hit.face.a),variant===2?-1:-6)
       }
       for(const x of [.083,.117]){
         const spoke=wheel.localToWorld(new T.Vector3(x*side,0,.0055))
@@ -37,9 +37,10 @@ test('the padded hood covers the stock housing shoulders and the spokes cover th
   }
 })
 
-test('cockpit highlights use the moving cabin frame with no additional passes or texture maps',()=>{
+test('cockpit highlights retain the moving cabin frame and share one upholstery map',()=>{
   const cabin=new T.Group()
   const {object,update}=createCockpit()
+  let grain
   cabin.add(object)
   for(const variant of [0,1,2,0]){
     cabin.rotation.set(.11,variant*1.23,-.03)
@@ -49,8 +50,17 @@ test('cockpit highlights use the moving cabin frame with no additional passes or
     const shader={...T.ShaderLib.standard,uniforms:{}}
     panel.material.onBeforeCompile(shader)
     assert.equal(shader.uniforms.cabWorld.value,object.matrixWorld)
+    assert.equal(shader.uniforms.coupeCabin.value,variant===0)
     const samplers=source=>source.match(/uniform\s+sampler\w+\s+\w+/g)
-    assert.deepEqual(samplers(shader.fragmentShader),samplers(T.ShaderLib.standard.fragmentShader))
+    assert.deepEqual(samplers(shader.fragmentShader),[
+      'uniform sampler2D upholsteryMap',...samplers(T.ShaderLib.standard.fragmentShader)
+    ])
+    const map=shader.uniforms.upholsteryMap.value
+    grain??=map
+    assert.equal(map,grain)
+    assert.equal(map.image.data.byteLength,256*256*4)
+    assert.equal(map.generateMipmaps,true)
+    assert.equal(map.minFilter,T.LinearMipmapLinearFilter)
     const wheel=object.getObjectByName('Stitched steering rim')
     assert.equal(shader.uniforms.wheelUp.value.x,Math.sin(wheel.rotation.z))
     assert.equal(object.children.length,5)
