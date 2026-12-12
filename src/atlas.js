@@ -1,7 +1,6 @@
 import './atlas.css'
 import {cableStops} from './cable-line.js'
-import {directions,driveLine,instruction,landmarks,sights,walkLine,waypoint} from './navigation.js'
-import {standAt} from './lookout.js'
+import {atDestination,directions,driveLine,instruction,landmarks,sights,walkLine,waypoint} from './navigation.js'
 import {parkingSpots} from './vehicle-directory.js'
 
 const platforms=cableStops.map(s=>({...s,x:-1.28}))
@@ -204,6 +203,7 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
     const {cars,recent,ride,destination,position,inCar}=state()
     const vehicles=tab==='cars'
     list.classList.toggle('cars',vehicles)
+    list.classList.toggle('sights',tab==='sights')
     places=transit?platforms:tab==='sights'?sights:vehicles?parkingSpots(cars,recent,ride):landmarks.slice()
     const parked=cars[recent[0]]?.p
     if(parked&&tab==='places')places.push({name:'Last car',x:parked.x,z:parked.z,id:recent[0],walk:true})
@@ -214,7 +214,13 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
       badge.textContent=number(i)
       item.append(badge)
       if(vehicles)vehicleButton(item,place,position,inCar)
-      else item.append(place.name)
+      else if(place.detail){
+        const label=document.createElement('span'),detail=document.createElement('small')
+        label.textContent=place.name
+        detail.textContent=place.detail
+        label.append(detail)
+        item.append(label)
+      }else item.append(place.name)
       item.onclick=()=>select(place,i)
       list.append(item)
     }
@@ -253,27 +259,36 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
       list.children[i].focus()
     }
   }
-  function tick(p,yaw,ride,time){
+  function tick(p,yaw,ride,time,onFoot=!ride){
     if(ride && active?.id!==undefined && state().cars[active.id]===ride)reset()
     if(!active){
       if(!guidance.hidden&&time>=arrivedUntil)guidance.hidden=true
       return
     }
     if(!last||last.car!==!!ride)guide=directions(active,!!ride)
-    if(!last||last.car!==!!ride||Math.hypot(p.x-last.x,p.z-last.z)>.85){
+    // Update short walking legs before the player can overshoot a jamb.
+    const interval=route?.segments[0]?.cue ? .1 : .85
+    if(!last||last.car!==!!ride||Math.hypot(p.x-last.x,p.z-last.z)>interval){
       last={x:p.x,z:p.z,car:!!ride}
       route=guide(last)
     }
-    const arrived=active.stand ? !ride&&standAt(p)===active.stand :
-      Math.hypot(active.x-p.x,active.z-p.z)<(ride?6.5:4.3)&&!(ride&&route.segments.some(s=>s.walk))
-    const {symbol,text,meters}=instruction(route,ride?.a??yaw)
+    const arrived=atDestination(route,p,onFoot)
+    const {symbol,text,meters,angle}=instruction(route,ride?.a??yaw)
     function showText(selector,value){
       const el=guidance.querySelector(selector)
       if(el.textContent!==value)el.textContent=value
     }
-    showText('b',arrived?'✓':symbol)
+    const bearing=!arrived&&angle!==undefined
+    const arrow=guidance.querySelector('b')
+    arrow.classList.toggle('pointing',bearing)
+    if(bearing){
+      const rotation=Math.round(angle*180/Math.PI)+'deg'
+      if(arrow.style.getPropertyValue('--turn')!==rotation)arrow.style.setProperty('--turn',rotation)
+    }
+    showText('b',arrived?'✓':bearing?'':symbol)
     showText('span',arrived?active.name:text)
-    showText('small',arrived?'Arrived':distance(meters))
+    const remaining=bearing&&meters<1?'< 1 m':distance(meters)
+    showText('small',arrived?'Arrived':bearing?remaining+' · '+active.name:remaining)
     guidance.hidden=false
     if(arrived){
       active=route=null

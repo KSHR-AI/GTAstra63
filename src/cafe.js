@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {height} from './street-surface.js'
 import {staticView} from './visibility.js'
-import {cafeX,cafeY,cafeZ,threshold,cafeGround,doorAngle} from './cafe-layout.js'
+import {cafeX,cafeY,cafeZ,threshold,cafeGround,doorAngle,atCounter} from './cafe-layout.js'
 import {cafeKit} from './cafe-kit.js'
 import {cafeFacade} from './cafe-facade.js'
 import {cafeCounter} from './cafe-counter.js'
@@ -133,7 +133,7 @@ export function sunsetCoffee(scene){
     const distanceSq=(x-cafeX)**2+(z-cafeZ)**2
     glow.visible=night.value>.001 && distanceSq<92**2
     door.rotation.y=walker ? doorAngle(walker.x,walker.z):0
-    const near=walker && walker.x>=17.1 && walker.x<19.3 && Math.abs(walker.z-cafeZ)<2.1
+    const near=walker && atCounter(walker.x,walker.z)
     updateStaff.advance(t,near)
     scene.userData.baristaTime=staff.userData.baristaTime
   }
