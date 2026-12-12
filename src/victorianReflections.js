@@ -33,15 +33,12 @@ export function streetElevations(batches,sun) {
       const start=indices[k]
       normal.fromBufferAttribute(normals,start).transformDirection(matrix)
       if((side?normal.x:normal.z)*sign>=-.001) continue
-      let u=0,v=0
       for(let j=0;j<3;j++) {
         const id=indices[k+j],p=points[j].fromBufferAttribute(position,id).applyMatrix4(matrix)
         const x=p.x,z=p.z-60
         p.x=((side?z:x)/120+.5)*width
         p.y=((p.y-36)/32+strip)*row
         p.z=(side?x:z)*sign
-        u+=uv.getX(id)
-        v+=uv.getY(id)
       }
       const [a,b,c]=points
       const x1=b.x-a.x,y1=b.y-a.y,x2=c.x-a.x,y2=c.y-a.y
@@ -51,12 +48,14 @@ export function streetElevations(batches,sun) {
       const right=Math.min(width,Math.ceil(Math.max(a.x,b.x,c.x)))
       const bottom=Math.max(row*strip,Math.floor(Math.min(a.y,b.y,c.y)))
       const top=Math.min(row*(strip+1),Math.ceil(Math.max(a.y,b.y,c.y)))
-      const uvIndex=4*(Math.min(127,Math.floor(u*128/3))+128*Math.min(127,Math.floor((1-v/3)*128)))
+      // Interpolate the real atlas address on the projected triangle.
+      // Sampling the centroid alone would turn an entire row of siding
+      // into two solid patches separated by a diagonal.
+      const u=uv.getX(start)*128,v=(1-uv.getY(start))*128
+      const du=uv.getX(indices[k+1])*128-u,dv=(1-uv.getY(indices[k+1]))*128-v
+      const eu=uv.getX(indices[k+2])*128-u,ev=(1-uv.getY(indices[k+2]))*128-v
       color.fromBufferAttribute(tints,start)
       color.multiplyScalar(.32+Math.max(0,normal.dot(sun))).convertLinearToSRGB()
-      const r=Math.min(255,color.r*texels[uvIndex])
-      const g=Math.min(255,color.g*texels[uvIndex+1])
-      const blue=Math.min(255,color.b*texels[uvIndex+2])
       for(let y=bottom;y<top;y++) for(let x=left;x<right;x++) {
         const tx=x+.5-a.x,ty=y+.5-a.y
         const s=(tx*y2-ty*x2)/det,t=(ty*x1-tx*y1)/det
@@ -64,10 +63,13 @@ export function streetElevations(batches,sun) {
         const z=a.z+(b.z-a.z)*s+(c.z-a.z)*t
         const i=y*width+x
         if(depth[i]<=z) continue
+        const col=Math.min(127,Math.floor(u+du*s+eu*t))
+        const line=Math.min(127,Math.floor(v+dv*s+ev*t))
+        const sample=4*(col+128*line)
         depth[i]=z
-        bytes[i*4]=r
-        bytes[i*4+1]=g
-        bytes[i*4+2]=blue
+        bytes[i*4]=Math.min(255,color.r*texels[sample])
+        bytes[i*4+1]=Math.min(255,color.g*texels[sample+1])
+        bytes[i*4+2]=Math.min(255,color.b*texels[sample+2])
         bytes[i*4+3]=255
       }
     }

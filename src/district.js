@@ -16,8 +16,8 @@ export function seedDistrict({stress=false,touring=false,addCar,pedestrian,traff
    }
   }
   // Append new spots after the original district so old saves keep their car IDs.
-  addCar(-6.56,39,Math.PI,2,0x434a54)
-  addCar(-6.57,31,Math.PI,1,0xc5c1b3)
+  addCar(-6.56,45,Math.PI,2,0x5b6674)
+  addCar(-6.57,37,Math.PI,1,0xc5c1b3)
   addCar(6.55,23,0,0,0x304858)
   addCar(6.59,-30,0,1,0x681a26)
   pedestrian(-13.8,49.2,1,true)

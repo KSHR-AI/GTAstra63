@@ -5,6 +5,7 @@ import { createCornerDrive } from './corner-drive.js'
 import { createDrive, drive, recording, stress, corner } from './replay.js'
 import { frameStats, sustainedStats, resourceStats } from './performance.js'
 import { createPanel } from './recording-ui.js'
+import { environment } from './recording-device.js'
 import { referenceSettings } from './graphics.js'
 
 export { drive, recording }
@@ -103,19 +104,6 @@ export function createTrace({ player, camera, cars, seconds, scripted, circuit=f
         }
       })
     }
-  }
-}
-
-function environment(gl) {
-  const debug = gl.getExtension('WEBGL_debug_renderer_info')
-  return {
-    userAgent: navigator.userAgent, logicalCpus: navigator.hardwareConcurrency,
-    screen: [screen.width, screen.height], devicePixelRatio,
-    embedded: window.top !== window, secure: isSecureContext, isolated: window.crossOriginIsolated,
-    webgl: gl.getParameter(gl.VERSION),
-    renderer: gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER),
-    antialias: gl.getContextAttributes()?.antialias, webgpuExposed: !!navigator.gpu,
-    sharedArrayBufferExposed: typeof SharedArrayBuffer === 'function'
   }
 }
 

@@ -161,19 +161,22 @@ test('unrecognized and malformed report data cannot throw or masquerade as refer
   assert.equal(checkDrive({...report, warnings:['<img src=x onerror=alert(1)>']}).status, 'DIAGNOSTIC')
 })
 
-test('the portable companion keeps both reference launches and six opt-in local diagnostics', async () => {
+test('the portable companion keeps both reference launches and twelve opt-in local diagnostics', async () => {
   const {macCheckPage} = await import('../tools/portable.mjs')
   const page = await macCheckPage('0123456789abcdef')
   const script = page.match(/<script>([\s\S]*?)<\/script>/)[1]
   assert.doesNotThrow(() => new Script(script))
   const links = [...page.matchAll(/href="\.\/Grand Theft Astra 6\.3\.html\?([^"]+)"/g)].map(m => m[1].replaceAll('&amp;', '&'))
-  assert.equal(links.length, 8)
+  assert.equal(links.length, 14)
   for (const quality of ['max','air']) {
     const drive = 'replay=drive&reference&quality='+quality
     assert.ok(links.includes(drive))
     assert.ok(links.includes(drive+'&profile'))
     assert.ok(links.includes('replay=corner&reference&quality='+quality))
     assert.ok(links.includes('record&long&quality='+quality))
+    for (const route of ['hill','waterfront','downtown']) {
+      assert.ok(links.includes('replay='+route+'&reference&quality='+quality))
+    }
   }
   assert.doesNotMatch(page, /<script[^>]+src=|\.innerHTML\s*=|\.insertAdjacentHTML\s*\(/)
 })

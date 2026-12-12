@@ -105,7 +105,7 @@ export function roundedPanel(node,color,x,y,z,w,h,d,r,add,tilt=0){
 
 export function satchel(chest,{add,box,piping,shade,finish}) {
   finish('hide')
-  const leather=0x4b4038, edge=0x272627, brass=0xceab71
+  const leather=0x4f433c, edge=0x232327, brass=0xd8b477
   function panel(color,x,y,z,w,h,d,r) {
     finish(color===brass?'hardware':'hide')
     if(r<=.004) {
@@ -114,25 +114,27 @@ export function satchel(chest,{add,box,piping,shade,finish}) {
   }
   const path=points=>points.map(([x,y,z])=>[
     -.048+x*Math.cos(.42)-y*Math.sin(.42),.166+x*Math.sin(.42)+y*Math.cos(.42),.175+z])
-  panel(edge,0,0,0,.298,.226,.113,.028)
-  panel(leather,0,0,.037,.292,.214,.097,.024)
+  panel(edge,0,0,0,.292,.224,.109,.038)
+  panel(leather,0,0,.037,.285,.209,.097,.03)
   panel(edge,0,-.017,.075,.259,.148,.055,.017)
   // A soft envelope flap bows over its contents. Scuff exposed edges
   // while leaving the undercut around the fasteners dark.
   panel(0x332922,0,.021,.097,.277,.139,.018,.008)
   const face=[],triangles=[],wear=[]
-  const cols=20,rows=11
+  const cols=24,rows=14
   for(let j=0;j<=rows;j++){
     const v=j/rows
     for(let i=0;i<=cols;i++){
       const u=i/cols*2-1
       const dome=(1-u*u)*Math.sin(v*Math.PI)
       const roll=Math.sin(u*13+v*4)*Math.abs(u)**3
-      const crease=Math.exp(-(((v+.18*u-.66)/.11)**2))
+      const crease=Math.exp(-(((v+.19*u-.65)/.09)**2))
+      const scuff=(Math.sin(57*u+21*v)+Math.sin(16*v-u*9))*Math.abs(u)**5
+      const pinch=Math.exp(-(((Math.abs(u)-.81)/.101)**2))*(1-v)**3
       const y=-.042+.13*v-.005*(1-u*u)*(1-v)
-      const z=.107+.016*dome+.002*roll-.002*crease
+      const z=.107+.018*dome+.002*roll-.003*crease-.003*pinch+.0008*scuff
       face.push(...path([[u*.134*(1-.05*(1-v)**8),y,z]])[0])
-      wear.push(.82+.53*dome+.32*Math.abs(u)**8+.21*roll-.23*crease)
+      wear.push(.74+.61*dome+.65*Math.abs(u)**8+.21*roll-.31*crease+.26*scuff-.45*pinch)
       if(i && j){
         const k=j*(cols+1)+i
         triangles.push(k-cols-2,k-cols-1,k,k-cols-2,k,k-1)
@@ -145,17 +147,28 @@ export function satchel(chest,{add,box,piping,shade,finish}) {
   flap.setIndex(triangles)
   flap.computeVertexNormals()
   add(chest,shade(leather,1.17),flap)
-  panel(0x85654e,0,.082,.111,.253,.004,.005,.002)
+  // Sew the top fold just below the raised welt. Worn edge, channel
+  // and shadow fall within the same draw as the leather flap.
+  piping(chest,0x1d1c1b,.005,path([[-.13,.079,.11],[0,.084,.115],[.13,.079,.11]]))
+  piping(chest,0x876e55,.002,path([[-.13,.082,.112],[0,.087,.118],[.13,.082,.112]]))
   panel(edge,.128,.079,.041,.041,.072,.024,.005)
   panel(brass,.128,.093,.059,.056,.023,.013,.002)
   panel(edge,.128,.093,.063,.043,.012,.013,.002)
   panel(brass,-.132,.062,.082,.014,.021,.015,.003)
   panel(edge,-.134,.036,.09,.017,.049,.014,.003)
   panel(brass,-.134,.021,.1,.014,.009,.007,.003)
-  panel(brass,0,-.028,.116,.038,.009,.006,.002)
+  panel(0x302a26,0,-.026,.115,.045,.021,.007,.002)
+  panel(brass,0,-.024,.121,.035,.012,.006,.002)
+  // Zipper slider and tapered pull hang to one side of the bag.
+  finish('hardware')
+  piping(chest,brass,.003,path([[-.141,.068,.082],[-.157,.064,.09],
+    [-.161,.041,.09],[-.152,.04,.09],[-.143,.061,.085]]))
+  panel(0x54392a,-.161,.013,.091,.016,.064,.008,.004)
+  panel(brass,-.161,.026,.097,.009,.01,.005,.002)
   for(const s of [-1,1]){
     panel(edge,s*.109,-.049,.097,.021,.067,.019,.004)
     panel(0x6c5744,s*.144,.035,.051,.018,.081,.012,.004)
+    panel(0x392e27,s*.146,-.026,.033,.013,.089,.052,.006)
     panel(brass,s*.144,.03,.059,.009,.012,.005,.002)
     finish('hide')
     piping(chest,edge,.004,path([[s*.135,.06,.076],[s*.14,.01,.072],[s*.13,-.074,.068],[0,-.092,.069]]))
@@ -166,33 +179,55 @@ export function satchel(chest,{add,box,piping,shade,finish}) {
     piping(chest,0x19171a,.004,path([[s*.138,.064,.101],[s*.136,-.026,.104],[s*.114,-.043,.105],[0,-.047,.106]]))
   }
   finish('twill')
-  const strap=new T.CatmullRomCurve3([
-    [-.009,.246,.222],[.054,.324,.179],[.102,.42,.171],[.15,.498,.175],[.181,.542,.083]
-  ].map(p=>new T.Vector3(...p)))
-  const webbing=new T.TubeGeometry(strap,20,.036,8,false)
-  const pos=webbing.attributes.position
-  for(let i=0;i<pos.count;i++) {
-    const center=strap.getPointAt(Math.floor(i/9)/20)
-    pos.setZ(i,center.z+(pos.getZ(i)-center.z)*.36)
-  }
-  webbing.computeVertexNormals()
-  add(chest,edge,webbing)
-  piping(chest,edge,.027,[[.182,.534,.09],[.188,.537,.002],[.176,.505,-.097],
-    [.135,.456,-.151],[.058,.361,-.167],[-.017,.281,-.161],
-    [-.164,.161,-.102],[-.206,.122,.016],[-.191,.116,.151],[-.167,.109,.194]])
-  for(const s of [-1,1]){
-    piping(chest,0x4d4541,.002,pathOnStrap(s))
-  }
-  function pathOnStrap(s){
-    return [.1,.28,.46,.65,.81].map(t=>{
-      const p=strap.getPointAt(t)
-      return [p.x+s*.019,p.y-s*.011,p.z+.009]
-    })
-  }
+  webbing(chest,edge,add)
   finish('hardware')
-  box(chest,brass,.101,.404,.184,.075,.036,.016,-.49)
+  box(chest,brass,.101,.404,.184,.078,.039,.016,-.49)
   finish('twill')
-  box(chest,edge,.101,.404,.187,.06,.022,.016,-.49)
+  box(chest,edge,.101,.404,.187,.063,.027,.016,-.49)
+  finish('hardware')
+  box(chest,0x8c714e,.101,.404,.197,.065,.006,.005,-.49)
+}
+
+// Pad a flat sling around the shoulder. At the hip the guiding axis
+// turns to vertical, so the strap wraps over the ribs to meet the bag.
+function webbing(chest,color,add){
+  const strap=new T.CatmullRomCurve3([
+    [.019,.284,.227],[.055,.331,.19],[.102,.42,.171],[.15,.498,.172],
+    [.181,.539,.086],[.188,.54,.002],[.173,.511,-.098],
+    [.135,.456,-.152],[.058,.361,-.177],[-.017,.281,-.164],
+    [-.162,.161,-.11],[-.209,.122,.011],[-.198,.116,.133],[-.166,.109,.196]
+  ].map(p=>new T.Vector3(...p)))
+  const section=[
+    [-1,0,.6],[-.94,.006,.98],[-.86,.007,1.7],[-.77,.006,.67],
+    [-.69,.009,1.14],[0,.011,1.42],[.69,.009,1.04],[.77,.006,.67],
+    [.86,.007,1.7],[.94,.006,.98],[1,0,.6],[.91,-.006,.45],[-.91,-.006,.45]
+  ]
+  const pos=[],tone=[],indices=[],n=section.length
+  const guide=new T.Vector3(),normal=new T.Vector3(),point=new T.Vector3()
+  for(let i=0;i<=40;i++){
+    const t=i/40,p=strap.getPoint(t),tangent=strap.getTangent(t)
+    const side=T.MathUtils.smoothstep(t,.65,.88)
+    guide.set(1-side,-.54-.46*side+.41*Math.sin(t*Math.PI)**4,0)
+    guide.addScaledVector(tangent,-guide.dot(tangent)).normalize()
+    normal.crossVectors(guide,tangent)
+    const width=.029+.007*T.MathUtils.smoothstep(t,.04,.16)-.008*side
+    for(let j=0;j<n;j++){
+      const [u,d,light]=section[j]
+      point.copy(p).addScaledVector(guide,u*width).addScaledVector(normal,d)
+      pos.push(point.x,point.y,point.z)
+      tone.push(light*(1+.14*Math.cos(30*t)))
+      if(i){
+        const a=i*n+j,b=i*n+(j+1)%n
+        indices.push(a-n,b-n,b,a-n,b,a)
+      }
+    }
+  }
+  const g=new T.BufferGeometry()
+  g.setAttribute('position',new T.Float32BufferAttribute(pos,3))
+  g.setAttribute('intensity',new T.Float32BufferAttribute(tone,1))
+  g.setIndex(indices)
+  g.computeVertexNormals()
+  add(chest,color,g)
 }
 
 // The last is wider at the ball of the foot. Pinch the inner arch, flatten

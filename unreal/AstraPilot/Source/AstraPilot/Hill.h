@@ -9,7 +9,7 @@ namespace Hill
     constexpr double Rows[] = {-300, -285, -250, -230, -190, -170, -130, -110,
                                -70, -50, -10, 10, 50, 70, 110, 130, 170};
     constexpr double Elevations[] = {0, 0, 1.5, 2, 7, 8, 15, 16, 25, 26, 37,
-                                     38, 50, 51.4, 50, 49, 42};
+                                     38, 49.9, 53.78, 51.42, 49, 42};
     constexpr double Columns[] = {-120, -60, 0, 60, 120};
     constexpr double Ridge[] = {.88, .98, 1, .94, .8};
 

@@ -64,6 +64,12 @@ function spatialIndex() {
 const distance2 = (a,b) => (a.x-b.x)**2 + (a.z-b.z)**2
 const axisName = horizontal => horizontal ? 'east' : 'north'
 
+// Signed yaw from the walker's forward axis. Limit the head turn so a
+// vehicle passing close by doesn't make the pedestrian look backwards.
+function lookToward(n,ahead,offset) {
+  return clamp(Math.atan2((n.alongX ? -1 : 1)*n.dir*offset,ahead),-.96,.96)
+}
+
 function approachingPerson(point,car,person) {
   const d = gap(person.x+car.p.x-point.x,person.z+car.p.z-point.z,car)
   return d<1.38 && d<clearance(person,car)
@@ -201,6 +207,7 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
     // occupy a walker's starting point, so let them start at the curb.
     for (const n of crowd) {
       n.facing = n.curbAt = n.pauseAt = n.resumeAt = n.turnUntil = undefined
+      n.walkSpeed = n.clearAfter = n.stepUntil = n.stepAside = undefined
       n.evade = n.look = 0
       n.obj.userData.ground = ground
       if (n.p.z>278) n.p.z -= 556
@@ -348,20 +355,24 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
     const variation = (Math.imul(i+1+(seed|0),2654435761)>>>0)/4294967296
     const pace = (route ? 1.04 : 1.32) + .36*variation
     let target = home, wait = false, oncoming = false, glance = 0
+    let limit = Infinity, focus = Infinity
     const crosswalk = route ? Infinity : (street(p[axis])-p[axis])*n.dir
     // Start looking before reaching the curb, alternating sides while
     // waiting. No extra delays are imposed on a crossing already in use.
     if (crosswalk>=8.4 && crosswalk<11.4 && Math.abs(ix)<=240 && Math.abs(iz)<=240) {
       n.curbAt ??= time
-      const scan = (time-n.curbAt)%4
+      const scan = (time-n.curbAt)%(4.2+2.6*variation)
       if (scan<1.5) glance = .93*Math.sin(scan*Math.PI*2/1.5)
-    } else n.curbAt = undefined
+    } else n.curbAt = n.clearAfter = undefined
     const atCurb = n.curbAt!==undefined && crosswalk<8.65
-    if (atCurb) {
+    if (n.curbAt!==undefined) {
       // Start only if there's enough green and clearance time left to
       // reach the far curb. Once committed, finish even if the light changes.
-      wait = time-n.curbAt<1.3 || signalPhase(time,ix,iz)!==axisName(n.alongX) ||
-        phaseTime(time,ix,iz)%20 + 17/pace > 19
+      const red = signalPhase(time,ix,iz)!==axisName(n.alongX) || phaseTime(time,ix,iz)%20 + 17/pace > 19
+      if (red) limit = Math.sqrt(4*Math.max(0,crosswalk-8.61))
+      wait = atCurb && (red || time-n.curbAt<1.3)
+    }
+    if (atCurb) {
       const lateral = n.alongX ? vz : vx
       if (ride && Math.abs(lateral)>.1) {
         const arrival = (p[side]-ride.p[side])/lateral
@@ -399,22 +410,64 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
       const look = route?.kind==='promenade' ? -1 : toward
       glance = look*(n.alongX ? -n.dir : n.dir)*Math.sin(Math.PI*(n.resumeAt-time)/(1.6+1.4*variation))
     }
+    // Commit to one passing side until shoulders clear, even if the
+    // player moves a few centimetres either way across the walker's path.
     if (person && distance2(p,person)<6) {
-      target = home + (person[side]>home ? -1.15 : 1.15)
-      if (distance2(p,person)<.85 && (person[axis]-p[axis])*n.dir>0) wait = true
+      const ahead = (person[axis]-p[axis])*n.dir
+      if (ahead>0) {
+        glance = lookToward(n,ahead,person[side]-p[side])
+        focus = distance2(p,person)
+        if (focus<.85) wait = true
+      }
+      const shift = person[side]-home
+      if (Math.abs(shift)<1.15 && ahead>-.45) {
+        // Reconsider only if the player actually steps into the chosen
+        // gap. When already alongside, keep moving away from their shoulder.
+        if (!(time<n.stepUntil) || Math.abs(n.stepAside-shift)<.93) {
+          const from = ahead>.95 ? home : p[side]
+          const pass = person[side]>from ? -1.15 : 1.15
+          n.stepAside = pass + (pass*shift>0 ? shift : 0)
+        }
+        n.stepUntil = time+.4
+      }
     }
-    const nearby = grid.near(p.x,p.z,atCurb ? 23 : 7)
+    const nearby = grid.near(p.x,p.z,atCurb ? 23 : 12)
     for (const other of nearby) {
       if (other===n) continue
       const ahead = (other.p[axis]-p[axis])*n.dir
       const offset = other.p[side]-p[side]
-      if (atCurb && ahead>0 && ahead<16 && other.auto) {
-        const lateral = (n.alongX ? -Math.cos(other.a) : Math.sin(other.a))*(other.velocity ?? other.auto)
-        if (offset*lateral<0 && Math.abs(offset)<2.4*Math.abs(lateral)) wait = true
+      if (other.auto || other===ride) {
+        const speed = other.velocity ?? other.auto
+        const x = other===ride ? vx : Math.sin(other.a)*speed
+        const z = other===ride ? vz : -Math.cos(other.a)*speed
+        const lateral = n.alongX ? z : x, along = n.dir*(n.alongX ? x : z)
+        if (atCurb && other.auto && ahead>0 && ahead<16 && offset*lateral<0 && Math.abs(offset)<2.4*Math.abs(lateral)) wait = true
+        const range = ahead*ahead+offset*offset
+        // Complete the first left/right check before tracking a real car.
+        if (!n.panic && !rest && ahead>0 && range<(atCurb ? 324 : 144) && range<focus &&
+            ahead*along+offset*lateral<0 && (n.curbAt===undefined || time-n.curbAt>1.5)) {
+          glance = lookToward(n,ahead,offset)
+          focus = range
+        }
+        // Give a close, parallel pass a little extra clearance. Keep
+        // walking and ease back onto the usual line behind the car.
+        if (!route && !n.panic && !rest && along< -4 && Math.abs(lateral)<1.5 &&
+            ahead>0 && ahead< -along && Math.abs(other.p[side]-home)<3.5 && Math.abs(offset)>2.25) {
+          n.stepAside = -.62*Math.sign(offset)
+          n.stepUntil = time+.4
+        }
       }
       if (other.dir!==undefined) {
         if (!!other.alongX===n.alongX) {
-          if (ahead>0 && ahead<.95 && Math.abs(offset)<.78) wait = true
+          if (ahead>0 && ahead<3 && Math.abs(offset)<.78) {
+            if (n.dir===other.dir && !n.panic) {
+              // Match the leader's actual stride at a metre of separation.
+              // A hard distance threshold makes a faster follower alternate
+              // between full speed and idle every few frames.
+              const follow = (other.walkSpeed ?? pace)+1.5*(ahead-1.08)
+              limit = Math.min(limit,Math.max(0,follow),Math.max(0,(ahead-.8)/dt))
+            } else if (ahead<.95) wait = true
+          }
           if (n.dir!==other.dir && ahead> -1.2 && ahead<2.8 && Math.abs(offset)<2.8) oncoming = true
           if (n.dir===other.dir && time<other.resumeAt && ahead> -1 && ahead<3 && Math.abs(offset)<1.6) {
             target = home + (home<other.p[side] ? -1.12 : 1.12)
@@ -435,6 +488,11 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
         if ((target-road)*toward>13.5 || (target-road)*toward<8.15) target -= 2*shift
       }
     }
+    if (atCurb && !n.panic) {
+      if (wait) n.clearAfter = time+.12+.24*variation
+      else if (time<n.clearAfter) wait = true
+    }
+    if (!n.panic && time<n.stepUntil && target===home) target += n.stepAside
     // Opposing walkers can wind up on the same side of a parked car.
     // Let the one with space on their side step further out until clear.
     if (oncoming && !n.evade && (target-home)*n.dir>=0) {
@@ -450,7 +508,8 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
     const drift = speed*n.dir*tangent/Math.hypot(1,tangent)
     const maxSide = speed*(route ? .98 : .86)
     const sideways = clamp(drift+(target-p[side])*2.4,-maxSide,maxSide)
-    const forward = wait ? 0 : n.dir*Math.sqrt(Math.max(0,speed*speed-sideways*sideways))
+    if (!route && !n.panic) limit = Math.min(limit,(n.walkSpeed ?? pace)+3.6*dt)
+    const forward = wait ? 0 : n.dir*Math.min(limit,Math.sqrt(Math.max(0,speed*speed-sideways*sideways)))
     next[axis] = p[axis]+forward*dt
     next[side] = p[side]+sideways*dt
     // At a bumper the diagonal step may be blocked even when there is
@@ -464,12 +523,14 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
       }
     }
     const dx = next.x-p.x, dz = next.z-p.z
+    n.walkSpeed = Math.abs(next[axis]-p[axis])/dt
     p.x += dx
     p.z += dz
     p.y = ground(p.x,p.z)+.02
     const heading = n.alongX ? Math.atan2(-n.dir,-n.dir*tangent) : Math.atan2(-n.dir*tangent,-n.dir)
     n.look ??= 0
-    n.look += (glance-n.look)*(1-Math.exp(-13*dt))
+    // Track a passing car promptly, then settle back to centre over a stride.
+    n.look += (glance-n.look)*(1-Math.exp(-(glance ? 13 : 5)*dt))
     poseWalker(n,dt,time+variation*4,dx,dz,heading,n.look,distance2(p,eye))
   }
 

@@ -91,6 +91,7 @@ class Part {
     g.setAttribute('position',new T.Float32BufferAttribute(this.positions,3))
     g.setAttribute('color',new T.Float32BufferAttribute(this.colors,3))
     g.setAttribute('finish',new T.Float32BufferAttribute(this.finishes,3))
+    if(this.uv) g.setAttribute('uv',new T.Float32BufferAttribute(this.uv,2))
     g.setIndex(this.indices)
     g.computeVertexNormals()
     return g
@@ -204,6 +205,21 @@ function sidePanel(part,s,cuts,detail,shape) {
     return [...side,[s*(w-.012),h+.033,z],[s*(w-.053),h+.06,z],[s*end,h+.075,z]]
   })
   part.patch(enamel,rows,s<0)
+  if(detail && shape.coupe) {
+    // A folded hem along each door edge turns the reflection down into
+    // the narrow rubber seal. The door's half stays on its hinge.
+    for(const edge of [rows[0],rows.at(-1)]) {
+      const z=edge[0][2]
+      if(Math.min(Math.abs(z-doorFront),Math.abs(z-doorRear))>.006)continue
+      const inward=edge===rows[0]?1:-1
+      const folded=edge.map(([x,y,z],i)=>{
+        const fall=T.MathUtils.smoothstep(i,5,9)
+        return [x-s*.006*(1-fall),y-.006*fall,z-inward*.002]
+      })
+      part.patch(shadowPaint,[edge,folded],s*inward>0)
+      part.patch(rubber,[folded,folded.map(([x,y,z])=>[x-s*.005,y-.004,z-inward*.002])],s*inward>0)
+    }
+  }
 }
 function sides(part,s,detail,shape) {
   const {shoulder,sideX,coupe,wagon}=shape
@@ -344,11 +360,13 @@ function canopy(body,panes,doors,windows,shape,detail) {
   for(const [z0,z1,dir] of [[doorFront,roofStart,-1],[rear,roofEnd,1]]) {
     const screen=(u,t)=>{
       const z=mix(z0,z1,t),y=mix(shoulder(z)+.075,top,t)
-      return [u*glassX(t,z),y+crown(u)*(mix(.026,.079,t)+.017*Math.sin(pi*t)),
-        z+dir*.044*crown(u)*Math.sin(pi*t)]
+      const curved=coupe && dir>0
+      return [u*glassX(t,z),y+crown(u)*(mix(.026,.079,t)+(curved ? .035 : .017)*Math.sin(pi*t)),
+        z+dir*(curved ? .073 : .044)*crown(u)*Math.sin(pi*t)]
     }
+    const segments=detail?7:1
     const sheet=(part,mat,a,b,l=-1,r=1)=>part.patch(mat,
-      steps(detail && b-a>.5 ? 7:1,v=>steps(Math.abs(r-l)<.08?1:n,t=>screen(mix(l,r,t),mix(a,b,v)))))
+      steps(b-a>.5 ? segments:1,v=>steps(Math.abs(r-l)<.08?1:n,t=>screen(mix(l,r,t),mix(a,b,v)))))
     sheet(body,trim,0,.039)
     sheet(body,trim,.962,1)
     for(const side of [-1,1]) {
@@ -356,19 +374,25 @@ function canopy(body,panes,doors,windows,shape,detail) {
       sheet(body,alloy,.039,.962,side*.966,side*.978)
       sheet(body,trim,.039,.962,side*.978,side)
     }
+    const start=panes.positions.length/3
     sheet(panes,glass,.039,.962,-.954,.954)
     if(detail) {
-      // Lift the rear slats above the curved glazing so they remain visible
-      // at shallow angles.
-      if(dir>0 && coupe) for(let i=0;i<14;i++) {
-        const t=.083+i*.065
-        const edge=(v,rise,offset)=>steps(n,u=>{
-          const [x,y,z]=screen(.954*(u*2-1),v)
-          return [x,y+rise,z+offset]
-        })
-        const lip=edge(t,.01,.008)
-        body.patch(graphite,[lip,edge(t+.008,.007,.004)])
-        body.patch(trim,[edge(t-.003,.007,.006),lip])
+      // Give only the backlight the full UV rectangle. This keeps the
+      // heated traces on the curved glass, with no floating strips.
+      if(dir>0 && coupe) {
+        panes.uv=new Float32Array(2*panes.positions.length/3)
+        for(let i=start;i<panes.positions.length/3;i++){
+          panes.uv[i*2]=(i-start)%(n+1)/n
+          panes.uv[i*2+1]=Math.floor((i-start)/(n+1))/segments
+        }
+        for(const pane of windows.values())pane.uv=new Float32Array(2*pane.positions.length/3)
+        // Recessed parcel shelf and two inset speaker grilles behind the
+        // rear seats, visible through the clear part of the backlight.
+        body.box(trim,0,.807,1.297,1.487,.093,.451,.018)
+        for(const s of [-1,1]) {
+          body.box(graphite,s*.424,.855,1.285,.302,.012,.192,.004)
+          body.box(black,s*.424,.862,1.285,.281,.005,.169)
+        }
       }
       if(dir>0 && wagon) {
         body.patch(trim,steps(9,t=>[0,.028].map(h=>{
@@ -451,7 +475,9 @@ function doorPanel(door,s,detail,shape) {
   if(!detail)return
   const front=cuts[0][0],rear=cuts.at(-1)[0]
   door.patch(shadowPaint,cuts.map(([z,y])=>[[s*sideX(z,y),y,z],[s*.778,y,z]]))
-  door.patch(trim,cuts.map(([z])=>[[s*.804,shoulder(z)+.075,z],[s*.777,.857,z]]))
+  // Matte interior weatherstrip. The exterior chrome is a separate strip
+  // above it and should not send the sun directly through the back window.
+  door.patch(coupe?rubber:trim,cuts.map(([z])=>[[s*.804,shoulder(z)+.075,z],[s*.777,.857,z]]))
   for(const z of [front,rear]) {
     const h=shoulder(z),w=sideX(z,h)
     const outline=steps(6,t=>{
@@ -592,9 +618,15 @@ function rearTrim(body) {
   ]),true)
   const sections=[[-.897,-.116],[-.89,-.042],[-.876,-.015],[-.84,-.006],[-.7,0],
     [0,.009],[.7,0],[.84,-.006],[.876,-.015],[.89,-.042],[.897,-.116]]
-  const profile=[[.387,2.184],[.387,2.234],[.397,2.25],[.413,2.253],
-    [.455,2.254],[.469,2.251],[.477,2.239],[.478,2.179]]
+  const profile=[[.366,2.184],[.366,2.234],[.377,2.25],[.392,2.253],
+    [.458,2.254],[.469,2.251],[.477,2.239],[.478,2.179]]
   body.patch(chrome,sections.map(([x,z])=>profile.map(([h,d])=>[x,h,d+z])),true)
+  // A recessed rubber strip between the apron and the rolled bright edge.
+  body.patch(rubber,sections.map(([x,z])=>[[x,.476,2.221+z],[x,.49,2.214+z]]),true)
+  for(const side of [-1,1]) {
+    // Flanged openings frame the exhaust tips where they leave the valance.
+    body.lathe(side*.648,.285,2.187,[[.019,.084],[.036,.079,rubber],[.04,.068,black]],20,true)
+  }
   const spoiler=[[-.886,.48],[-.86,.88],[-.8,1],[-.45,1],[0,1],[.45,1],[.8,1],[.86,.88],[.886,.48]]
   const blade=[[.921,2.031],[.947,2.033],[.975,2.088],[.991,2.169],
     [.988,2.195],[.979,2.203],[.933,2.193],[.923,2.182],[.921,2.031]]
@@ -621,17 +653,17 @@ function tailLights(body,s) {
     }
     return [...rim,rim[0]]
   }
-  const edge=ring(.004,2.239),lip=ring(.01,2.239)
+  const edge=ring(.003,2.24),lip=ring(.01,2.241)
   body.patch(trim,[ring(0,2.196),edge])
   body.patch(graphite,[edge,lip])
   body.patch(black,[lip,ring(.011,2.204)])
   for(let i=0;i<3;i++) {
     const x=s*(.359+i*.18)
     body.box(black,x,.617,2.201,.179,.209,.024,.009)
-    body.box(ruby,x,.617,2.213,.171,.197,.025,.009)
+    body.box(ruby,x,.617,2.213,.168,.19,.025,.009)
     body.patch(red,steps(6,v=>steps(6,u=>{
       const a=2*u-1,b=2*v-1
-      return [x+.077*a,.617+.083*b,2.226+.012*(1-a*a)*(1-b*b)]
+      return [x+.075*a,.617+.083*b,2.226+.011*(1-a*a)*(1-b*b)]
     })))
     for(const h of [.627,.559])body.box(ruby,x,h,2.232,.15,.004,.014)
   }

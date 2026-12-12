@@ -1,5 +1,6 @@
 import { createDrive } from '../src/replay.js'
 import { cornerSpawn, createCornerDrive } from '../src/corner-drive.js'
+import { cameraPath, cameraTitles } from '../src/camera-path.js'
 import { readProfile } from './profile-analysis.mjs'
 import { frameStats, sustainedStats } from '../src/performance.js'
 
@@ -125,41 +126,92 @@ function checkHill(driving, poses, failures, smoke) {
   }
 }
 
+// A camera path follows elapsed time. Derive the expected sample frames from
+// the raw intervals and check the horizontal route without importing the city.
+function checkCamera(report, result, seconds) {
+  const { route, frames, cameraSamples, intervalsMs, settings, quality, width, height } = report
+  const { missing, diagnostic } = result
+  if (report.type !== 'camera' || report.seconds !== seconds || typeof report.smoke !== 'boolean' ||
+      report.accelerated !== false || 'steps' in report || 'frameSteps' in report || 'inputs' in report ||
+      'renderProfile' in report || !Array.isArray(cameraSamples) || !cameraSamples.length) {
+    missing.push('invalid camera report')
+    return
+  }
+  if (!Array.isArray(settings) || settings[0]?.frame !== 0 || settings.at(-1)?.quality !== quality ||
+      settings.at(-1).width !== width || settings.at(-1).height !== height ||
+      settings.some((s,i) => !count(s?.frame) || s.frame > frames || (i && s.frame <= settings[i-1].frame) ||
+        !['air','max'].includes(s.quality) || !count(s.width) || !s.width || !count(s.height) || !s.height ||
+        !array(s.viewport,2) || s.viewport.some(n => n <= 0) || typeof s.fixedBuffer !== 'boolean')) {
+    missing.push('invalid camera settings')
+    return
+  }
+  if (!settings[0].fixedBuffer) diagnostic.push('window-sized camera view')
+  if (settings.length > 1) diagnostic.push('camera settings changed')
+  const end = seconds * 1000
+  let elapsed = 0, lastSecond, index = 0
+  for (let frame = 0; frame <= frames; frame++) {
+    if (frame) elapsed += intervalsMs[frame-1]
+    const second = Math.floor((elapsed + 1e-6) / 1000)
+    if (frame < frames && second === lastSecond) continue
+    lastSecond = second
+    const sample = cameraSamples[index++]
+    const expected = cameraPath(route, Math.min(1,elapsed/end), () => 0)
+    const axes = route === 'waterfront' ? [0,1,2] : [0,2]
+    if (sample?.frame !== frame || !array(sample.position,3) || !array(sample.target,3) ||
+        !finite(sample.fov) || sample.fov <= 0 || sample.fov >= 180 || !finite(sample.aspect) || sample.aspect <= 0 ||
+        axes.some(k => Math.abs(sample.position[k]-expected.position[k]) > 1e-5 ||
+          Math.abs(sample.target[k]-expected.target[k]) > 1e-5)) {
+      missing.push('camera sample or route mismatch')
+      return
+    }
+  }
+  if (index !== cameraSamples.length || elapsed < end-1e-6 || elapsed-intervalsMs.at(-1) >= end+1e-6) {
+    missing.push('camera duration or sample count mismatch')
+    return
+  }
+  result.camera = { samples:index, elapsedMs:elapsed, fixedBuffer:settings[0].fixedBuffer }
+}
+
 export function checkDrive(report) {
   const missing = [], diagnostic = [], failures = [], timing = []
   const result = { missing, diagnostic, failures, timing }
-  if (report?.schema !== 1 || !['drive','corner','live'].includes(report.route) ||
+  const camera = typeof report?.route === 'string' && Object.hasOwn(cameraTitles, report.route)
+  if (report?.schema !== 1 || (!camera && (!['drive','corner','live'].includes(report.route) ||
+      report.type === 'camera' || Object.hasOwn(report,'cameraSamples'))) ||
       typeof report.quality !== 'string' || !Object.hasOwn(profiles, report.quality)) {
-    missing.push('expected a schema 1 Air or Max drive, corner or live report')
+    missing.push('expected a schema 1 Air or Max drive, corner, camera or live report')
     return { ...result, status: 'INCOMPLETE' }
   }
   const { quality, device, notes, settings, intervalsMs, frameSteps, frames, steps, build } = report
   const target = profiles[quality]
   const { route } = report
   const long = route === 'live' && report.seconds === 1800
-  const durationSec = report.smoke === true ? 8 : long ? 1800 : route === 'corner' ? 90 : 60
+  const durationSec = report.smoke === true ? 8 : camera ? 180 : long ? 1800 : route === 'corner' ? 90 : 60
   result.quality = quality
   result.build = filled(build) ? build : null
   result.route = route
   result.kind = long ? 'sustained' : route
+  if (camera) diagnostic.push('scripted camera comparison')
   if (route === 'corner') diagnostic.push('corner loop')
   if (route === 'live') diagnostic.push('live controls')
   const profiled = Object.hasOwn(report, 'renderProfile') ||
     (Array.isArray(report.warnings) && report.warnings.includes('Render profiling enabled'))
-  if (profiled) {
+  if (profiled && !camera) {
     result.kind = 'profile'
     diagnostic.push('render profiling enabled')
     result.profile = readProfile(report.renderProfile, frames)
     if (!result.profile) missing.push('incomplete render profile')
   }
-  if (report.stepHz !== 60 || steps !== durationSec * 60 || report.seconds !== durationSec) {
-    missing.push('incomplete simulation')
-  } else result.maxTireGapM = checkRoute(report, result)
+  if (!camera) {
+    if (report.stepHz !== 60 || steps !== durationSec * 60 || report.seconds !== durationSec) {
+      missing.push('incomplete simulation')
+    } else result.maxTireGapM = checkRoute(report, result)
+  }
   if (report.smoke !== false || report.accelerated !== false) diagnostic.push('smoke or stepped run')
   if (report.actors !== 1 || report.trafficSeed !== 630) diagnostic.push('non-reference traffic')
   if (report.width !== target.width || report.height !== target.height) diagnostic.push('non-reference buffer')
-  if (!Array.isArray(settings) || settings.length !== 1 || settings[0]?.quality !== quality ||
-      settings[0].width !== report.width || settings[0].height !== report.height) missing.push('unstable or missing settings')
+  if (!camera && (!Array.isArray(settings) || settings.length !== 1 || settings[0]?.quality !== quality ||
+      settings[0].width !== report.width || settings[0].height !== report.height)) missing.push('unstable or missing settings')
   if (!Array.isArray(report.warnings) || report.warnings.length > 32 || !report.warnings.every(filled)) {
     missing.push('missing or invalid warning list')
   }
@@ -180,16 +232,18 @@ export function checkDrive(report) {
   if (report.synthetic || device?.synthetic || (typeof notes?.notes === 'string' && /synthetic|simulated|mock run/i.test(notes.notes))) {
     diagnostic.push('synthetic run')
   }
-  if (!['machine','display','power','software'].every(field => filled(notes?.[field]))) missing.push('missing Mac test notes')
-  else if (!/M5/i.test(notes.machine) || !new RegExp(quality, 'i').test(notes.machine) ||
-           !/\d+\s*GB/i.test(notes.machine)) diagnostic.push('check Mac model, profile and RAM')
+  const deviceNotes = ['machine','display','power','software'].every(field => filled(notes?.[field]))
+  if (deviceNotes && (!/M5/i.test(notes.machine) || !new RegExp(quality, 'i').test(notes.machine) ||
+      !/\d+\s*GB/i.test(notes.machine))) diagnostic.push('check Mac model, profile and RAM')
 
   if (report.timingSource !== 'requestAnimationFrame' || !Number.isSafeInteger(frames) || frames < 1 || frames > 1000000 ||
-      !array(intervalsMs, frames) || intervalsMs.some(ms => ms < 0) || !array(frameSteps, frames) ||
-      frameSteps.at(-1) !== steps || frameSteps.some((s,i) => !Number.isInteger(s) || s < 1 || s < frameSteps[i-1])) {
+      !array(intervalsMs, frames) || intervalsMs.some(ms => ms < 0) ||
+      (!camera && (!array(frameSteps, frames) || frameSteps.at(-1) !== steps ||
+        frameSteps.some((s,i) => !Number.isInteger(s) || s < 1 || s < frameSteps[i-1])))) {
     missing.push('incomplete callback data')
   } else {
     const duration = intervalsMs.reduce((sum, ms) => sum + ms, 0)
+    if (camera) checkCamera(report, result, durationSec)
     if (!finite(report.elapsedMs) || Math.abs(duration - report.elapsedMs) > frames * .000006) missing.push('elapsed time mismatch')
     if (duration < durationSec * 1000 - 1000) diagnostic.push('short wall time')
     if (long) {
@@ -203,12 +257,18 @@ export function checkDrive(report) {
     for (const key of ['medianMs','p95ms','p99ms','worstMs']) {
       if (!finite(report[key]) || Math.abs(report[key] - stats[key]) > .000006) missing.push(key + ' mismatch')
     }
+    if (camera && (report.medianFps !== stats.medianFps || report.stallsOver100ms !== stats.stallsOver100ms)) {
+      missing.push('camera callback summary mismatch')
+    }
     if (!finite(stats.medianFps) || !finite(duration)) missing.push('invalid interval data')
     if (Math.round(stats.medianFps) < target.fps) timing.push('median below target')
     for (const key of ['p95ms','p99ms']) if (stats[key] > target[key]) timing.push(key + ' over budget')
     if (stats.stallsOver100ms > 1) timing.push('repeated stalls over 100 ms')
   }
-  result.status = diagnostic.length ? 'DIAGNOSTIC' : missing.length ? 'INCOMPLETE' :
+  // Notes are optional for camera comparisons, required for grading a drive.
+  const invalidCamera = camera && missing.length > 0
+  if (!deviceNotes) missing.push('missing Mac test notes')
+  result.status = invalidCamera ? 'INCOMPLETE' : diagnostic.length ? 'DIAGNOSTIC' : missing.length ? 'INCOMPLETE' :
     failures.length || timing.length ? 'FAIL' : 'PASS'
   return result
 }

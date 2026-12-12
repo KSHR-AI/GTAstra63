@@ -2,11 +2,12 @@ import { MathUtils } from 'three'
 
 const { clamp,lerp,smoothstep }=MathUtils
 
-// Player-only contact tracking. Position comes from the collision solver,
+// Contact tracking. Position comes from the collision solver,
 // while scripted previews may animate in place with just a nominal speed.
 export function strideTracker(root,limbs){
   let x,z,yaw, moving=false, tracked=false, elapsed=1
   let facing=0, sin=0, cos=1, start=false, distance=0, reset=false
+  let lead=1, duration=.12
   function advance(dt,requested,enabled){
     const p=root.position
     const first=x===undefined || !dt
@@ -32,42 +33,69 @@ export function strideTracker(root,limbs){
     yaw=turn
     const stepping=enabled && speed>.03
     start=stepping && !moving && !reset
-    if(reset) elapsed=1
-    else if(moving!==stepping){
+    if(reset){
+      elapsed=1
+      lead=1
+    }else if(moving!==stepping){
       elapsed=distance=0
+      // Recover into the nearer stagger. Reversing a stride by always
+      // forcing the right foot forward makes both shoes slide at stops.
+      lead=limbs[0].step>limbs[1].step?-1:1
+      duration=clamp(.54/Math.max(speed,.1),.127,.19)
       const firstLeg=limbs[0].lift>limbs[1].lift?limbs[0]:limbs[1]
       for(const leg of limbs){
         leg.delay=leg===firstLeg?0:.127
         leg.from=leg.step
+        // Fold a long airborne stride inward before lowering the heel.
+        // A grounded shoe keeps all of its original forward reach.
+        leg.landing=lerp(leg.from,clamp(leg.from,-.26,.26),smoothstep(leg.lift,.007,.1))
+        leg.spread=leg.balance??0
         leg.height=leg.lift
         leg.toe=leg.pitch
       }
     }
-    if(elapsed<.12) distance+=speed*dt
+    if(elapsed<duration)distance+=speed*dt/root.scale.y
     moving=stepping
     elapsed+=dt
     return speed
   }
 
-  // Recover the airborne foot first. Keep the loaded foot planted until
-  // the other can take the weight, then step into a staggered stance.
-  function settle(leg){
-    const rest=leg.s*.139
-    if(moving && elapsed<.12){
-      // Start over the leading shoe. During push-off its world position
-      // stays fixed, while the trailing foot unweights and comes forward.
-      const t=smoothstep(elapsed,0,.12)
-      leg.step=lerp(leg.from-Math.min(distance,.31),leg.step,t)
-      leg.lift=lerp(leg.height,leg.lift,t)+(leg.s<0?.08:0)*Math.sin(Math.PI*t)
-      leg.pitch=lerp(leg.toe,leg.pitch,t)
-    }else if(!moving && elapsed<.32){
+  // Start at the point in the stride that puts the supporting heel where
+  // it was at rest. The stance segment advances at exactly ground speed.
+  function launch(reach,length,stance){
+    const front=lead>0?limbs[1]:limbs[0]
+    return (lead<0?.5:0)+clamp((reach-front.from)/length,0,stance)
+  }
+
+  // Recover the airborne foot first. Widen each ankle's lateral stance
+  // only during its own swing, preserving the loaded foot in world space.
+  function settle(leg,swing){
+    const rest=leg.s*lead*.139
+    if(moving){
+      if(elapsed<duration && leg.s!==lead){
+        const t=smoothstep(elapsed,0,duration)
+        leg.step=lerp(leg.from-Math.min(distance,.31),leg.step,t)
+        leg.lift=lerp(leg.height,leg.lift,t)+.071*Math.sin(Math.PI*t)
+        leg.pitch=lerp(leg.toe,leg.pitch,t)
+        leg.balance=leg.spread*(1-t)
+      }else if(!reset && leg.s===lead && leg.balance>0){
+        leg.balance=Math.min(leg.balance,leg.spread*(1-smoothstep(swing,0,.28)))
+      }else leg.balance=0
+    }else if(elapsed<.32){
       const t=smoothstep(elapsed-leg.delay,0,.172)
       const arc=Math.sin(Math.PI*t)
-      leg.step=lerp(leg.from,rest,t)
-      leg.lift=leg.height*(1-t)+arc*Math.min(.083,.27*Math.abs(leg.from-rest))
-      leg.pitch=leg.toe*(1-t)-Math.min(.21,.85*Math.abs(leg.from-rest))*arc
-    }else if(!moving){
+      const land=leg.delay?1-smoothstep(elapsed,0,.1):1-t
+      const initial=leg.delay?lerp(leg.landing,leg.from,land):leg.from
+      const travel=Math.hypot(initial-rest,.03*(1-leg.spread))
+      leg.step=lerp(initial,rest,t)
+      leg.balance=lerp(leg.spread,1,t)
+      // If a run stops in flight, land the lower shoe before asking it
+      // to take a recovery step. Never hang on to its airborne height.
+      leg.lift=leg.height*land+arc*Math.min(.083,.27*travel)
+      leg.pitch=leg.toe*land-Math.min(.21,.85*travel)*arc
+    }else{
       leg.step=rest
+      leg.balance=1
       leg.lift=leg.pitch=0
     }
   }
@@ -86,7 +114,9 @@ export function strideTracker(root,limbs){
     leg.solePitch=Math.atan(slope)+leg.pitch
   }
   return {
-    advance,settle,place,
+    advance,settle,place,launch,
+    get lead(){return lead},
+    get settling(){return !moving && elapsed<.32},
     get turn(){return yaw},
     get leavingStance(){return moving?1-smoothstep(elapsed,0,.12):0},
     get departing(){return start},

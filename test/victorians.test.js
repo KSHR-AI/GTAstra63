@@ -9,6 +9,7 @@ test('Victorian exteriors have valid triangles and atlas coordinates at both det
   const pos=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3()
   for(const i of houses.keys()) {
     const {mesh,detail}=victorian(i)
+    assert.ok((mesh.index.count+detail.index.count)/3<=7000)
     signatures.add(mesh.boundingBox.max.y)
     for(const g of [mesh,detail]) {
       const {position,normal,color,uv}=g.attributes
@@ -85,6 +86,35 @@ test('plant cutouts belong to close trim and fit the single house atlas',()=>{
     }
     assert.equal(hasPlants(mesh),false)
     assert.equal(hasPlants(detail),true)
-    assert.ok((mesh.index.count+detail.index.count)/3<=7000)
+  }
+})
+
+test('street reflections track the atlas across both triangles of a wall',async t=>{
+  const {streetElevations}=await import('../src/victorianReflections.js')
+  const previous=globalThis.document
+  t.after(()=>{
+    if(previous===undefined)delete globalThis.document
+    else globalThis.document=previous
+  })
+  const texels=new Uint8ClampedArray(128*128*4)
+  for(let y=0;y<128;y++)for(let x=0;x<128;x++){
+    texels.set([2*x,2*y,90,255],(128*y+x)*4)
+  }
+  globalThis.document={createElement:()=>({getContext:()=>({
+    drawImage(){},getImageData(){return {data:texels}}
+  })})}
+  const geometry=new T.PlaneGeometry(16,12)
+  geometry.setAttribute('color',new T.Float32BufferAttribute(new Array(12).fill(1),3))
+  const group={geometry,material:{map:{}}}
+  const items=[new T.Matrix4().setPosition(0,52,40.4)]
+  const {image:{data,width,height}}=streetElevations([{group,items}],new T.Vector3(0,0,1))
+  // The -Z strip contains the facade facing +Z, centred 16m above the
+  // bottom of the elevation. Increasing texture V points up the wall.
+  const centre=(height*7/8*width+width/2)*4
+  for(let step=-18;step<18;step+=9){
+    const horizontal=centre+step*4,vertical=centre+step*4*width
+    assert.ok(data[horizontal+36]>data[horizontal])
+    assert.ok(data[vertical+36*width+1]<data[vertical+1])
+    assert.equal(data[horizontal+3],255)
   }
 })

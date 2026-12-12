@@ -1,11 +1,12 @@
 import {checkDrive,profiles} from './drive-analysis.mjs'
+import {cameraTitles} from '../src/camera-path.js'
 
 const $ = id => document.getElementById(id)
 const box = $('reports')
 const version = document.querySelector('meta[name=astra-build]').content
 const format = (n, digits = 1) => Number.isFinite(n) ? n.toFixed(digits) : '—'
 const labels = { PASS:'Within targets', FAIL:'Missed targets', INCOMPLETE:'Incomplete', DIAGNOSTIC:'Diagnostic only' }
-const titles = { drive:'Hill drive', corner:'Corner loop', live:'Live recording', sustained:'Sustained play', profile:'Render passes' }
+const titles = { ...cameraTitles, drive:'Hill drive', corner:'Corner loop', live:'Live recording', sustained:'Sustained play', profile:'Render passes' }
 
 for (const [name,p] of Object.entries(profiles)) {
   $(name).querySelector('span').textContent = p.width+' × '+p.height
@@ -44,11 +45,11 @@ function summarize(file, data) {
   const result = checkDrive(data)
   const { callbacks, quality, failures, diagnostic, missing, timing, profile, sustained, activities } = result
   const mismatch = quality && result.build !== version
-  const status = mismatch ? 'DIAGNOSTIC' : result.status
+  const status = mismatch && result.status !== 'INCOMPLETE' ? 'DIAGNOSTIC' : result.status
   const card = $('run').content.firstElementChild.cloneNode(true)
   card.dataset.status = status
   card.querySelector('b').textContent = labels[status]
-  const title = quality ? titles[result.kind]+' · '+quality.toUpperCase() : 'Unknown report'
+  const title = quality ? titles[result.kind]+' · '+quality.toUpperCase()+(data.smoke === true ? ' · Smoke' : '') : 'Unknown report'
   card.querySelector('h3').textContent = title
   const buffer = Number.isSafeInteger(data?.width) && Number.isSafeInteger(data?.height) ?
     data.width+' × '+data.height : null
@@ -56,7 +57,8 @@ function summarize(file, data) {
   card.querySelector('small').textContent = [file.name,...device].filter(s => typeof s === 'string').map(s=>s.slice(0,256)).join(' · ')
 
   const stepped = data?.accelerated === true
-  const messages = [...failures,...missing,...diagnostic,...(stepped ? [] : timing)]
+  const functional = stepped || data?.smoke === true
+  const messages = [...failures,...missing,...diagnostic,...(functional ? [] : timing)]
   if (mismatch) messages.unshift('Report from a different game version')
   card.querySelector('p').textContent = messages.length ? messages.join(' · ') :
     'Drive completed within the profile’s callback and tire contact targets.'
@@ -68,7 +70,7 @@ function summarize(file, data) {
     entry.append(text('strong', value))
     card.querySelector('.stats').append(entry)
   }
-  if (callbacks && !stepped) {
+  if (callbacks && !functional && status !== 'INCOMPLETE') {
     stat('Median callbacks/s', format(callbacks.medianFps))
     stat('p95 (ms)', format(callbacks.p95ms))
     stat('p99 (ms)', format(callbacks.p99ms))
@@ -76,6 +78,10 @@ function summarize(file, data) {
   } else if (stepped) {
     stat('Simulation steps', format(data.steps, 0))
     stat('Blocked moves', format(data.collisions?.count, 0))
+  }
+  if (result.camera) {
+    stat('Path duration (s)', format(result.camera.elapsedMs / 1000))
+    stat('Camera samples', result.camera.samples)
   }
   if (Number.isFinite(result.maxTireGapM)) stat('Max tire gap (mm)', format(result.maxTireGapM*1000))
   if (sustained && !stepped) {

@@ -41,6 +41,10 @@ p{color:var(--dim);margin:6px 0;overflow-wrap:anywhere}
 nav{display:flex;gap:8px}
 nav a{padding:8px 12px;text-decoration:none;border:1px solid var(--line);border-radius:6px}
 nav a:hover{border-color:currentColor;background:#ffffff08}
+.cameras{display:block}
+.views{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:10px}
+.views nav{display:grid;grid-template-columns:1fr 1fr;text-align:center}
+.views span{grid-column:1/-1;font-size:14px;color:var(--dim)}
 .review{margin:24px 0 8px}
 label{background:#edf4f8;color:var(--ink)}
 input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
@@ -62,6 +66,10 @@ caption{font-weight:700}
 footer{margin-top:24px;border-top:1px solid var(--line);padding-top:14px}
 @media(max-width:800px){.profiles{grid-template-columns:1fr;gap:8px}.choice{padding:14px}}
 @media(max-width:580px){
+ .views{grid-template-columns:1fr;gap:8px}
+ .views nav{grid-template-columns:1fr auto auto;align-items:center;text-align:left}
+ .views span{grid-column:auto}
+ .views nav a{padding-inline:9px}
  main{padding:16px 0}header strong{font-size:17px}header a{font-size:13px}
  .bar,header,.test{gap:8px;flex-wrap:wrap}
  .test{display:grid;grid-template-columns:1fr}
@@ -98,6 +106,22 @@ footer{margin-top:24px;border-top:1px solid var(--line);padding-top:14px}
 <a class="max" href="./Grand Theft Astra 6.3.html?record&amp;long&amp;quality=max" target="_blank" rel="noopener" aria-label="Record sustained play on Max">Max ↗</a>
 <a class="air" href="./Grand Theft Astra 6.3.html?record&amp;long&amp;quality=air" target="_blank" rel="noopener" aria-label="Record sustained play on Air">Air ↗</a>
 </nav></div>
+<div class="test cameras">
+<h3>Camera comparisons <span>3 min each</span></h3>
+<div class="views">
+<nav aria-label="Downtown sidewalk camera"><span>Downtown sidewalk</span>
+<a class="max" href="./Grand Theft Astra 6.3.html?replay=downtown&amp;reference&amp;quality=max" target="_blank" rel="noopener" aria-label="Downtown sidewalk camera on Max">Max ↗</a>
+<a class="air" href="./Grand Theft Astra 6.3.html?replay=downtown&amp;reference&amp;quality=air" target="_blank" rel="noopener" aria-label="Downtown sidewalk camera on Air">Air ↗</a>
+</nav>
+<nav aria-label="Hill descent camera"><span>Hill descent</span>
+<a class="max" href="./Grand Theft Astra 6.3.html?replay=hill&amp;reference&amp;quality=max" target="_blank" rel="noopener" aria-label="Hill descent camera on Max">Max ↗</a>
+<a class="air" href="./Grand Theft Astra 6.3.html?replay=hill&amp;reference&amp;quality=air" target="_blank" rel="noopener" aria-label="Hill descent camera on Air">Air ↗</a>
+</nav>
+<nav aria-label="Waterfront pan camera"><span>Waterfront pan</span>
+<a class="max" href="./Grand Theft Astra 6.3.html?replay=waterfront&amp;reference&amp;quality=max" target="_blank" rel="noopener" aria-label="Waterfront pan camera on Max">Max ↗</a>
+<a class="air" href="./Grand Theft Astra 6.3.html?replay=waterfront&amp;reference&amp;quality=air" target="_blank" rel="noopener" aria-label="Waterfront pan camera on Air">Air ↗</a>
+</nav>
+</div></div>
 </section>
 <div class="bar review"><h2>Review results</h2>
 <label>Open reports<input type="file" id="files" multiple accept=".json,application/json" aria-label="Open reports"></label></div>

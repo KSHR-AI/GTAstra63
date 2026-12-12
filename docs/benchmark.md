@@ -10,13 +10,16 @@ Open the same production build in a foreground tab on both machines. Add one of 
 | `?replay=drive&quality=air` | The same controls with the lighter renderer |
 | `?replay=corner&quality=max&reference` | 90 seconds around the starting block, with a return to Russian Hill |
 | `?replay=corner&quality=air&reference` | The same walk, entry, turn, parking and exit on Air |
+| `?replay=downtown&reference&quality=max` | 3 minutes following a downtown sidewalk |
+| `?replay=hill&reference&quality=max` | 3 minutes descending Russian Hill toward the wharf |
+| `?replay=waterfront&reference&quality=max` | 3 minutes panning across the bay from the boardwalk |
 | `?replay=drive&quality=max&reference&profile` | [Render pass counts, optional GPU timing and estimated storage](render-cost.md) |
 | `?record&quality=air` | 60 seconds of your own play. Substitute `max` as needed. |
 | `?record&long&quality=max` | 30 minutes of live play for a sustained test |
 | `?replay=drive&smoke` | Eight seconds through entry, reverse, steering and braking |
 | `?replay=drive&step` | Accelerated simulation for checking the route |
 
-Append `&stress=2` for a separate run with twice the ambient actors. The `&smoke` option also works with live recording. Keep profiled, smoke and accelerated runs out of performance comparisons. The older `hill`, `downtown` and `waterfront` replays move a camera and retain their original console reports. The cinematic tour stages its own scene.
+Append `&stress=2` for a separate run with twice the ambient actors. The `&smoke` option also works with live recording and all three camera paths. Keep profiled, smoke and accelerated runs out of performance comparisons. The cinematic tour stages its own scene.
 
 ## Run a comparison
 
@@ -26,6 +29,18 @@ Append `&stress=2` for a separate run with twice the ambient actors. The `&smoke
 4. At the end fill in the optional device fields and choose **Download JSON**. The recorder keeps its data in the tab and never uploads it. Opening another page discards the in-memory result. If the preview blocks downloads, run in a top-level tab. The same data is available as `window.astraReport`.
 5. Save cold and warm runs separately and note the cache state. For a cold run use a fresh browser profile. For a warm run repeat in the same profile after the [offline pack](offline.md) is ready. Reproduce one defect, change one thing and rerun with matching conditions.
 6. For the long test, drive and walk around the map, change cars and return to the same area for the final five minutes. Capture an uninterrupted screen recording and a platform frame trace alongside the JSON. Disconnect after the pack is ready to check local control, movement, audio and recovery.
+
+## Compare camera paths
+
+In **Astra Performance.html**, choose **Max** or **Air** under **Camera comparisons**. Each path uses a fixed drawing buffer at its profile's reference size. For a hosted copy, use the URLs above and substitute `quality=air` to run at 1280 × 720. A URL without `&reference` uses the window and the selected profile’s resolution limits. The eight-second check `?replay=hill&reference&quality=air&smoke` covers the entire camera path at a faster pace.
+
+The camera moves automatically with a clear view of the scene. When it stops, fill in the Mac details and select **Download JSON**. Choose **Repeat** to rerun the same settings. Open the saved files together in the companion and compare the same path, profile and build. The **Hill descent** camera and the 60-second **Hill drive** use different routes and clocks. Only the drive can earn a reference pass.
+
+Camera exports have `type: "camera"` and a `route` of `downtown`, `hill` or `waterfront`. They retain the console summary and `window.astraReport`. The path advances by elapsed animation callback time. Traffic advances in simulation steps, so a stall can leave traffic behind the camera. A hidden tab can skip part of the path. Repeat any run flagged for a hidden tab, WebGL context loss, a resize or a change of graphics settings.
+
+- `intervalsMs` contains the observed callback intervals in order. `elapsedMs` includes the last interval, so a run can end slightly after the requested duration.
+- `cameraSamples` records the start, the first callback in each observed second and the final view. Each sample identifies a callback by `frame`, starting at zero, and records the position, look target, vertical field of view and aspect ratio. The checker rebuilds the sample schedule from the intervals, checks the horizontal path and verifies the full waterfront pan. Skipped seconds have no invented samples.
+- `settings` tracks actual drawing-buffer and viewport sizes, quality and the fixed-buffer flag. Camera reports have no player inputs, simulation step trace or tire measurements.
 
 ## Read the measurements
 
@@ -37,7 +52,7 @@ These are proposed targets for displayed frames on physical hardware. The browse
 | M5 Air | 1280 × 720 | 30 fps | ≤37 ms | ≤66.7 ms |
 
 - Check `warnings`, `build`, `device`, `actors`, `settings`, `width` and `height` before comparing. Inspect `collisions` and verify that both runs followed the route. A clean warning list alone cannot certify a run.
-- `frames` counts callback intervals. Percentiles use nearest rank. `medianFps` is 1,000 divided by the median interval in milliseconds. Use `worstStep`, `stallsOver100ms`, and parallel arrays `intervalsMs` and `frameSteps` to locate hitches. Each step marks the simulation state when the interval ended.
+- `frames` counts callback intervals. Percentiles use nearest rank. `medianFps` is 1,000 divided by the median interval in milliseconds. For gameplay recordings use `worstStep`, `stallsOver100ms`, and parallel arrays `intervalsMs` and `frameSteps` to locate hitches. Each step marks the simulation state when the interval ended.
 - The long run's `sustained` summary skips the first minute and compares the next five minutes with the last five by elapsed time. Investigate repeated stalls above 100 ms and changes beyond 10% in median interval. A slowdown can have many causes. Measure temperature and power externally.
 - `firstRenderMs` and `firstInputMs` are times since navigation for the first render submission and first observed live game button press. A missing press stays null. `resources` summarizes available same-origin navigation and resource timing entries. Cached requests may report zero transferred bytes. These entries can omit service worker downloads.
 - `draws` contains peak draw calls and submitted triangles, with a sample each simulation second. Counters include the shadow pass and postprocessing. These counts include geometry outside the visible pixels.
@@ -51,11 +66,11 @@ The simulation advances at 60 Hz with traffic seed 630. `inputs` lists held cont
 
 Positions are metres in world XYZ, Y up and negative Z toward the bay. Quaternions use XYZW. Angles are radians except the vertical camera field of view in degrees. Vehicle IDs index the initial `vehicles` list. Wheel arrays use front left, front right, rear left, rear right. `wheelHeights` are local offsets. `gaps` and `soles[].gap` compare rig points against the ground. Review footage to check visible mesh contact, foot sliding and airborne poses.
 
-## Check downloaded drives
+## Check downloaded reports
 
 The optional **Astra Performance.html** beside the offline game starts the Max and Air drives and reviews their JSON downloads locally. Its checks use the same implementation as the command line and flag reports from another game version. Keep the two HTML files together when moving the game.
 
-From the project directory run `node tools/check-drive.mjs max.json air.json` with one or more downloaded drive files. For a reference check fill all four device fields before downloading. Include the model, chip and RAM together, for example `MacBook Air M5 32 GB`. Compare matching production build IDs.
+From the project directory run `node tools/check-drive.mjs max.json air.json` with one or more downloaded gameplay or camera files. For a reference check fill all four device fields before downloading. Include the model, chip and RAM together, for example `MacBook Air M5 32 GB`. Compare matching production build IDs.
 
 Each JSON line reports one file. `PASS` means the recorded controls, route, sampled tire gaps (≤3 cm), rounded median callback rate, percentiles and stall count met the checks. `FAIL` identifies missed targets. `INCOMPLETE` flags missing or inconsistent data. `DIAGNOSTIC` covers smoke, accelerated, synthetic, software-rendered and other non-reference runs. Read `failures` separately from `timing` for these runs. The command exits 0 for all passes, 1 for failures and 2 if any file lacks reference evidence. Browser and device details are self-reported. Verify physical hardware and displayed frames separately.
 

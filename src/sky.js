@@ -43,16 +43,16 @@ function cloudField(){
 // Single source for direct light, cloud rims, reflections and water glints.
 export function atmosphere(scene){
  const noon = new URLSearchParams(globalThis.location?.search).get('light') === 'noon'
- const direction = (noon ? new T.Vector3(.18,.94,.29) : new T.Vector3(-.55,.39,-.765)).normalize()
+ const direction = (noon ? new T.Vector3(.18,.94,.29) : new T.Vector3(-.53,.376,-.788)).normalize()
  scene.userData.sunDirection = direction
  scene.userData.noon = noon
  scene.userData.streetEnv = scene.environment = streetLight(direction,noon)
- scene.environmentIntensity = noon ? .67 : .58
+ scene.environmentIntensity = noon ? .67 : .556
  scene.fog = new T.Fog(noon ? 0xc3d5e3 : 0xc4d1e0, 12, noon ? 1150 : 990)
  // The filtered panorama already supplies diffuse light. Add only a small
  // residual sky and warm bounce to hold detail on the shaded side of the street.
  scene.add(new T.HemisphereLight(0xcde1ff,0xffdfc6, noon ? .6 : .58))
- const sun = new T.DirectionalLight(noon ? 0xfff2e0 : 0xffd2a0, noon ? 2.79 : 4.28)
+ const sun = new T.DirectionalLight(noon ? 0xfff2e0 : 0xffd2a0, noon ? 2.79 : 5.55)
  sun.castShadow = true
  const extent = 44
  Object.assign(sun.shadow.camera,{left:-extent,right:extent,top:extent,bottom:-extent,near:1,far:210})
@@ -79,8 +79,8 @@ export function atmosphere(scene){
    vec3 mist=mix(vec3(.64,.706,.79),vec3(.56,.71,.84),day);
    vec3 blue=mix(vec3(.041,.209,.534),vec3(.024,.159,.46),day);
    vec3 core=mix(vec3(1.,.699,.41),vec3(1.,.93,.8),day);
-   vec3 c=mix(blue,mist,exp(-mix(2.45,3.45,day)*y));
-   c+=.245*glow*glow*core;
+   vec3 c=mix(blue,mist,exp(-mix(3.4,3.45,day)*y));
+   c+=.20*glow*glow*core;
 
    // Advection in two thin layers. Stretch the upper wisps across the wind
    // and sample towards the light to separate warm cloud rims and blue cores.
@@ -95,11 +95,12 @@ export function atmosphere(scene){
    float veil=smoothstep(.51,.76,wisp+.23*warp);
    float shade=clamp(2.7*(lit-n)+smoothstep(.62,.83,n),0.,1.);
    vec3 rim=mix(vec3(1.,.973,.955),core,glow*.47);
-   vec3 cloud=mix(rim,vec3(.42,.51,.64),shade*.91);
-   c=mix(c,rim,.47*veil*smoothstep(.023,.18,y));
-   c=mix(c,cloud,.91*bank*smoothstep(.018,.107,y));
+   float rimLight=clamp((n-lit)*3.,0.,1.)*glow;
+   vec3 cloud=mix(rim,vec3(.39,.46,.58),shade*.92)+core*rimLight*.75;
+   c=mix(c,rim,.50*veil*smoothstep(.023,.18,y));
+   c=mix(c,cloud,.91*bank*smoothstep(.018,.094,y));
 
-   float halo=.58/(1.+angle*54.)+2./(1.+angle*1260.);
+   float halo=.72/(1.+angle*70.)+2./(1.+angle*1260.);
    float disc=1.-smoothstep(.00001,.00003,angle);
    c+=core*(halo+disc*8.)*(1.-bank*.61);
    gl_FragColor=vec4(c,1.);

@@ -26,6 +26,7 @@ import {hud} from './hud'
 import {cityMap} from './atlas.js'
 import {setupGraphics} from './graphics.js'
 import {createGpuProfile} from './gpu-profile.js'
+import {installCrowdRenderer} from './crowd-renderer.js'
 
 const $=s=>document.querySelector(s),V=T.Vector3
 const pack=$('#pack')
@@ -83,6 +84,7 @@ function addCar(x,z,a,variant,color,auto=0){
  cars.push(c);pose(c)
 }
 seedDistrict({stress,touring,addCar,pedestrian,trafficSeed})
+const updateCrowd=installCrowdRenderer(crowd)
 function pedestrian(x,z,dir,alongX=false,route=null){
  const obj=person(crowd.length%6+1)
  scene.add(obj);obj.position.set(x,0,z)
@@ -553,6 +555,7 @@ function footShadows(){
  }
 }
 function drawFrame(){
+ updateCrowd()
  footShadows()
  renderer.info.reset()
  const car=ride||transfer?.car
@@ -593,7 +596,10 @@ function frame(now){
   }
   if(!paused){
    const p=ride?.p??player.position
-   if(replay)replayView(now,camera,ground,{quality:scene.userData.graphics.name,width:canvas.width,height:canvas.height})
+   if(replay)replayView(now,camera,ground,{
+    quality:scene.userData.graphics.name,width:context.drawingBufferWidth,height:context.drawingBufferHeight,
+    build:BUILD_ID,gl:context,trafficSeed
+   })
    else if(scope.active)viewer.update(scope)
    else if(!drive){
     atlas.keyLabel(!!pad)

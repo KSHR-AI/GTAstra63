@@ -1,10 +1,14 @@
 // Opt-in camera paths for comparing the same views across revisions.
 // Timings reflect browser animation frames, not input latency or GPU timestamps.
-import {frameStats} from './performance.js'
+import { frameStats } from './performance.js'
+import { referenceSettings } from './graphics.js'
+import { environment } from './recording-device.js'
+import { createPanel } from './recording-ui.js'
+import { cameraPath, cameraTitles } from './camera-path.js'
 
 const params=new URLSearchParams(globalThis.location?.search)
 const route=params.get('replay')
-export const replay=['downtown','hill','waterfront'].includes(route)?route:null
+export const replay=Object.hasOwn(cameraTitles,route)?route:null
 export const corner=route==='corner' && !params.has('tour')
 export const drive=corner || route==='drive' && !params.has('tour')
 export const recording=drive || (!replay && !params.has('tour') && params.has('record'))
@@ -34,32 +38,71 @@ export function createDrive() {
     if (keys.has('KeyE') && step === cue[0]) interact()
   }
 }
-const intervals=[]
-let start,previous
-export function replayView(now,camera,ground,stats){
- if(!replay)return
- const seconds=params.has('smoke')?8:180
- if(start===undefined)start=now
- const elapsed=(now-start)/1000
- const t=Math.min(1,elapsed/seconds)
- const wave=Math.sin(2*Math.PI*t)
- if(replay==='downtown'){
-  const x=110.5,z=215-410*t
-  camera.position.set(x,ground(x,z)+1.7,z)
-  camera.lookAt(x+wave*4,ground(x,z-10)+1.65,z-10)
- }else if(replay==='hill'){
-  const z=80-360*t
-  camera.position.set(2,ground(2,z)+3,z)
-  camera.lookAt(2,ground(2,z-16)+1.35,z-16)
- }else{
-  const angle=(t-.5)*Math.PI
-  camera.position.set(0,1.89,-358)
-  camera.lookAt(Math.sin(angle)*20,4,-358-Math.cos(angle)*20)
- }
- if(previous!==undefined)intervals.push(now-previous)
- previous=now
- if(!window.astraReport && t===1){
-  window.astraReport={route,seconds,actors:stress?2:1,...stats,...frameStats(intervals)}
-  console.table(window.astraReport)
- }
+
+// Camera comparisons keep the view clear during the run. Capture only real
+// callback intervals. A hidden tab can skip seconds without creating samples.
+function startCamera(start, { gl, build, trafficSeed }) {
+  const smoke = params.has('smoke')
+  const seconds = smoke ? 8 : 180
+  const fixedBuffer = params.has('reference')
+  const started = new Date().toISOString()
+  const device = gl ? environment(gl) : null
+  const settings = [], intervalsMs = [], cameraSamples = []
+  const warnings = new Set()
+  function visibility() { if (globalThis.document?.hidden) warnings.add('Tab hidden') }
+  function resized() { warnings.add('Profile, resolution or window size changed') }
+  function lost() { warnings.add('WebGL context lost') }
+  visibility()
+  globalThis.document?.addEventListener('visibilitychange', visibility)
+  window.addEventListener?.('resize', resized)
+  gl?.canvas.addEventListener('webglcontextlost', lost)
+  let previous, lastSecond
+
+  return (now, camera, ground, { quality, width, height }) => {
+    const elapsedMs = now - start
+    const t = Math.min(1, elapsedMs / (seconds*1000))
+    const { position, target } = cameraPath(route, t, ground)
+    camera.position.set(...position)
+    camera.lookAt(...target)
+    if (previous !== undefined) intervalsMs.push(now - previous)
+    previous = now
+
+    const frame = intervalsMs.length
+    const last = settings.at(-1)
+    const w = window.innerWidth ?? width, h = window.innerHeight ?? height
+    if (!last || last.quality !== quality || last.width !== width || last.height !== height ||
+        last.viewport[0] !== w || last.viewport[1] !== h) {
+      if (last) resized()
+      settings.push({ frame, quality, width, height, viewport:[w,h], fixedBuffer })
+    }
+    const second = Math.floor((elapsedMs + 1e-6) / 1000)
+    if (second !== lastSecond || t === 1) {
+      cameraSamples.push({ frame, position:camera.position.toArray(), target, fov:camera.fov, aspect:camera.aspect })
+      lastSecond = second
+    }
+    if (t < 1) return
+
+    globalThis.document?.removeEventListener('visibilitychange', visibility)
+    window.removeEventListener?.('resize', resized)
+    gl?.canvas.removeEventListener('webglcontextlost', lost)
+    const reference = referenceSettings(quality)
+    if (width !== reference.width || height !== reference.height) warnings.add('Non-reference resolution')
+    const summary = frameStats(intervalsMs)
+    const report = {
+      schema:1, type:'camera', route, started, seconds, smoke, accelerated:false,
+      actors:stress ? 2 : 1, trafficSeed, build, quality, width, height, reference,
+      device, settings, warnings:[...warnings], offline:window.astraOffline,
+      timingSource:'requestAnimationFrame', elapsedMs, intervalsMs, cameraSamples, ...summary
+    }
+    window.astraReport = report
+    console.table({ route, seconds, quality, width, height, ...summary })
+    if (globalThis.document) createPanel(route, seconds).finish(report)
+  }
+}
+
+let cameraRun
+export function replayView(now, camera, ground, stats) {
+  if (!replay || window.astraReport) return
+  cameraRun ??= startCamera(now, stats)
+  cameraRun(now, camera, ground, stats)
 }

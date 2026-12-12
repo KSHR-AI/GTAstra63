@@ -45,10 +45,10 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
   for (let y=0;y<512;y+=25) {
     for (let x=-rand()*800;x<2048;) {
       const w = 530+rand()*350
-      wash(x,y,w,25,rand()<.08?'#bfb9ac':'#e1ded9','#faf9f6')
-      wash(x,y,w,5,'#21162495','#50403400')
-      rect(x,y+24,w,1,'white')
-      rect(x,y,2,25,'#52403199')
+      wash(x,y,w,25,rand()<.08?'#c7c4bd':'#e4e1dc','#fafaf7')
+      wash(x,y,w,6,'#31212580','#50403400')
+      rect(x,y+23,w,2,'#fffdf89c')
+      rect(x,y,1.5,25,'#574a418c')
       for (const dx of [7,w-6]) {
         oval(x+dx,y+17,1,1,'#594e466e')
         wash(x+dx-2,y+17,4,8,'#594e4630','#594e4600')
@@ -58,7 +58,7 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
   }
   for (let i=0;i<760;i++) {
     const x=rand()*2048, y=Math.floor(rand()*20)*25
-    wash(x,y,rand()*24,18+rand()*115,'#4e3a2623','#4e3a2600')
+    wash(x,y,rand()*18,18+rand()*86,'#4e3a2614','#4e3a2600')
     rect(x,y+23,rand()*40,rand()*1.7,'#56484268')
     if(i%5===0) {
       for(let n=0;n<5;n++) {
@@ -78,23 +78,37 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
     rect(x-w,y-w*.42,2*w,w*1.4,stain)
     for(let j=0;j<16;j++) {
       const u=x+rand()*w
-      wash(u,y+2,rand()*7,20+rand()*110,'#73593d37','#73593d00')
+      wash(u,y+2,rand()*6,20+rand()*88,'#73593d23','#73593d00')
       rect(u,y+rand()*5,2+rand()*27,.5+rand()*2,'#b29b7c75')
     }
   }
-  wash(0,0,2048,84,'#30242a8d','#33253100')
-  wash(0,463,2048,49,'#33253100','#42312a44')
+  // Sun-bleached wood grain follows individual planks. Keep most of the
+  // grain close to a split edge, with darker fibres exposed in the cut.
+  for(let i=0;i<320;i++) {
+    const x=rand()*2048,y=22+25*Math.floor(rand()*20),w=14+rand()*99
+    for(let j=0;j<7;j++) {
+      const b=y-rand()**2*18
+      rect(x+rand()*20,b,w*(.3+rand()),.4+rand(),j%2?'#f9efda5c':'#77523924')
+    }
+  }
+  wash(0,0,2048,62,'#30242a96','#33253100')
+  wash(0,463,2048,49,'#33253100','#42312a3a')
   // Chipped sandstone, slate courses and ornamental shingle siding.
   rect(0,512,2048,512,'#68635f')
   for (let y=512;y<1024;y+=40) {
     for (let x=-rand()*60;x<512;) {
       const w = 42+rand()*36
       const tint = 180+Math.floor(rand()*40)
-      rect(x,y,w-2,38,`rgb(${tint},${tint-6},${tint-15})`)
+      rect(x,y,w-1.7,38,`rgb(${tint},${tint-5},${tint-11})`)
       rect(x,y,w-2,2,'#fcfceb88')
       rect(x,y,2,38,'#fff6d136')
-      wash(x,y+14,w-2,24,'#47392e00','#35282253')
+      wash(x,y+14,w-2,24,'#47392e00','#35282249')
       for (let j=0;j<8;j++) oval(x+rand()*w,y+rand()*38,rand()*8,rand()*2,'#554b3d22')
+      for(let j=0;j<5;j++){
+        const u=x+rand()*(w-8)
+        rect(u,y,rand()*9,rand()*4,'#4f453931')
+        wash(u,y+1,2+rand()*9,rand()*26,'#57483534','#50433600')
+      }
       x+=w
     }
   }
@@ -105,10 +119,15 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
       rect(x,y+23,46,1,'#d8d8d8')
     }
   }
+  c.save()
+  c.beginPath()
+  c.rect(1536,512,512,512)
+  c.clip()
   for (let y=1024;y>491;y-=26) for (let x=1536+(y%52)-36;x<2080;x+=52) {
     oval(x,y,26,26,'#847e77')
     oval(x,y-3,25,25,rand()<.5?'#e9e4df':'#f7f5f1')
   }
+  c.restore()
   // Four separate cutouts fill the spare half of the stone tile. A dark,
   // self-shaded core sits behind each crown. The outermost leaves project
   // beyond the rim, so overlapping sprays can form a continuous planted box.
@@ -155,7 +174,7 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
     c.clip()
     const warm = i===6 || i===7
     wash(0,0,256,512,warm?'#3a2b26':'#1b2127',warm?'#e0a466':'#43545f')
-    if (i===1 || i===4) {
+    if (i===1) {
       for(let y=209;y<462;y+=74) {
         rect(9,y,196,7,'#302423')
         for(let x=16;x<195;x+=12) {
@@ -166,8 +185,8 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
       }
     } else {
       rect(16,98,137,162,'#1d16194d')
-      rect(24,106,121,146,warm?'#a48154':'#516474')
-      rect(27,110,115,138,warm?'#5c4236':'#2b353e')
+      rect(24,106,121,146,warm?'#a48154':'#45505a')
+      rect(27,110,115,138,warm?'#5c4236':'#2b343a')
       rect(87,392,164,117,'#221712a8')
     }
     if (i===7) {
@@ -187,7 +206,7 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
       rect(167,311,9,82,'#423228')
       oval(172,388,32,6,'#312b28')
       wash(134,264,76,57,'#ffecd1','#ffb954')
-    } else if (i===0 || i===3) {
+    } else if (i===0 || i===3 || i===4) {
       // Silhouette of a potted plant.
       rect(78,444,58,57,'#322926')
       for (let j=0;j<16;j++) {
@@ -203,7 +222,7 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
       for(const side of [1,-1]) {
         for(let j=0;j<width;j+=2) {
           const phase=j*.267+Math.sin(j*.076)
-          const v=.42+.18*Math.sin(phase)+.09*Math.sin(j*.63)
+          const v=.48+.19*Math.sin(phase)+.099*Math.sin(j*.63)
           const x=side>0?j:256-j
           const top=34+Math.sin(j*.13)*5
           const hem=500+5*Math.sin(phase)+4*Math.cos(j*.52)
@@ -220,6 +239,28 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
         }
         if(tie)rect(side>0?0:254-width*.6,330,width*.6,9,'#ba9966b2')
       }
+      // Sheer net with a woven hem, embroidered sprigs and a scalloped
+      // return. Draw into the room tile so the lace moves behind the sash.
+      if(i===2){
+        for(let y=48;y<489;y+=5)rect(0,y,256,.73,'#fef9e645')
+        for(let x=8;x<256;x+=24){
+          const hem=476+5*Math.sin(x*.08)
+          for(let y=hem;y>65;y-=45){
+            const u=x+4*Math.cos(y*.07)
+            oval(u,y+3,5,5,'#3e3a3c34')
+            for(let k=0;k<5;k++){
+              const a=k*Math.PI*.4
+              oval(u+Math.sin(a)*5,y+Math.cos(a)*5,2.1,4.2,'#fffbed7b',-a)
+            }
+            oval(u,y,2,2,'#fff5ecab')
+          }
+          oval(x,hem+9,12.3,11.6,'#ece8dabd')
+          oval(x,hem+9,7,7,'#57484248')
+          oval(x,hem+9,4.3,4.3,'#fffae991')
+        }
+        rect(0,451,256,6,'#fff9e593')
+        rect(0,444,256,2,'#fff9e58a')
+      }
       for(let x=0;x<=256;x+=25) {
         oval(x,46,17,19,'#f4e6c87d')
         oval(x,39,17,18,'#fff7e05c')
@@ -227,9 +268,10 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
       wash(0,0,256,40,'#2f262330','#fff0d19b')
     }
     if (i===4 || i===5) {
-      const stop=i===4?140:324
+      const stop=i===4?160:354
       for(let y=0;y<stop;y+=12) wash(0,y,256,10,'#8c8c82','#d4cdbc')
       rect(202,5,2,stop+63,'#ffeec9bb')
+      for(const x of [42,201])rect(x,0,4,stop,'#e9dfc6ae')
     }
     for (const [x,w] of [[0,28],[256,-27]]) wash(x,0,w,512,'#0e111cab','#16142000',true)
     wash(0,0,256,106,'#14151ede','#13141d00')
@@ -240,9 +282,9 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
     c.translate(i*256,1536)
     rect(0,0,256,512,'#302b2b')
     rect(17,9,222,75,'#141b1f')
-    c.font='bold 43px Georgia, serif'
+    c.font='bold 51px Georgia, serif'
     c.textAlign='center'
-    c.fillStyle='#ebc27c'
+    c.fillStyle='#ffda91'
     c.fillText(number,128,63)
     for (const x of [11,130]) {
       rect(x,95,115,415,doorColor)
@@ -254,7 +296,7 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
       rect(x+17,370,80,113,'#160e18aa')
       rect(x+21,375,70,103,doorColor)
     }
-    wash(0,0,256,190,'#0c0e1775','#1a111d00')
+    wash(0,0,256,190,'#0c0e1741','#1a111d00')
     wash(0,0,61,512,'#12132199','#15142800',true)
     c.restore()
   })
@@ -329,9 +371,10 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
   if(streetEnv) material.onBeforeCompile = shader => {
     shader.uniforms.streetReflection={value:streetEnv}
     shader.uniforms.streetFaces=elevations
-    shader.vertexShader='varying vec4 vHouse;\n'+shader.vertexShader.replace(
+    shader.vertexShader='varying vec4 vHouse;\nvarying float vExposure;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>',`
       #include <begin_vertex>
+      vExposure = .42+.58*smoothstep(.6,10.,position.y);
       #ifdef USE_INSTANCING
         vec3 lot = instanceMatrix[3].xyz;
         vHouse = vec4((instanceMatrix * vec4(position,1.)).xyz,
@@ -354,6 +397,7 @@ const glassHeader=`
   uniform sampler2D streetReflection;
   uniform sampler2D streetFaces;
   varying vec4 vHouse;
+  varying float vExposure;
   vec3 streetLightInGlass(vec3 ray) {
     vec3 sky = textureLod(streetReflection,equirectUv(ray),.75).rgb;
     vec3 p = vHouse.xyz - vec3(0.,36.,60.);
@@ -387,10 +431,10 @@ const paintRelief=`
     normal = normalize(normal - vec3(cuts*resolved*.83,0.));
   }
   if(vMapUv.y>.75) {
-    float lip = 1.-smoothstep(.04,.24,fract(course));
+    float lip = 1.-smoothstep(.03,.19,fract(course));
     vec3 up = mat3(viewMatrix)*vec3(0.,1.,0.);
-    normal = normalize(normal+up*(.066-.63*lip)*resolved);
-    diffuseColor.rgb *= mix(vec3(.89,.90,.92),vec3(1.13,1.04,.98),vHouse.w);
+    normal = normalize(normal+up*(.088-.55*lip)*resolved);
+    diffuseColor.rgb *= mix(vec3(.94,.96,.99),vec3(1.13,1.065,1.),vHouse.w);
   }
 `
 
@@ -408,31 +452,50 @@ const windowFinish=`
     // Side walls become visible as the eye moves past a window.
     vec3 tangent = vec3(worldNormal.z,0.,-worldNormal.x);
     vec2 sight = vec2(dot(worldEye,tangent),worldEye.y)/max(.42,facing);
-    vec2 behind = pane - sight * (room<2. ? vec2(.22,.135) : vec2(.072,.044));
+    // Keep windows on a parlour bay coordinated. Vary shades and shelves
+    // on the unpaired return windows with the address.
+    if(room==1. || room==4. || room==5.) room=mod(room+floor(vHouse.w*6.),6.);
+    vec2 behind = pane - sight * ((room==0. || room==4.) ? vec2(.22,.135) : vec2(.072,.044));
     vec2 inside = min(behind,1.-behind);
     float reveal = smoothstep(-.07,.05,min(inside.x,inside.y));
-    if(room<6. && (room<2. || room>3.)) room = mod(room+floor(vHouse.w*6.),6.);
     if(vHouse.w>.54) behind.x = 1.-behind.x;
     vec2 uvRoom = (vec2(room,1.)+clamp(behind,vec2(.025),vec2(.975))) * vec2(.125,.25);
     vec3 interior = textureGrad(map,uvRoom,texelDx,texelDy).rgb;
-    float transmittance = room>5. ? .43 : (room==2. || room==3. ? .55 : .29);
-    interior *= mix(.22,1.,reveal) * transmittance;
+    float transmittance = room>5. ? .35 : (room==2. || room==3. ? .52 : .225);
+    interior *= mix(.18,1.,reveal) * transmittance * vColor.rgb;
     // Each half of a double-hung sash sits at a subtly different angle.
-    vec3 paneNormal = normalize(worldNormal+vec3(0.,pane.y>.55 ? .006 : -.005,0.));
+    // A slight bow in old float glass bends reflected cornices. Top and
+    // bottom lights have independent settings in the putty.
+    float tilt = pane.y>.55 ? .007 : -.005;
+    vec2 sag = (pane-.5)*vec2(.014,.018);
+    sag.x += .0025*sin(pane.x*11.+pane.y*3.+vHouse.w*19.);
+    vec3 paneNormal = normalize(worldNormal+tangent*sag.x+vec3(0.,tilt+sag.y,0.));
     vec3 reflected = streetLightInGlass(reflect(-worldEye,paneNormal));
     float fresnel = pow(1.-facing,4.);
     vec2 edge = min(pane,1.-pane);
-    float contact = (.45+.55*smoothstep(.02,.14,edge.x)) *
-                    (.48+.52*smoothstep(.008,.126,edge.y));
+    float contact = (.43+.57*smoothstep(.018,.114,edge.x)) *
+                    (.41+.59*smoothstep(.009,.106,edge.y));
     // Fine rain trails and a dark putty shadow break the hard glass edge.
     float trail = sin(pane.x*166.+vHouse.w*29.) * sin(pane.x*87.);
-    vec3 glazing = interior*(1.-.75*fresnel)+reflected*vec3(.127,.157,.188)* (1.+3.9*fresnel);
+    vec3 glazing = interior*(1.-.73*fresnel)+reflected*vec3(.181,.205,.232)* (1.+2.95*fresnel);
     glazing += (.004+.003*trail)*smoothstep(.61,.96,pane.y);
+    float join = 1.-smoothstep(.015,.067,abs(pane.y-.542));
+    glazing *= 1.-join*.43;
     float rail = 1.-smoothstep(.008,.019,abs(pane.y-.55));
     outgoingLight = mix(glazing*contact,vec3(.18,.155,.119),rail);
   } else if(vMapUv.y>.5 && vMapUv.y<.75 && vMapUv.x>.25 && vMapUv.x<.5) {
     // Soft transmitted daylight through leaves and flower petals.
     outgoingLight += diffuseColor.rgb * vec3(.20,.16,.17);
+  } else {
+    // Street canyon bounce. Upper-storey paint has a wider view of the
+    // sky. The wall across the road returns warm light to shaded fronts.
+    #if NUM_DIR_LIGHTS > 0
+      vec3 up = mat3(viewMatrix)*vec3(0.,1.,0.);
+      float shelter = saturate(.59+.64*dot(normal,up));
+      float across = max(0.,-dot(normal,directionalLights[0].direction));
+      vec3 fill = vec3(.067,.078,.098)*shelter + directionalLights[0].color*(.018*across);
+      outgoingLight += diffuseColor.rgb*fill*vExposure;
+    #endif
   }
   #include <opaque_fragment>
 `

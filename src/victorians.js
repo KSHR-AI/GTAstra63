@@ -4,25 +4,25 @@ import {stone, shingles, scallops, carving, panel, boards, room, entry, spray} f
 // Local coordinates are in metres with +Z facing the street. Bays list the
 // centre, width at the wall, width of the projecting face, and first floor.
 export const houses = [
-  {number:825, wall:'#55817d', trim:'#f3e3cb', accent:'#36565a', doorColor:'#782f21',
+  {number:825, wall:'#657d7d', trim:'#eee6d8', accent:'#40585b', doorColor:'#782f21',
     rise:3.48, door:-2.77, bays:[[1.73,5.1,2.86,0]], gables:[[1.73,2.75,2.34]]},
-  {number:850, wall:'#de8e71', trim:'#fbe5c8', accent:'#ac5943', doorColor:'#883729',
+  {number:850, wall:'#d8937b', trim:'#f8eadd', accent:'#a7614d', doorColor:'#7d3024',
     rise:3.47, door:2.42, bays:[[-2.28,4.56,2.75,0]], gables:[[2.3,2.42,2.18]]},
-  {number:821, wall:'#d5ae74', trim:'#fff0d7', accent:'#6b5c46', doorColor:'#345c50',
+  {number:821, wall:'#c7ab84', trim:'#fff0df', accent:'#6b5c46', doorColor:'#345c50',
     rise:3.3, door:-.12, bays:[[-3.1,3.04,2.43,1],[3.1,3.04,2.43,1]], gables:[]},
-  {number:858, wall:'#6585a0', trim:'#f3e6d1', accent:'#354c60', doorColor:'#283e50',
+  {number:858, wall:'#728697', trim:'#f3eadc', accent:'#354c60', doorColor:'#283e50',
     rise:3.24, door:-2.52, bays:[[2.28,4.29,2.16,0],[-2.42,3.96,1.64,1]], gables:[[2.28,2.49,2.25]]},
-  {number:839, wall:'#aa7670', trim:'#ffe9d5', accent:'#513f4a', doorColor:'#53424b',
+  {number:839, wall:'#aa8178', trim:'#ffecdb', accent:'#513f4a', doorColor:'#53424b',
     rise:3.58, door:2.76, bays:[[-2.12,3.8,1.7,1]], gables:[]},
-  {number:854, wall:'#e7d6b9', trim:'#fff3d9', accent:'#b8a381', doorColor:'#446065',
+  {number:854, wall:'#e5dac6', trim:'#fff6e7', accent:'#ac9982', doorColor:'#425962',
     rise:3.76, door:2.62, bays:[[-2.42,4.29,1.94,1],[2.42,4.29,1.94,1]], gables:[[0,4.79,2.68]]}
 ]
 
-const white='#ffffff', iron='#383437', slate='#676773', oak='#e3c88d'
+const white='#ffffff', iron='#2c2b2d', slate='#666873', oak='#dbb878'
 const w=4.99, back=-5.03, front=3.46, bay=4.86, base=1.12
 const siding=(span,offset=0)=>[16+offset,8,Math.min(1880,span*176),490]
-const leftReturn=[.34,.86,.86,.34],rightReturn=[.86,.34,.34,.86]
-const soffit=[.24,.24,.62,.62],cap=[1,1,.61,.61]
+const leftReturn=[.23,.81,.81,.23],rightReturn=[.81,.23,.23,.81]
+const soffit=[.19,.19,.56,.56],cap=[1,1,.49,.49]
 
 function geometry() {
   const pos=[],rgb=[],uv=[],idx=[],color=new T.Color()
@@ -86,7 +86,11 @@ export function victorian(index,material) {
       g.quad(p(l,b,d),p(r,b,d),p(r,t,d),p(l,t,d),tint,tile,shade)
     }
     function beam(g,l,b,r,t,d,tint,depth=0,tile=boards,closed=false,openEnds=false) {
-      sheet(g,l,b,r,t,d,tint,tile)
+      // Taper the bounced light under horizontal mouldings. Long jambs
+      // are occluded by the projecting sill and lintel at either end.
+      const shade=t-b>1.4 && r-l<.32 ? [.76,.76,.68,.68]
+        : r-l>.46 && t-b<.22 ? [.74,.74,1,1] : 1
+      sheet(g,l,b,r,t,d,tint,tile,shade)
       g.quad(p(l,b,depth),p(l,b,d),p(l,t,d),p(l,t,depth),tint,boards,leftReturn)
       g.quad(p(r,b,d),p(r,b,depth),p(r,t,depth),p(r,t,d),tint,boards,rightReturn)
       if(openEnds) return
@@ -101,6 +105,10 @@ export function victorian(index,material) {
       sheet(shell,l-.12,y-.1,r+.12,top+.13,.021,trim,boards,[.82,.82,.64,.64])
       sheet(shell,l,y,r,top,.042,white,room(variant))
       sheet(shell,l-.16,y-.12,r+.16,y-.04,.075,trim)
+      // A narrow band of reflected shade below each projecting stool.
+      // On the bays the apron is proud of the siding, so keep the
+      // shadow behind its moulded top rail.
+      if(!ornate) sheet(close,l-.129,y-.245,r+.129,y-.114,.009,wall,boards,[.98,.98,.25,.25])
       for(const s of [-1,1]) {
         const k=u+s*(width/2+.058)
         // Jamb ends disappear inside the lintel and sill. Spend those
@@ -122,6 +130,11 @@ export function victorian(index,material) {
         sheet(close,l,rail-.05,r,rail-.024,.091,accent,boards,.6)
         beam(close,l-.166,top+.111,r+.166,top+.165,.247,trim,.017)
         sheet(close,l-.086,top+.019,r+.086,top+.053,.201,accent)
+        if(index!==2)for(const k of [l+.045,r-.045]){
+          // The haunch is a sloping wedge beneath the lip of the cornice.
+          close.quad(p(k-.058,top-.108,.185),p(k+.058,top-.108,.185),
+            p(k+.081,top+.102,.242),p(k-.081,top+.102,.242),trim,carving,[.57,.57,1,1])
+        }
       }
       if(width>1.35 || index===2) {
         sheet(shell,u-.024,y,u+.024,top,.057,trim)
@@ -236,8 +249,10 @@ export function victorian(index,material) {
   }
 
   function foundation(surface,l,r) {
-    surface.sheet(shell,l,-5,r,base,0,white,stone)
-    surface.sheet(shell,l,base-.2,r,base,.02,trim)
+    const block=[stone[0],stone[1],Math.min(490,64*(r-l)),stone[3]]
+    surface.sheet(shell,l,-5,r,base,0,white,block,[.5,.5,.92,.92])
+    surface.sheet(shell,l,base-.2,r,base,.02,trim,boards,[.78,.78,1,1])
+    surface.sheet(close,l,base-.368,r,base-.21,.011,'#b1a899',boards,[.89,.89,.26,.26])
     surface.beam(close,l,base-.15,r,base,.144,trim)
     surface.beam(close,l,base-.21,r,base-.15,.09,accent)
   }
@@ -249,7 +264,7 @@ export function victorian(index,material) {
     foundation(side,0,span)
     for(const u of [1.73,span-1.65]) {
       side.sheet(shell,u-.75,base-1.8,u+.75,base-.42,.031,accent)
-      side.sheet(shell,u-.64,base-1.72,u+.64,base-.51,.049,'#a6a8a9',room(0))
+      side.sheet(shell,u-.64,base-1.72,u+.64,base-.51,.049,'#545862',room(0))
       for(let i=-3;i<=3;i++) side.beam(close,u+.178*i-.013,base-1.75,u+.178*i+.013,base-.5,.126,iron)
       side.beam(close,u-.79,base-1.83,u+.79,base-1.74,.164,trim)
     }
@@ -324,7 +339,12 @@ export function victorian(index,material) {
         if(span>2.35) {
           const curtains=index===1 ? (level===2?2:3) : undefined
           for(const off of [.25,.75]) f.sash(span*off,y+.813,span/2-.34,rise-1.46,true,curtains)
-        } else f.sash(span/2,y+.813,span-.43,rise-1.46,true)
+        } else {
+          // The cream double bay has a pair of lace-draped parlours and
+          // a darker attic study. The curtains continue round the jambs.
+          const curtain=index===5 ? (level===1 ? (cx<0 ? 2 : 3) : 0) : undefined
+          f.sash(span/2,y+.813,span-.43,rise-1.46,true,curtain)
+        }
       }
       if(index===1 && level===1) windowBox(facets[1],outer/2,y+.695,outer-.37,2)
       if(index===0 && !level) windowBox(facets[1],outer/2,y+.694,outer-.33,1)
@@ -367,14 +387,20 @@ export function victorian(index,material) {
   // stone treads and handrails running parallel with the fall of the stairs.
   sheet(shell,door-1.25,base,door+1.25,base+2.99,.035,'#51433b')
   sheet(shell,door-.838,base,door+.838,base+2.872,.06,white,entry(index))
+  // Thin brass transom stop, shadowed jambs and a foot-worn threshold.
+  beam(close,door-.86,base+2.39,door+.86,base+2.437,.106,accent,.041)
+  sheet(close,door-.814,base+2.413,door+.814,base+2.427,.112,oak)
+  beam(close,door-.85,base+.014,door+.85,base+.054,.218,'#99805b',.053)
   beam(shell,door-1.43,base+2.92,door+1.43,base+3.07,.867,trim)
   beam(close,door-1.54,base+3.071,door+1.54,base+3.181,.94,trim)
   sheet(close,door-1.28,base+2.936,door+1.28,base+3.053,.88,accent,carving)
-  const stonework=index===5?'#c1b39e':'#aea398'
+  const stonework=index===5?'#e8dfd3':'#d0c8c1'
   for(let i=0;i<7;i++) {
     const top=base-.16*i,d=.606+.247*i
-    beam(shell,door-1.079,-.95,door+1.079,top,d,stonework,i?d-.25:0,stone)
-    beam(close,door-1.104,top-.056,door+1.104,top+.009,d+.033,trim,d-.08)
+    beam(shell,door-1.079,-.95,door+1.079,top,d,stonework,i?d-.25:0,[7+17*i,523,369,173-16*i])
+    beam(close,door-1.104,top-.052,door+1.104,top+.009,d+.033,stonework,d-.08)
+    sheet(close,door-1.057,top-.148,door+1.057,top-.053,d+.006,stonework,
+      [6,561+40*i,301,28],[.59,.59,.26,.26])
   }
   for(const s of [-1,1]) {
     if(index===1 || index===5 || (index===0 && s===1)) porchPot(s,s===1?1:0)
@@ -385,6 +411,21 @@ export function victorian(index,material) {
       sheet(close,door+.284,base+.73,door+.558,base+.763,.12,iron)
     }
     beam(close,x-.141,base,x+.141,base+2.96,.74,trim,.32,boards,true)
+    beam(close,door+s*.877-.044,base+.018,door+s*.877+.044,base+2.932,.193,accent,.042)
+    if(index===1 || index===5 || index===0){
+      // Raised reeds down the face of the porch posts. The facets turn
+      // back to the shaft rather than using a dark line painted over it.
+      for(const v of [-.074,0,.074]){
+        const axis=x+v
+        for(const dir of [-1,1]){
+          const a=face.point(axis+dir*.022,base+.77,.741)
+          const b=face.point(axis,base+.77,.768)
+          const p=dir>0 ? b : a,q=dir>0 ? a : b
+          close.quad(p,q,[q[0],base+2.682,q[2]],[p[0],base+2.682,p[2]],
+            trim,boards,dir>0?[.37,.73,.49,.26]:[.85,1,.76,.63])
+        }
+      }
+    }
     beam(close,x-.195,base,x+.195,base+.64,.785,accent,.26,panel,true)
     beam(close,x-.22,base+.64,x+.22,base+.75,.819,trim,.26,boards,true)
     beam(close,x-.212,base+2.683,x+.212,base+2.931,.82,trim,.25,carving,true)
@@ -395,6 +436,7 @@ export function victorian(index,material) {
     for(let i=0;i<13;i++){
       const y=base-.08*i,d=.64+i*.124
       beam(close,x-.022,y-.24,x+.022,y+.929,d,iron,d-.046,boards,true)
+      if(i%3===1)beam(close,x-.042,y+.65,x+.042,y+.704,d+.018,'#77634e',d-.066,boards,true)
     }
     // A continuous sloped handrail with both outward faces.
     for(const dir of [-1,1]) {

@@ -3,11 +3,11 @@ import * as T from 'three'
 // Per-vertex surface properties keep all pieces of a joint in one draw.
 // Channels are roughness, fibre scattering, metalness and grain contrast.
 export const surfaces={
-  cotton:[.81,.61,0,.87],
-  twill:[.86,.43,0,.74],
+  cotton:[.81,.58,0,.48],
+  twill:[.8,.45,0,.51],
   skin:[.64,.17,0,.12],
   curl:[.66,.39,0,.56],
-  hide:[.44,.22,0,.69],
+  hide:[.48,.21,0,.57],
   hardware:[.38,0,.62,.16],
   rubber:[.7,.04,0,.38]
 }
@@ -28,16 +28,16 @@ function weaveMap(){
       return mix(mix(tap(i,j),tap(i+1,j),u-i),mix(tap(i,j+1),tap(i+1,j+1),u-i),v-j)
     }
   }
-  const dye=noise(5),wear=noise(22),nap=noise(53)
+  const dye=noise(6),wear=noise(29),nap=noise(53)
   const height=new Float32Array(size*size)
   const byte=value=>Math.round(T.MathUtils.clamp(value,0,1)*255)
   for(let y=0;y<size;y++)for(let x=0;x<size;x++){
     const i=y*size+x
-    const thread=(x+y*2)%4<2?.11:-.11
+    const thread=(x+y*2)%4<2?.14:-.14
     const speck=random(), patch=dye(x,y), fuzz=nap(x,y)
-    height[i]=thread+speck*.34+fuzz*.65+wear(x,y)*.72
-    data[4*i]=byte(.5+.65*height[i]+.39*patch)
-    data[4*i+3]=byte(.5+speck*.65+patch*.8)
+    height[i]=thread+speck*.37+fuzz*.47+wear(x,y)*.41
+    data[4*i]=byte(.5+.71*height[i]+.16*patch)
+    data[4*i+3]=byte(.5+speck*.61+patch*.34)
   }
   for(let y=0;y<size;y++)for(let x=0;x<size;x++){
     const i=y*size+x
@@ -75,7 +75,7 @@ export function jacketMaterial(){
         vec3 tx=cross(dy,normal), ty=cross(normal,dx);
         vec3 warp=tx*du.x+ty*dv.x, weft=tx*du.y+ty*dv.y;
         float scale=inversesqrt(max(1e-16,max(dot(warp,warp),dot(weft,weft))));
-        normal=normalize(normal+(warp*grain.g+weft*grain.b)*scale*.43*vSurface.w);
+        normal=normalize(normal+(warp*grain.g+weft*grain.b)*scale*.48*vSurface.w);
       `)
       .replace('#include <opaque_fragment>',`
         // Backlit fibres scatter the strongest at grazing view angles.

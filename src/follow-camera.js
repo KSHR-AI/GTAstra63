@@ -34,7 +34,7 @@ export function followCamera(camera) {
     const follow = (value, target, rate = 6) => initialized ? damp(value,target,rate,dt) : target
     const look = turning || aiming || Math.abs(turn(prevYaw ?? yaw, yaw)) > .002
     if (look || (initialized && speed) || transfer || ride || reduced) opening = false
-    offset = follow(offset, opening ? .236 * aspect : 0, look ? 15 : 4)
+    offset = follow(offset, opening ? .199 * aspect : 0, look ? 15 : 4)
     // During entry the game heading changes to the car heading immediately.
     // Take the shorter arc around the actor without making manual look lag.
     if (!initialized) view = yaw
@@ -44,16 +44,15 @@ export function followCamera(camera) {
     const heading = view + offset
     const targetGrade = followGrade(focus,heading,seated > .5)
     grade = follow(grade, targetGrade * (reduced ? .35 : 1))
-    const desiredPitch = pitch - (opening ? .104 : 0)
-    elevation = follow(elevation, desiredPitch, look ? 48 : 6)
+    elevation = follow(elevation, pitch + (opening ? .022 : 0), look ? 48 : 6)
     const angle = clamp(elevation + grade * (.4 + seated * .4), -.65, .88)
-    eye = follow(eye, lerp(aiming ? 1.35 : opening ? 1.29 : 1.17, 1.22, seated))
-    shoulder = follow(shoulder, (aiming ? .78 : .69) * (1-seated) * aspect, 8)
+    eye = follow(eye, lerp(aiming ? 1.35 : opening ? 1.35 : 1.17, 1.22, seated))
+    shoulder = follow(shoulder, (aiming ? .78 : opening ? .74 : .69) * (1-seated) * aspect, 8)
     focus.x += Math.cos(heading) * shoulder
     focus.y += eye
     focus.z += Math.sin(heading) * shoulder
     back.set(-Math.sin(heading)*Math.cos(angle), Math.sin(angle), Math.cos(heading)*Math.cos(angle))
-    const pull = aiming ? 3.12 : 4 + moving * .48 * motion
+    const pull = aiming ? 3.12 : opening ? 4.14 : 4 + moving * .48 * motion
     distance = follow(distance, lerp(pull, 7.25 + driving * 1.22 * motion, seated) + (1-aspect) * 1.3, 7)
     const walkFov = aiming ? 50 : opening ? 45 : 50 + motion * (moving * 2 + smoothstep(footSpeed,5,9) * 3)
     fov = follow(fov, lerp(walkFov, 53 + driving * 6 * motion, seated) + (1-aspect) * 14)

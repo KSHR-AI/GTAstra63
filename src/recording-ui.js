@@ -1,3 +1,5 @@
+import { cameraTitles } from './camera-path.js'
+
 // All data stays in this tab until the player explicitly downloads a local file.
 function download(report) {
   const link = document.createElement('a')
@@ -13,8 +15,8 @@ export function createPanel(route, seconds) {
   const timer = document.createElement('div')
   timer.id = 'astra-progress'
   timer.style.cssText = 'position:fixed;top:var(--pad);left:50%;transform:translateX(-50%);background:#111823dc;border-radius:7px;padding:8px 12px;pointer-events:none;font-variant-numeric:tabular-nums'
-  document.body.append(timer)
-  const title = route === 'live' ? 'Live recording' : route === 'corner' ? 'Corner loop' : 'Hill drive'
+  if (!cameraTitles[route]) document.body.append(timer)
+  const title = cameraTitles[route] ?? (route === 'live' ? 'Live recording' : route === 'corner' ? 'Corner loop' : 'Hill drive')
   return {
     progress(elapsed) { timer.textContent = `${title} · ${elapsed} / ${seconds} s` },
     finish(report) {
@@ -28,7 +30,8 @@ export function createPanel(route, seconds) {
           #astra-report h2{font:bold italic 26px Arial}
           #astra-report p{margin:10px 0}
           #astra-report output{display:block;color:var(--accent)}
-          #astra-report fieldset{display:grid;gap:10px;border:none;margin:16px 0;padding:0;grid-template-columns:1fr 1fr}
+          #astra-report fieldset{display:grid;gap:10px;border:none;margin:16px 0;padding:0;grid-template-columns:1fr 1fr;min-width:0}
+          @media(max-width:420px){#astra-report fieldset{grid-template-columns:1fr}#astra-report button{display:block;margin:0 0 12px;width:100%;text-align:center}}
           #astra-report label{font-size:13px;color:#d5e0ec;min-width:0}
           #astra-report input{display:block;user-select:text;color:white;padding:8px;background:#ffffff0d;border:1px solid #ffffff55;border-radius:4px;width:100%;margin-top:3px}
           #astra-report input::placeholder{color:#9fb0c2}
@@ -45,13 +48,17 @@ export function createPanel(route, seconds) {
           <label style="grid-column:1/-1">Run notes<input name="notes" placeholder="Cache state, defects, power mode…"></label>
         </fieldset>
         <p>Details are optional. The report stays on this device.</p>
-        <button id="astra-export">Download JSON</button><a href="">Repeat</a><a href="?quality=${report.quality}">Free roam</a>`
+        <button id="astra-export">Download JSON</button><a href="">Repeat</a><a id="astra-roam">Free roam</a>`
       const { quality, width, height, medianFps, p95ms, p99ms, smoke, accelerated, warnings, sustained } = report
       dialog.querySelector('h2').textContent = `${title} · ${seconds} s`
+      dialog.querySelector('#astra-roam').href = '?quality='+encodeURIComponent(quality)
       const timing = accelerated || smoke || !medianFps ? 'Functional check only' :
         `Median ${medianFps.toFixed(1)} callbacks/s · p95 ${p95ms.toFixed(1)} ms · p99 ${p99ms.toFixed(1)} ms`
       const summary = dialog.querySelector('p')
       summary.append(`${quality.toUpperCase()} · ${width} × ${height}`, document.createElement('br'), timing)
+      if (report.type === 'camera') {
+        summary.append(document.createElement('br'), 'Camera comparison · Diagnostic only')
+      }
       if (report.renderProfile) {
         const {gpu,memory} = report.renderProfile
         const storage = (memory.peak.totalBytes/1048576).toFixed(1)

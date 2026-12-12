@@ -42,6 +42,14 @@ function finish(color,brake,distant=false,plate) {
           // a door swings out or the car rolls under cornering load.
           if (finish.z == -1.) {
             vec3 crown = sin(position.zxy * vec3(5.3,6.1,8.) + position.yzx * vec3(2.,3.2,2.3));
+            #ifdef ASTRA_COUPE
+              // Keep a slightly bowed centre on the long door skins.
+              float door = 1.-smoothstep(.08,.14,abs(position.x));
+              if (position.y<.89) {
+                objectNormal.z += door*.039*(position.z-.78);
+                objectNormal.y += .043*sin(10.*position.y+1.8*position.z);
+              }
+            #endif
             objectNormal = normalize(objectNormal + crown * vec3(.011,.014,.008));
           }
         #endif
@@ -99,6 +107,18 @@ function finish(color,brake,distant=false,plate) {
               rubber += (.38*cos(461.*r)+.14*cos(103.*angle))*fade*(1.-smoothstep(.009,.03,ridge));
               diffuseColor.rgb *= rubber;
               diffuseColor.rgb += vec3(.042,.025,.013)*tread*(.21+grain*fine);
+              #ifdef ASTRA_COUPE
+                // Two raised bands in the shoulder mould, fine
+                // radial ribs at the bead, and a dusty contact surface.
+                float bead = 1.-smoothstep(.001,.004,abs(abs(r-.274)-.021));
+                float ribs = .5+.5*cos(110.*angle);
+                float block = smoothstep(-.45,-.27,cos(4.*angle));
+                float band = 1.-smoothstep(.007,.011,abs(r-.274));
+                float mould = .42*bead + band*block*(.54*ribs-.15);
+                diffuseColor.rgb *= 1.+mould*fade;
+                diffuseColor.rgb *= 1.-.47*tread*smoothstep(.32,.34,r);
+                occlusion *= .61+.39*smoothstep(.01,.145,vClearance);
+              #endif
             } else {
               dirt = .21*(1.-smoothstep(.072,.179,r)) + .06*grain*fine;
             }
@@ -106,11 +126,25 @@ function finish(color,brake,distant=false,plate) {
             if (enamel || vFinish.y > .6) {
               // Dirt collects behind the wheels and on the lower valance.
               // Use a second, coarser grain that survives at chase distance.
-              vec3 flecks = fract(floor(vPanel * 52.) * vec3(.103,.109,.097));
+              #ifdef ASTRA_COUPE
+                // A planar splatter field across each return of the bumper.
+                // Keep each deposit inside its cell and feather the edges,
+                // otherwise roughness changes in visible rectangular steps.
+                vec2 field = mat2(.8,.6,-.6,.8) * (vPanel.xy+vPanel.z*vec2(.91,.23))*52.;
+                vec3 flecks = fract(floor(field.xyx) * vec3(.103,.109,.097));
+              #else
+                vec3 flecks = fract(floor(vPanel * 52.) * vec3(.103,.109,.097));
+              #endif
               flecks += dot(flecks,flecks.zxy+19.19);
               float speck = fract((flecks.x + flecks.z) * flecks.y);
               float coarse = 1.-smoothstep(.013,.037,footprint);
               float deposit = smoothstep(.79,.99,speck)*coarse;
+              #ifdef ASTRA_COUPE
+                vec2 drop = fract(field)-.5+.31*(fract(flecks.xy)-.5);
+                float spot = 1.-smoothstep(.015,.111,dot(drop,drop));
+                deposit *= spot*(.37+.56*grain);
+                speck = mix(.5,speck,spot);
+              #endif
               float low = 1. - smoothstep(.16,.61,vPanel.y);
               float streak = sin(dot(vPanel,vec3(5.2,7.9,2.5)));
               dirt = low*(.2 + .075*streak + deposit*.45) + .022*deposit;
@@ -120,6 +154,26 @@ function finish(color,brake,distant=false,plate) {
                 diffuseColor.rgb *= 1. + flake + .032*streak;
               }
               occlusion = mix(.49,1.,smoothstep(.17,.485,vPanel.y));
+              #ifdef ASTRA_COUPE
+                float height = vPanel.y;
+                // Road spray collects behind the wheel and pits the chrome
+                // apron. It breaks up glossy highlights before the paint.
+                float apron = (1.-smoothstep(.455,.49,height))*smoothstep(1.84,2.13,vPanel.z);
+                float grit = .13*coarse + .34*deposit + .22*grain*fine;
+                dirt += apron*grit*.53;
+                diffuseColor.rgb += vec3(.061,.039,.021)*apron*deposit;
+                occlusion *= 1.-apron*(.13+.23*deposit);
+                if(enamel) {
+                  float rocker = 1.-smoothstep(.17,.51,height);
+                  float peel = .075*(grain-.42)*fine + .065*(speck-.48)*coarse;
+                  diffuseColor.rgb *= 1. + peel - rocker*.16;
+                  dirt += .041*deposit;
+                  // Under the trunk lip and at the recessed panel edge.
+                  if(vPanel.z>2.15 && height>.765) {
+                    occlusion *= 1.-.45*smoothstep(.878,.94,height);
+                  }
+                }
+              #endif
             }
             if (vFinish.z < -4.5 && registration[0]!=0) {
               vec2 text = (vPanel.xy - vec2(-.182,.552)) * vec2(6./.364,1./.111);
@@ -142,13 +196,29 @@ function finish(color,brake,distant=false,plate) {
               vec2 uv = p / vec2(.077,.083);
               vec2 bead = fract(p/vec2(.016,.014))-.5;
               float prism = mix(1.,.55+1.18*(1.-smoothstep(.08,.29,dot(bead,bead)))+.38*(grain-.5),fine);
-              float halo = 1. - smoothstep(.08,1.22,length(uv*vec2(.83,1.24)+vec2(.11,.29)));
-              float bands = .51 + .49*cos(uv.y*10.+2.9);
+              // The filament sits below centre and lights the reflector
+              // differently in each cell. Glass ribs break up its image.
+              float cell = floor((abs(vPanel.x)-.269)/.18);
+              vec2 focus = uv*vec2(.88,1.33)+vec2(.12*(cell-1.),.37);
+              float halo = 1. - smoothstep(.06,1.16,length(focus));
+              float bands = .52 + .48*cos(uv.y*10.+2.9 + focus.x*.51);
+              float hot = 1.-smoothstep(.03,.37,length(focus*vec2(.77,1.22)));
               float rim = 1.-smoothstep(.81,1.,max(abs(uv.x),abs(uv.y)));
-              glow = (.023 + halo*(.27 + 1.19*bands) + (1.45+halo*1.25)*brake)*prism;
-              diffuseColor.rgb *= vec3(.8 + .2*halo,1. + halo*4.5,1.);
+              glow = (.016 + hot*.58 + halo*(.31 + 1.45*bands) + (1.5+halo*1.53)*brake)*prism;
+              diffuseColor.rgb *= vec3(.63 + .37*halo,1.+halo*4.5+hot*4.,1.);
               occlusion *= (.46+.54*rim)*(1.-.42*smoothstep(.22,1.,uv.y));
             }
+            #ifdef ASTRA_COUPE
+              // Fresnel fluting and concentric rings inside the four
+              // round sealed beams. Keep the amber indicators independent.
+              if(vFinish.z>.6 && vPanel.z< -2.20) {
+                vec2 p = vec2(mod(abs(vPanel.x)-.404,.2)-.10,vPanel.y-.558);
+                float r = length(p);
+                float rings = .72+.28*cos(r*342.);
+                float flute = .65+.35*cos(p.x*536.);
+                glow *= mix(1.,.55+1.73*rings*flute,fine)*(1.19-smoothstep(.041,.08,r));
+              }
+            #endif
           #endif
         #endif
         totalEmissiveRadiance += diffuseColor.rgb * glow;
@@ -180,12 +250,21 @@ function finish(color,brake,distant=false,plate) {
   return surface
 }
 
-function glazing() {
+function glazing(coupe) {
   const glass=new T.MeshStandardMaterial({
     color:0x17242d,roughness:.072,metalness:.07,transparent:true,opacity:.29,
     depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
   })
+  if(coupe)glass.defines.ASTRA_COUPE=1
   glass.onBeforeCompile=shader=>{
+    if(coupe) {
+      const varying='varying vec2 vBacklight;\n'
+      shader.vertexShader=varying+shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        vBacklight = uv;
+      `)
+      shader.fragmentShader=varying+shader.fragmentShader
+    }
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
       vec3 eye = normalize(vViewPosition);
       float grazing = 1. - clamp(dot(normal,eye),0.,1.);
@@ -194,6 +273,29 @@ function glazing() {
         vec3 mirror = getIBLRadiance(eye,normal,.052);
         outgoingLight += mirror * (.17 + .61*grazing*grazing);
       #endif
+      #ifdef ASTRA_COUPE
+        vec2 texel = max(fwidth(vBacklight),vec2(.0001));
+        // Other windows share the material and have zero UVs. The dark
+        // ceramic border disguises the seal and the two side collectors.
+        if (vBacklight.x+vBacklight.y>0.) {
+          vec2 inset = min(vBacklight,1.-vBacklight);
+          float edge = min(inset.x*1.44,inset.y);
+          float frit = 1.-smoothstep(.005,.036,edge);
+          float bar = 1.-smoothstep(.001,.004+texel.x*.5,abs(inset.x-.021));
+          // Integrate subpixel wires over the pixel footprint and fade
+          // them before adjacent rows merge at long range.
+          float d = abs(fract(vBacklight.y*15.+.5)-.5);
+          float span = texel.y*15.;
+          float wire = (1.-smoothstep(.0,.037+span*.53,d)) * min(1.,.13/span);
+          wire *= (1.-smoothstep(.46,.94,span))*smoothstep(.017,.023,inset.x);
+          diffuseColor.a = .32+.36*grazing*grazing;
+          outgoingLight *= .66;
+          float bus = max(frit,.83*bar);
+          outgoingLight = mix(outgoingLight,vec3(.012,.013,.015),bus);
+          outgoingLight = mix(outgoingLight,vec3(.26,.178,.102),wire*.69);
+          diffuseColor.a = mix(diffuseColor.a,.95,max(bus,wire*.63));
+        }
+      #endif
       #include <opaque_fragment>
     `)
   }
@@ -201,19 +303,42 @@ function glazing() {
 }
 
 const plane=new T.PlaneGeometry(2.85,5.65).rotateX(-Math.PI/2)
+// Grid vertices coincide with the four tire contacts. The extra row
+// behind the bumper catches the brake lamps without another render pass.
+const contactPlane=new T.PlaneGeometry(4*track,5*axle,4,10).rotateX(-Math.PI/2)
 const shadow=new T.ShaderMaterial({
   transparent:true,depthWrite:false,
   vertexShader:`varying vec2 offset;
+    #ifdef CONTACT_GRID
+      uniform vec4 heights;
+    #endif
     void main(){
       offset = position.xz;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      vec3 p = position;
+      #ifdef CONTACT_GRID
+        vec2 t = clamp(.5 + .5*offset/vec2(${track},${axle}),0.,1.);
+        vec2 side = mix(heights.xy,heights.zw,t.y);
+        p.y += mix(side.x,side.y,t.x);
+      #endif
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
     }`,
   fragmentShader:`varying vec2 offset;
+    #ifdef CONTACT_GRID
+      uniform float brake;
+    #endif
     void main(){
       float d = length(max(abs(offset) - vec2(.68,2.08),0.));
       float patchDistance = length((abs(offset) - vec2(${track},${axle})) * vec2(1.,.63));
+      #ifdef CONTACT_GRID
+      float seal = 1.-smoothstep(.124,.26,patchDistance);
+      float shade = max(.99*seal,.91*(1.-smoothstep(.092,.89,d)));
+      vec2 fromLamp = (vec2(abs(offset.x),offset.y)-vec2(.54,2.55))*vec2(1.39,1.05);
+      float spill = brake * (1.-smoothstep(.07,.88,length(fromLamp))) * smoothstep(2.12,2.45,offset.y);
+      gl_FragColor = vec4(vec3(.002,.002,.003) + vec3(.205,.008,.002)*spill,max(shade,spill*.38));
+      #else
       float contact = .96 * (1. - smoothstep(.128,.327,patchDistance));
       gl_FragColor = vec4(.009,.007,.014,max(contact,.80*(1.-smoothstep(.07,.74,d))));
+      #endif
     }`,
 })
 
@@ -283,9 +408,10 @@ export function car(color=0xcb3524,variant=0,id=variant) {
   const plate=hero?'BAY63':registration(id)
   const digits=hero ? null : Int32Array.from([...plate],c=>masks[c].reduce((n,row)=>(n<<5)|row))
   const paint=finish(color,brake,false,digits)
-  const windowGlass=glazing()
+  const windowGlass=glazing(variant===0)
   const wheelFinish=finish(0xffffff,{value:0})
   wheelFinish.defines.ASTRA_WHEEL=1
+  if(variant===0)paint.defines.ASTRA_COUPE=wheelFinish.defines.ASTRA_COUPE=1
   const reflectionMaterials=[paint,windowGlass,wheelFinish]
   function panel(geometry,material=paint) {
     const mesh=new T.Mesh(geometry,material)
@@ -315,11 +441,16 @@ export function car(color=0xcb3524,variant=0,id=variant) {
   const wheels=new T.InstancedMesh(model.wheel,wheelFinish,4)
   wheels.castShadow=wheels.receiveShadow=true
   wheels.instanceMatrix.setUsage(T.DynamicDrawUsage)
-  const blob=new T.Mesh(plane,shadow)
-  blob.position.y=.015
+  const springs=suspension(cabin,wheels,steering,brake)
+  const blob=new T.Mesh(hero?contactPlane:plane,hero?shadow.clone():shadow)
+  if(hero){
+    blob.material.defines.CONTACT_GRID=1
+    blob.material.uniforms={brake,heights:{value:springs.wheelHeights}}
+  }
+  blob.position.y=hero ? .019 : .015
   near.add(cabin,wheels,blob)
   group.addLevel(near,0)
   group.addLevel(panel(model.distant,finish(color,brake,true)),32,.12)
-  group.userData={...suspension(cabin,wheels,steering,brake),cabin,door,seat,reflectionMaterials,windowGlass,plate}
+  group.userData={...springs,cabin,door,seat,reflectionMaterials,windowGlass,plate}
   return group
 }

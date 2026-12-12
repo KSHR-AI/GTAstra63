@@ -5,41 +5,49 @@ export function broadleaf(paint,random) {
     c.lineCap='round'
     function twig(x,y,u,v,w) {
       c.lineWidth=w
-      c.strokeStyle=w>3?'#47382a':'#574931'
+      c.strokeStyle=w>3?'#3a2d24':'#53482d'
       c.beginPath()
       c.moveTo(x,y)
       c.quadraticCurveTo(x+(u-x)*.29,y+(v-y)*.81,u,v)
       c.stroke()
     }
+    // Three stems split into fans of twigs. Keep the shoots in loose
+    // groups with clear air between them and deeper shade near the forks.
     for(let i=0;i<9;i++){
-      const a=i*2.4+.15*Math.sin(i*18),d=65+random()*82
-      const x=256+Math.cos(a)*d,y=246+Math.sin(a)*d
-      twig(256,509,x,y,3+random()*2)
+      const a=i*2.4+.35*Math.sin(i*18),d=64+random()*92
+      const x=256+Math.cos(a)*d,y=235+Math.sin(a)*d
+      const bx=203+(i%3)*55,by=325+27*Math.cos(i%3)
+      if(i<3)twig(256,453,bx,by,6)
+      twig(bx,by,x,y,2+random()*2)
       for(let j=0;j<5;j++){
-        const side=a+(j-2)*.97
-        const r=38+random()*34
+        const side=a+(j-2)*.89
+        const r=21+random()*57
         const u=x+r*Math.cos(side),v=y+r*Math.sin(side)
+        const exposure=.5+.5*Math.cos(i*62+j*18.3)
+        const spread=30+16*exposure
         twig(x,y,u,v,1.5)
         for(let k=0;k<73;k++) {
           const spin=k*2.4
-          const dist=55*Math.sqrt(random())
+          const dist=spread*random()**.6
           const lx=u+Math.cos(spin)*dist,ly=v+Math.sin(spin)*dist
-          const angle=spin+random()-.5
+          const angle=spin+random()*1.75-.7
           const dx=Math.cos(angle),dy=Math.sin(angle)
-          const width=2.2+random()*3.4,len=6.7+random()*6
-          const light=12+16*(1-ly/512)+random()**4*45+.18*dist
-          const hue=64+random()*33
-          if(lx<11||ly<12||lx>501||ly>500)continue
+          const width=1.9+random()*3.5,len=5.3+random()*5.8
+          const light=9+12*(1-ly/512)+6*exposure+random()**6*49+.12*dist
+          const hue=90+random()*32-16*exposure
+          // Cull after sampling so changing the density does not move the
+          // other street fixtures that share this seeded sequence.
+          if(lx<12||ly<12||lx>500||ly>500||k>31+26*exposure)continue
           // Each lamina has a cooler underside and a reflective midrib.
           for(const s of [-1,1]){
-            c.fillStyle='hsl('+(hue-s*3)+' 32% '+(light+5*s)+'%)'
+            c.fillStyle='hsl('+(hue-s*6)+' 29% '+(light+4*s)+'%)'
             c.beginPath()
             c.moveTo(lx-dx*len,ly-dy*len)
             c.quadraticCurveTo(lx+dy*width*2*s,ly-dx*width*2*s,lx+dx*len,ly+dy*len)
             c.fill()
           }
-          if(k%5===0){
-            c.strokeStyle='#fff5b4c4'
+          if(k%5===0&&light>29){
+            c.strokeStyle='#ffefb9b8'
             c.lineWidth=1.6
             c.beginPath()
             c.moveTo(lx,ly)
@@ -56,47 +64,48 @@ export function broadleaf(paint,random) {
 // occasional short, turned leaves keep slivers of sky between the ranks.
 export function leaflets(paint,random) {
   return paint(320,1024,c=>{
-    c.fillStyle='#c6a968'
+    c.fillStyle='#827047'
     c.beginPath()
-    c.moveTo(151,1024)
+    c.moveTo(153,1024)
     c.lineTo(160,1)
-    c.lineTo(169,1024)
+    c.lineTo(167,1024)
     c.fill()
     for(const side of [-1,1])for(let i=0;i<97;i++){
       if(random()<.035)continue
       const t=i/97
-      const y=976-t*935+random()*7
+      const y=972-t*923+random()*7
       const reach=Math.min(1,Math.sqrt(t*12),Math.sqrt((1-t)*9))
-      const x=160+side*(98+random()*61)*reach
-      const tip=y-Math.min(y*.92,(68+random()*75)*reach)
-      const bend=y-12-random()*42
-      const w=5+random()*7
-      const brightness=18+random()*32+13*t
-      const hue=60+random()*23
-      c.fillStyle='hsl('+hue+' 40% '+brightness+'%)'
+      const fan=Math.cos(i*1.09+side*13.91)
+      const x=160+side*(103+random()*45+10*fan)*reach
+      const tip=y-Math.min(y*.92,(42+random()*48+55*t+16*fan)*reach)
+      const bend=y-5-29*t-random()*24
+      const w=4.2+random()*6.6+1.5*fan
+      const brightness=12+random()**1.6*31+9*t+3*fan
+      const hue=76+random()*32+5*fan
+      c.fillStyle='hsl('+hue+' 31% '+brightness+'%)'
       c.beginPath()
       c.moveTo(160,y)
       c.quadraticCurveTo((160+x)/2,bend,x,tip)
-      c.quadraticCurveTo((160+x)/2,bend+w,160,y+9)
+      c.quadraticCurveTo((160+x)/2,bend+w,160,y+6)
       c.fill()
-      c.strokeStyle=i%3===1?'#ffde78cf':'#f8e79171'
-      c.lineWidth=i%4===0?2.3:1.25
+      c.strokeStyle=brightness>42?'#ffe497be':'#c6ca8455'
+      c.lineWidth=brightness>42?2.3:1.15
       c.beginPath()
       c.moveTo(160,y+2)
       c.quadraticCurveTo((160+x)/2,bend+1.5,x,tip)
       c.stroke()
-      if(i%3!==1){
-        c.strokeStyle=i%5===0?'#bdb861':'#566735'
-        c.lineWidth=2.4
+      if(fan>.23){
+        c.strokeStyle=i%5===0?'#93874d':'#3a492c'
+        c.lineWidth=2
         c.beginPath()
         c.moveTo(160,y+9)
-        c.quadraticCurveTo((160+x)/2,bend+15,x+side*5,tip+28)
+        c.quadraticCurveTo((160+x)/2,bend+15,x+side*2,tip+20+13*fan)
         c.stroke()
       }
     }
-    const shadow=c.createLinearGradient(0,1024,0,487)
-    shadow.addColorStop(0,'#341e11aa')
-    shadow.addColorStop(1,'#4b310900')
+    const shadow=c.createLinearGradient(0,1024,0,515)
+    shadow.addColorStop(0,'#2a180ec9')
+    shadow.addColorStop(1,'#31281600')
     c.globalCompositeOperation='source-atop'
     c.fillStyle=shadow
     c.fillRect(0,0,320,1024)
@@ -114,7 +123,7 @@ export function palmBark(paint,random) {
       const y=25*j+random()*11-3
       const h=21+random()*15,u=x+8+random()*14
       const older=Math.min(1,Math.max(0,j/21))
-      c.fillStyle='hsl('+(21+random()*14)+' '+(25-older*10)+'% '+(30+random()*23)+'%)'
+      c.fillStyle='hsl('+(20+random()*16)+' '+(25-older*12)+'% '+(25+random()*23)+'%)'
       c.beginPath()
       c.moveTo(x,y)
       c.lineTo(x+random()*4,y+15)
@@ -129,9 +138,19 @@ export function palmBark(paint,random) {
       c.moveTo(x+5,y+13)
       c.lineTo(u,y+h-4)
       c.lineTo(x+27,y+13)
-      c.strokeStyle='#f5d5a388'
-      c.lineWidth=2
+      c.strokeStyle=j<12?'#eac89188':'#e2cab777'
+      c.lineWidth=j<12?2.4:1.5
       c.stroke()
+      // Broken fibres radiate away from each cut in the skirt.
+      if(j<10)for(let k=0;k<6;k++){
+        const curl=Math.sin(51*k+i*16-j*25)
+        c.strokeStyle=k%3===0?'#ecd29c87':'#1e130ec2'
+        c.lineWidth=1+Math.abs(curl)
+        c.beginPath()
+        c.moveTo(x+5+4*k,y+9)
+        c.quadraticCurveTo(u+10*curl,y+h*.8,u+4*curl,y+h+11*curl)
+        c.stroke()
+      }
       for(let k=0;k<26;k++){
         c.fillStyle=k%2?'#281c16a3':'#e9cdaa71'
         const px=x+random()*31,py=y+random()*22

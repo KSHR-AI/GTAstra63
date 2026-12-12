@@ -126,7 +126,7 @@ function ocean(scene, waves) {
         float glint = smoothstep(.26,.43,abs(facets.x+.43*facets.y+.28*ripple.y));
         float path = pow(max(dot(normalize(sun.xz), normalize(ray.xz)),0.),8.);
         float radiance = pow(towardSun,130.)*.22 + 5.*pow(towardSun,1350.);
-        color += warmth*(radiance + glint*glint*(.065+.8*path*(1.-day)));
+        color += warmth*(radiance + glint*glint*(.08+1.12*path*(1.-day)));
         color += vec3(.39,.48,.49)*smoothstep(.4,.58,ripple.y+.32*chop.x);
 
         // Tide wash along the seawall and beneath the boardwalk.
@@ -137,8 +137,8 @@ function ocean(scene, waves) {
         color += vec3(.55,.74,.75)*(1.-smoothstep(.05,1.4,abs(edge)))*smoothstep(-.28,.2,chop.y);
         // A low horizontal sightline passes through less mist over the water
         // than the stock scene fog assumes. Preserve the channel's blue.
-        float veil = smoothstep(80.,1390.,distanceToEye);
-        color = mix(color,mix(vec3(.68,.71,.764),vec3(.56,.69,.80),day),veil);
+        float veil = smoothstep(145.,1520.,distanceToEye);
+        color = mix(color,mix(vec3(.51,.61,.73),vec3(.56,.69,.80),day),veil);
         gl_FragColor=vec4(color,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -183,19 +183,21 @@ function marineHaze(scene, options) {
         float tideline=1.-smoothstep(1.,7.,coast.y+14.*(brush-.5));
         outgoingLight=mix(outgoingLight,vec3(.155,.135,.119)*(.14+1.5*grain),tideline);
       #endif
-      vec2 marineUV = vec2(coast.x+.43*coast.z+marineTime*1.25, coast.y*4.)*.0013;
+      // Stretch the bank along the strait. The layer breaks up at the waterline,
+      // leaving the bridge piers and inshore channel visible below the mist.
+      vec2 marineUV = vec2(coast.x+.43*coast.z+marineTime*1.25, coast.y*7.)*.00089;
       float density = texture2D(marineField,marineUV).r;
       float streak = texture2D(marineField,marineUV*2.9+vec2(0.,.16)).r;
-      float altitude = coast.y+40.*(.5-density)+12.*(.5-streak);
-      float plume = 1.-smoothstep(12.,62.,altitude);
-      float bank = plume * smoothstep(.28,.73,density+.29*(streak-.5));
-      float air = 1.-exp(-max(0.,rangeToCoast-70.)*mix(.00095,.0007,marineNoon));
+      float altitude = coast.y+31.*(.5-density)+8.*(.5-streak);
+      float plume = (1.-smoothstep(23.,57.,altitude))*smoothstep(-5.,21.,altitude);
+      float bank = plume * smoothstep(.29,.67,density+.33*(streak-.5));
+      float air = 1.-exp(-max(0.,rangeToCoast-70.)*mix(.00082,.0007,marineNoon));
       #ifdef HEADLANDS
         air*=mix(.74,1.,smoothstep(440.,900.,rangeToCoast));
       #endif
-      vec3 scatter = mix(vec3(.48,.55,.665),vec3(.39,.54,.69),marineNoon);
+      vec3 scatter = mix(vec3(.39,.50,.64),vec3(.39,.54,.69),marineNoon);
       outgoingLight = mix(outgoingLight, scatter, air);
-      float groundFog = (.1*plume+.56*bank)*smoothstep(200.,690.,rangeToCoast);
+      float groundFog = (.09*plume+.56*bank)*smoothstep(200.,690.,rangeToCoast);
       #ifdef HEADLANDS
         groundFog*=mix(.35,1.,smoothstep(425.,830.,rangeToCoast));
       #endif

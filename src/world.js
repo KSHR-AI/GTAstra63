@@ -1,3 +1,4 @@
+import {cornerVine} from './corner-vine.js'
 import * as T from 'three'
 import {buildings} from './buildings.js'
 import {cableMarkers} from './cable-stops.js'
@@ -103,6 +104,7 @@ export function world(scene){
     }
   }
   buildings(scene,plots,height)
+  scene.add(cornerVine(height))
   props(scene,height)
   cableMarkers(scene)
 }

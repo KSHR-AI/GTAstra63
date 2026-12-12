@@ -55,15 +55,15 @@ The checker also launches a [90-second loop](http://127.0.0.1:4173/?replay=corne
 
 ## Graphics comparisons
 
-Set the browser content area to 1920 × 1080, leave the tab in the foreground and open each URL from a fresh load. Replays and tours ignore saved graphics preferences. Replays hide the HUD and render one drawing-buffer pixel per CSS pixel by default. Append `&quality=air` to apply the lighter settings and resolution cap.
+Open **Camera comparisons** in **Astra Performance.html** and choose Max or Air for each view. You can also append `&reference&quality=max` or `&reference&quality=air` to the URLs below for a fixed 1920 × 1080 or 1280 × 720 drawing buffer. Without `&reference`, the window size and graphics limits determine the resolution. Keep the tab in front and use the same display settings on repeat runs.
 
 - `/?replay=hill` follows the downhill road.
 - `/?replay=downtown` moves along a downtown sidewalk.
 - `/?replay=waterfront` pans from the boardwalk.
 
-Each run stops after 180 seconds. Read `window.astraReport` in the browser console for the graphics mode, actual buffer size, median frame rate, 95th and 99th percentile intervals and the longest frame. Append `&stress=2` for twice the ambient vehicles and pedestrians. Append `&smoke` for an 8-second functional check only.
+Each camera run stops after 180 seconds. Enter the device details, choose **Download JSON** and open the reports in the local checker. The report includes the actual drawing buffer, camera samples and frame intervals, and remains available as `window.astraReport` in the console. Append `&stress=2` for twice the ambient vehicles and pedestrians. Append `&smoke` to preview a full path in eight seconds.
 
-The paths are scripted camera moves, not recorded player input. Traffic advances in 60 Hz simulation steps. Long stalls can leave it behind the camera clock. Animation-frame intervals measure browser callbacks, not actual presentation, input latency or GPU time. Record device, browser, cold-load time and memory separately. Compare the same settings and route on reference hardware before making performance claims.
+These camera paths are scripted. Traffic advances in 60 Hz simulation steps. Long stalls can leave it behind the camera clock. Browser callback intervals alone cannot establish display timing, input latency or GPU time. Record device, browser, cold-load time and memory separately. Compare the same settings and route on reference hardware before making performance claims.
 
 ## Cinematic tour
 

@@ -41,27 +41,27 @@ function dataMap(bytes,width,height) {
 export function aggregate() {
   const n=1024, data=new Uint8ClampedArray(n*n*4)
   const random=noise(763)
-  const grain=weathering(n,random,[[32,10],[8,18],[2,26]])
-  const dust=weathering(n,random,[[256,47],[64,38],[16,30],[4,17]])
+  const grain=weathering(n,random,[[32,13],[8,19],[2,30]])
+  const dust=weathering(n,random,[[256,36],[64,45],[16,44],[4,28]])
   for(let i=0;i<n*n;i++){
-    const pit=random()<.064?57:0
-    const binder=grain[i]+(random()-.5)*86-pit
-    data[4*i]=111+binder
-    data[4*i+1]=223+dust[i]*.39-binder*.26
-    data[4*i+2]=88+binder*.83
-    data[4*i+3]=129+dust[i]*1.07
+    const pit=random()<.083?66:0
+    const binder=grain[i]+(random()-.5)*94-pit
+    data[4*i]=107+binder
+    data[4*i+1]=225+dust[i]*.57-binder*.33
+    data[4*i+2]=89+binder*.96
+    data[4*i+3]=127+dust[i]
   }
 
-  // Scattered, crushed aggregate, mostly 8–20 mm across. Wrap footprints
+  // Scattered, crushed aggregate, mostly 6–15 mm across. Wrap footprints
   // crossing a map edge so the facets stay intact at repeat boundaries.
-  for(let i=0;i<104000;i++) {
+  for(let i=0;i<131000;i++) {
     const x=random()*n, y=random()*n
-    const radius=.58+random()**2*1.21, stretch=1+random()*.63
+    const radius=.62+random()**2*1.13, stretch=1+random()*.63
     const angle=random()*Math.PI, sin=Math.sin(angle), cos=Math.cos(angle)
-    const mineral=random(), pale=mineral>.78
-    const tone=pale?216+39*random():51+104*random()
-    const rough=pale?114+random()*45:158+random()*51
-    const level=166+random()*43
+    const mineral=random(), pale=mineral>.8
+    const tone=pale?219+36*random():37+137*random()
+    const rough=pale?74+random()*46:127+random()*70
+    const level=172+random()*47
     for(let j=Math.floor(y)-2;j<=y+2;j++) for(let k=Math.floor(x)-2;k<=x+2;k++){
       const u=((k-x)*cos+(j-y)*sin)/radius
       const v=((j-y)*cos-(k-x)*sin)/radius*stretch
@@ -69,13 +69,13 @@ export function aggregate() {
       if(distance>=1) continue
       const index=4*((j&(n-1))*n+(k&(n-1)))
       const shoulder=1-T.MathUtils.smoothstep(distance,.48,1)
-      data[index]=level-63*(1-shoulder)+u*16
-      data[index+1]=rough+(1-shoulder)*31
+      data[index]=level-71*(1-shoulder)+u*17
+      data[index+1]=rough+(1-shoulder)*34
       data[index+2]=tone*(.73+.27*shoulder)
     }
   }
   const map=dataMap(data,n,n)
-  map.repeat.setScalar(1/7.73)
+  map.repeat.setScalar(1/4.87)
   return map
 }
 

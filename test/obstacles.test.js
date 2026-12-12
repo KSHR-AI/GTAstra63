@@ -1,7 +1,8 @@
 import {test,afterEach} from 'node:test'
 import assert from 'node:assert/strict'
 import {Scene,PerspectiveCamera,MeshLambertMaterial} from 'three'
-import {wall,height,freePosition} from '../src/world.js'
+import {wall,height,freePosition,ground} from '../src/world.js'
+import {cameraPath} from '../src/camera-path.js'
 import {props} from '../src/props.js'
 import {pier} from '../src/pier.js'
 import {record,resetObstacles,obstaclesNear} from '../src/obstacles.js'
@@ -89,6 +90,15 @@ test('generated streets and wharf stay solid in both presets with the drive rout
   const scene=new Scene(),camera=new PerspectiveCamera(45,16/9,.06,2000)
   props(scene,height)
   pier(scene,new MeshLambertMaterial())
+  // Sample the full walk at five-centimetre intervals. A small near-plane
+  // margin catches tree trunks even when the lens just misses the centre.
+  let lastY
+  for(let i=0;i<=8200;i++){
+    const {position:[x,y,z]}=cameraPath('downtown',i/8200,ground)
+    assert.ok(!wall(x,z,.38),'downtown camera at '+z)
+    if(i)assert.ok(Math.abs(y-lastY)<.045,'camera step at '+z)
+    lastY=y
+  }
   // Check every curb lane and every new prop, including seeded tree locations.
   for(let road=-240;road<=240;road+=60)for(const side of [-1,1]){
     for(let z=-285;z<=285;z+=.5)assert.ok(!wall(road+side*6.6,z,2.2,0))
