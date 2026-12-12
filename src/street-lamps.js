@@ -4,7 +4,7 @@ import {night} from './daylight.js'
 
 // Match the bracket offsets in props.js. Signal poles share the overhead
 // wire supports at some crossings, so bring the light in over the road.
-const reach=1.38
+const reach=1.38,cornerLens=6.57,armLens=7.0225,signalCenter=4
 
 // Move both brackets clear of the Taylor Street gateway and curbside doors.
 // The collision, light grid and luminous glass must move together.
@@ -18,14 +18,14 @@ function sources(){
   for(let x=-240;x<=240;x+=60)for(let z=-240;z<=240;z+=60){
     function corner(sx,sz){
       const u=x+sx*9.2,v=z+sz*9.2
-      lights.push({x:u-sx*reach,y:height(u,v)+6.63,z:v-sz*reach,sx,sz})
+      lights.push({x:u-sx*reach,y:height(u,v)+cornerLens,z:v-sz*reach,sx,sz})
     }
     for(const s of [-1,1]){
       corner(s,s)
       if(x===0&&z===60)corner(-s,s)
       if(z===240)continue
       const u=x+s*8.83,v=lampZ(x,z,s)
-      lights.push({x:u-s*2.25,y:height(u,v)+7.05,z:v})
+      lights.push({x:u-s*2.25,y:height(u,v)+armLens,z:v})
     }
   }
   return lights
@@ -54,9 +54,10 @@ export function enamelMaterial(geometry,map,indicators){
       const y=lamp.y-point.y,r2=x*x+y*y+z*z
       if(r2>=400)continue
       const facing=Math.max(0,(x*face.x+y*face.y+z*face.z)/Math.sqrt(r2))
-      spill+=(1-r2/400)**2*(.16+.84*facing)*43/(9+r2)
+      const down=T.MathUtils.smoothstep(y/Math.sqrt(r2),.04,.74)
+      spill+=(1-r2/400)**2*(.035+.965*facing)*down*48/(9+r2)
     }
-    const fill=.69*spill/(.88+spill)
+    const fill=.57*spill/(.88+spill)
     color.setXYZ(i,.171+fill,.181+fill*.76,.218+fill*.47)
   }
   geometry.setAttribute('color',color)
@@ -125,7 +126,7 @@ vec3 lampLight(vec3 point,vec3 worldNormal,vec3 eye,vec3 albedo,float wet){
   cell.x*=${slots};
   float grazing=1.-clamp(dot(eye,worldNormal),0.,1.);
   vec3 mirrorDir=reflect(-eye,worldNormal);
-  float shine=.012+wet*(.27+.94*grazing*grazing);
+  float shine=.012+wet*(.21+.66*grazing*grazing);
   vec3 result=vec3(0.);
   for(int i=0;i<${slots};i++){
     vec4 source=texelFetch(streetLightGrid,cell+ivec2(i,0),0);
@@ -136,14 +137,14 @@ vec3 lampLight(vec3 point,vec3 worldNormal,vec3 eye,vec3 albedo,float wet){
     vec3 L=ray*inversesqrt(max(.01,r2));
     float dist=r2*.0025;
     float fade=1.-dist*dist;
-    // The shade blocks upward emission. Frosted glass spills a little
-    // light sideways onto the cornices and into the open shop doorways.
-    float down=.055+.945*smoothstep(-.17,.62,L.y);
+    // The recessed lens spills mostly below the shade, with a weak rim
+    // contribution near horizontal.
+    float down=.014*smoothstep(-.14,.12,L.y)+.986*smoothstep(.04,.74,L.y);
     float energy=abs(source.w)*down*fade*fade/(r2+9.);
     float cosine=clamp(dot(worldNormal,L),0.,1.);
-    vec3 tint=source.w<0.?vec3(1.,.568,.253):vec3(1.,.71,.418);
+    vec3 tint=source.w<0.?vec3(1.,.64,.33):vec3(1.,.75,.48);
     float spec=shine*lampGlint(mirrorDir,L,32.+107.*wet);
-    result+=energy*tint*(albedo*(.069+.93*cosine)+spec*min(1.,cosine*6.));
+    result+=energy*tint*(albedo*(.025+.975*cosine)+spec*min(1.,cosine*6.));
     // Wet stone catches the signal facing that approach. The two hoods
     // cast very little light sideways or back onto the building behind.
     if(source.w<0.&&wet>.12){
@@ -151,7 +152,7 @@ vec3 lampLight(vec3 point,vec3 worldNormal,vec3 eye,vec3 albedo,float wet){
       vec2 side=sign(source.xz-crossing);
       vec3 toSignal=ray;
       toSignal.xz+=side*${reach}-side.y*vec2(.095,.425);
-      toSignal.y-=2.63;
+      toSignal.y-=${(cornerLens-signalCenter).toFixed(2)};
       vec3 S=toSignal*inversesqrt(max(.01,dot(toSignal,toSignal)));
       vec2 facing=max(vec2(0.),S.xz*side.y);
       float phase=lampCycle(crossing);
@@ -228,7 +229,7 @@ function fittings(scene,lights){
   mesh.userData.nightReflection=true
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
   const transforms=corners.map(({x,y,z,sx,sz})=>
-    new T.Matrix4().makeRotationY(Math.atan2(sz,-sx)).setPosition(x+sx*reach,y-6.63,z+sz*reach))
+    new T.Matrix4().makeRotationY(Math.atan2(sz,-sx)).setPosition(x+sx*reach,y-cornerLens,z+sz*reach))
   mesh.count=0
   scene.add(mesh)
   let cx,cz,range
@@ -265,7 +266,7 @@ function halos(scene,lights,clock){
     if(!sx)continue
     for(const along of [true,false]){
       const nx=along?-sz:0,nz=along?0:-sz
-      centers.push(x+sx*reach+nx*.519-nz*.33,y-2.63,z+sz*reach+nz*.519+nx*.33)
+      centers.push(x+sx*reach+nx*.519-nz*.33,y-(cornerLens-signalCenter),z+sz*reach+nz*.519+nx*.33)
       faces.push(nx,nz)
     }
   }
@@ -290,8 +291,8 @@ function halos(scene,lights,clock){
         float range=max(.1,length(toEye));
         float strength=streetNight*(1.-smoothstep(55.,lampRange*(1.-.26*mistAmount),range));
         vec3 tint=vec3(1.,.592,.245);
-        float radius=1.69;
-        float push=.31;
+        float radius=1.28;
+        float push=.17;
         if(dot(facing,facing)>.5){
           vec2 junction=floor(center.xz/60.+.5)*60.;
           float phase=mod(lampCycle(junction)+abs(facing.x)*20.,40.);
@@ -310,7 +311,7 @@ function halos(scene,lights,clock){
         q=position.xy;
         vec4 view=viewMatrix*vec4(center,1.);
         view.z+=push;
-        view.xy+=q*(radius*(1.+.34*mistAmount)+.009*range);
+        view.xy+=q*(radius*(1.+.34*mistAmount)+.006*range);
         gl_Position=projectionMatrix*view;
         glow=vec4(tint,strength*(1.+.21*mistAmount));
       }`,
@@ -320,7 +321,7 @@ function halos(scene,lights,clock){
       void main(){
         float r=dot(q,q);
         float rim=max(0.,1.-r);
-        float halo=.156/(1.+15.*r)+.95/(1.+450.*r);
+        float halo=.108/(1.+15.*r)+.95/(1.+450.*r);
         float flare=.065/(1.+3200.*q.y*q.y+7.*q.x*q.x);
         gl_FragColor=vec4(glow.rgb*1.68,(halo+flare)*rim*rim*glow.a);
         #include <colorspace_fragment>
