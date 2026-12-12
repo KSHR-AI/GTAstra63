@@ -1,4 +1,5 @@
-import {CanvasTexture,SRGBColorSpace} from 'three'
+import {treeMask} from './juniper-trees.js'
+import {DataTexture,LinearFilter,LinearMipmapLinearFilter,SRGBColorSpace} from 'three'
 import {night} from './daylight.js'
 
 // One local atlas for all four sides of the ridge. Each 256px cell has
@@ -176,8 +177,13 @@ function paint(){
     }
     ctx.restore()
   }
-  const map=new CanvasTexture(canvas)
-  map.flipY=false
+  // Reuse the scratch canvas and the unused alpha channel for tree detail.
+  const pixels=ctx.getImageData(0,0,1024,512).data,mask=treeMask(ctx)
+  for(let i=0;i<pixels.length;i+=4)pixels[i+3]=mask[i]
+  const map=new DataTexture(new Uint8Array(pixels.buffer),1024,512)
+  map.magFilter=LinearFilter
+  map.minFilter=LinearMipmapLinearFilter
+  map.generateMipmaps=map.needsUpdate=true
   map.colorSpace=SRGBColorSpace
   map.anisotropy=4
   return map
@@ -199,6 +205,8 @@ export function frontagePaint(material){
       #include <begin_vertex>
       vec2 cell=floor(uv*4.);
       frontage=vec3(uv,uv.x>0.?cell.x+4.*cell.y:-1.);
+      // Codes 1..511 in the left gutter address the tree mask.
+      if(uv.x>0. && uv.x<1./128.)frontage=vec3(uv.y,uv.x*128.,-2.);
     `)
     shader.fragmentShader=`
       varying vec3 frontage;
@@ -208,6 +216,17 @@ export function frontagePaint(material){
       #include <roughnessmap_fragment>
       float cellId=frontage.z;
       vec3 occupant=vec3(0.);
+      if(cellId< -1.5){
+        float value=texture2D(juniperAtlas,frontage.xy).a;
+        if(frontage.x<.75){
+          // Suppress bleed from the bark tile in distant mip levels.
+          float edge=abs(fract(frontage.x/.375)-.5);
+          if(value<.15+.36*smoothstep(.41,.48,edge))discard;
+          diffuseColor.rgb=vColor.rgb*(.135+value*value*2.2);
+          diffuseColor.rb*=vec2(.72+.55*value,1.32-.55*value);
+          roughnessFactor=.69;
+        }else diffuseColor.rgb=vColor.rgb*value*1.92;
+      }
       if(cellId>=0.){
         vec3 finish=texture2D(juniperAtlas,frontage.xy).rgb;
         if(abs(cellId-${tile.brick}.)<.5)diffuseColor.rgb*=finish;
@@ -226,6 +245,17 @@ export function frontagePaint(material){
           }else if(cellId>13.5)occupant=finish*.53;
         }
       }
+    `).replace('#include <lights_fragment_end>',`
+      #include <lights_fragment_end>
+      #if NUM_DIR_LIGHTS > 0
+        if(cellId< -1.5 && frontage.x<.75){
+          float back=saturate(.1-dot(geometryNormal,directLight.direction));
+          float forward=saturate(dot(-geometryViewDir,directLight.direction));
+          vec3 transmission=diffuseColor.ggb*vec3(.78,.97,.66);
+          reflectedLight.directDiffuse+=directLight.color*RECIPROCAL_PI*transmission*(.12+back*(.36+.68*forward));
+          reflectedLight.indirectDiffuse+=transmission*.068;
+        }
+      #endif
     `).replace('#include <emissivemap_fragment>',`
       #include <emissivemap_fragment>
       totalEmissiveRadiance+=occupant*juniperNight;
