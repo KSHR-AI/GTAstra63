@@ -368,6 +368,66 @@ export const asphaltMap=`
   #endif
 `
 
+// Reuse the packed maps for the last few metres. Take gradients before
+// the distance test so mip selection stays stable across the transition.
+// Turning the aggregate and changing its pitch to 2 mm keeps its repeat
+// out of phase with the larger chips, slab joints and road repairs.
+function closeDetail(body,uv='mat2(2.01,1.23,-1.23,2.01)*vRoughnessMapUv'){
+  return `
+    vec2 grainUV=${uv};
+    vec2 grainDx=dFdx(grainUV), grainDy=dFdy(grainUV);
+    float reach=1.-smoothstep(5.,30.,dot(vViewPosition,vViewPosition));
+    if(reach>0.) {
+      vec4 grain=textureGrad(roughnessMap,grainUV,grainDx,grainDy);
+      ${body}
+    }
+  `
+}
+
+function concreteDetail(shader){
+  shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
+    #include <roughnessmap_fragment>
+    float recess=0.;
+    vec2 footprint=8.*fwidth(vMapUv);
+    ${closeDetail(`
+      // A tooling pass rounds off the lip on either side of the groove.
+      // Break that lip away where pockets in the cast surface meet it.
+      vec2 panel=abs(fract(vMapUv*4.+.5)-.5)*2.;
+      float blur=.5*(panel.x<panel.y?footprint.x:footprint.y);
+      float pore=1.-smoothstep(.09,.29,texelRoughness.r);
+      float edge=min(panel.x,panel.y)+.006*(grain.r-.48)-.012*pore;
+      float groove=1.-smoothstep(.001-blur,.011+blur,edge);
+      float lip=(1.-groove)*(1.-smoothstep(.013,.044,edge));
+      float openFace=1.-.58*lip;
+      float sand=.56*(grain.b-.37)+.34*(texelRoughness.b-.37)-.42*pore;
+      vec3 fleck=vec3(.28,.07,-.17)*(texelRoughness.a-.51);
+      diffuseColor.rgb*=1.+reach*(openFace*(sand+fleck)+.13*lip);
+      diffuseColor.rgb*=1.-.57*reach*groove;
+      roughnessFactor+=reach*(.1*groove-.073*lip+.09*(grain.g-.81));
+      recess=reach*(.24*groove-.036*lip+.075*pore-.113*(grain.r-.48));
+    `)}
+  `).replace('#include <normal_fragment_maps>',`
+    vec2 indentation=vec2(dFdx(recess),dFdy(recess));
+    normal=perturbNormalArb(-vViewPosition,normal,dHdxy_fwd()-indentation,faceDirection);
+  `)
+}
+
+function railDetail(shader){
+  shader.fragmentShader=shader.fragmentShader.replace('#include <metalnessmap_fragment>',`
+    #include <metalnessmap_fragment>
+    // The section map spans twelve metres. Sample the scoring at a shorter
+    // pitch along the rail, staggering each strip by its position on Hyde.
+    float railX=cameraPosition.x-dot(vViewPosition,viewMatrix[0].xyz);
+    ${closeDetail(`
+      float rust=reach*(.65*grain.a+.35*texelRoughness.a);
+      float score=reach*(grain.r-.5)*texelRoughness.b;
+      diffuseColor.rgb*=1.+1.42*score+rust*vec3(.16,-.32,-.57);
+      metalnessFactor*=1.-.54*rust;
+      roughnessFactor+=.22*rust-.13*score;
+    `,'vec2(vRoughnessMapUv.x,vRoughnessMapUv.y*10.37+.31*railX)')}
+  `)
+}
+
 // A second, rotated sample adds coarser rock and dust between the grains.
 // Contrast survives mip filtering from both the chase and foot cameras.
 function asphaltDetail(shader) {
@@ -411,6 +471,15 @@ function asphaltDetail(shader) {
     float pitchTone = .39+.93*coarse.b+.59*dust;
     diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.018,.017,.018)*pitchTone,tar);
     roughnessFactor = mix(clamp(roughnessFactor,.34,1.),.434+.2*coarse.r+.11*dust,tar);
+    ${closeDetail(`
+      // Pits collect in the binder. Sealed cuts and polished stones have
+      // less exposed sand and a shallower surface.
+      float exposed=reach*(1.-.64*tar)*(1.-.47*chips);
+      float pit=1.-smoothstep(.11,.34,grain.r);
+      diffuseColor.rgb*=1.+exposed*(.79*(grain.b-.37)-.41*pit+.22*(grain.a-.5));
+      roughnessFactor=clamp(roughnessFactor+.18*exposed*(grain.g-.81),.34,1.);
+      relief+=exposed*(.088*pit-.18*(grain.r-.48));
+    `)}
   `).replace('#include <normal_fragment_maps>',`
     vec2 cutSlope = vec2(dFdx(relief),dFdy(relief));
     normal = perturbNormalArb(-vViewPosition,normal,dHdxy_fwd()*(1.-.64*tar)-cutSlope,faceDirection);
@@ -441,6 +510,10 @@ function wornPaint(material,road) {
       // Sand and aggregate show through the thin, scuffed film.
       diffuseColor.rgb *= .66+.77*texelRoughness.b+.19*texelRoughness.a;
       roughnessFactor = max(.43,roughnessFactor-.07*scuff);
+      ${closeDetail(`
+        float thin=reach*(.32+.46*scuff+.22*edge);
+        diffuseColor.rgb*=1.+thin*(grain.b-.37);
+      `)}
     `)
   }
   return material
@@ -619,11 +692,15 @@ export function streetMaterials(weather) {
   const patch=surface('#ffffff',patchMap,{...porous,alphaTest:.48,bumpScale:.69,roughness:.91,specularIntensity:.48})
   patch.onBeforeCompile=asphaltDetail
   const steel=ironFinish('rail'),iron=ironFinish('cover')
+  const rail=surface('#f1f0ee',detailMap('rail'),{roughnessMap:steel,metalnessMap:steel,metalness:.94,specularIntensity:.85})
+  rail.onBeforeCompile=railDetail
+  const sidewalk=surface('#cfc5b8',slab,{...porous,bumpScale:.084})
+  sidewalk.onBeforeCompile=concreteDetail
   return wetPaving({
     asphalt,
     white:wornPaint(surface('#d8d3c5',paint,worn),road),
     yellow:wornPaint(surface('#e6ae54',paint,worn),road),
-    sidewalk:surface('#cfc5b8',slab,{...porous,bumpScale:.084}),
+    sidewalk,
     gutter:surface('#ffffff',gutter),
     redCurb:surface('#ffffff',redCurb,{bumpMap:redCurb,bumpScale:.14}),
     curb:surface('#ffffff',curb,{bumpMap:curb,bumpScale:.14}),
@@ -631,7 +708,7 @@ export function streetMaterials(weather) {
     drain:surface('#ffffff',drain,{bumpMap:drain,bumpScale:.42,roughness:.68,metalness:.25,specularIntensity:.67}),
     cover:surface('#ffffff',cover,{bumpMap:cover,bumpScale:.48,roughnessMap:iron,metalnessMap:iron,metalness:.91,specularIntensity:.86,alphaTest:.5}),
     patch,
-    rail:surface('#f1f0ee',detailMap('rail'),{roughnessMap:steel,metalnessMap:steel,metalness:.94,specularIntensity:.85}),
+    rail,
     grass:gardenGround(weather),
     brick:gardenFinish('brick'),
     border:gardenFinish('border'),

@@ -11,13 +11,14 @@ const validPosition=(v,limit)=>v && Number.isFinite(v.x)&&Math.abs(v.x)<=300 &&
   Number.isFinite(v.z)&&v.z>=limit && v.z<=300
 const position=({x,z})=>({x,z})
 
-export function snapshot({cars,player,ride,yaw,pitch,time,cable,recent,inside,sky}){
+export function snapshot({cars,player,ride,yaw,pitch,time,cable,recent,inside,firstPerson,sky}){
   return {
     version, savedAt:Date.now(), time, yaw, pitch, ride:cars.indexOf(ride),
     ...(cable?{cable}:{}),
     ...(sky?{sky:{...sky}}:{}),
     ...(recent?{recent:recent.slice()}:{}),
     ...(typeof inside==='boolean'?{inside}:{}),
+    ...(typeof firstPerson==='boolean'?{firstPerson}:{}),
     player:position(ride?ride.p:player.position),
     cars:cars.map(({p,a,auto,velocity,damage})=>({...position(p),a,auto,velocity:velocity??0,
       ...(damage?.length?{damage:copyDamage(damage)}:{})}))
@@ -27,10 +28,12 @@ export function snapshot({cars,player,ride,yaw,pitch,time,cable,recent,inside,sk
 export function validSave(data,count){
   if(!data || data.version!==version || !Array.isArray(data.cars) || data.cars.length!==count)return false
   if(![data.time,data.yaw,data.pitch,data.savedAt].every(Number.isFinite) || data.time<0 ||
-    Math.abs(data.pitch)>1 || !validPosition(data.player,-370))return false
+    data.pitch<(data.firstPerson?-1.25:-1) || data.pitch>(data.firstPerson?1.38:1) ||
+    !validPosition(data.player,-370))return false
   if(!Number.isInteger(data.ride) || data.ride < -1 || data.ride>=count)return false
   if(data.ride!==-1 && data.cars[data.ride]?.auto!==0)return false
   if(data.inside!==undefined && typeof data.inside!=='boolean')return false
+  if(data.firstPerson!==undefined && typeof data.firstPerson!=='boolean')return false
   if(data.sky!==undefined){
     const s=data.sky
     if(!s||!['day','sunset','night','cycle'].includes(s.light)||

@@ -9,7 +9,7 @@ import {signalPhase} from '../src/traffic.js'
 import {ground} from '../src/world.js'
 
 const dt=1/60
-function setup(x=-1.28,z=74.8,arriving=false){
+function setup(x=-1.28,z=74.8,arriving=false,onBoard){
   const tram=createCableLine(),camera=new PerspectiveCamera(),player=person()
   const model={object:new Group(),update(){}},cars=[],crowd=[]
   player.userData.ground=ground
@@ -19,7 +19,7 @@ function setup(x=-1.28,z=74.8,arriving=false){
     tram.riding=false
     tram.dwell=8.5
   }
-  const journey=cableRide(tram,model,player,cars,crowd,camera,{reset(){}})
+  const journey=cableRide(tram,model,player,cars,crowd,camera,{reset(){}},onBoard)
   journey.reset()
   let time=0
   function run(seconds){
@@ -33,6 +33,21 @@ function setup(x=-1.28,z=74.8,arriving=false){
   return {journey,tram,player,cars,crowd,model,camera,run,
     use:()=>journey.interact(time),status:()=>journey.status(time,true)}
 }
+
+test('leave the walking view once at boarding, whether waiting for a car or already at its steps',()=>{
+  for(const arriving of [false,true]){
+    let boards=0
+    const {use,run,tram}=setup(-1.6,74,arriving,()=>boards++)
+    use()
+    assert.equal(boards,arriving?0:1)
+    run(arriving?15:2)
+    assert.ok(tram.riding)
+    assert.equal(boards,1)
+    use()
+    run(2)
+    assert.equal(boards,1)
+  }
+})
 
 for(const side of [1,-1]){
   test('boarding from side '+side+' plants the rider on the deck and keeps the brass grip on a grade',()=>{

@@ -22,6 +22,7 @@ import {cableRide} from './cable-ride.js'
 import {createCableCar} from './cable-model.js'
 import {driverCamera} from './driver-camera.js'
 import {followCamera} from './follow-camera.js'
+import {streetView,lookPitch,orientWalker} from './street-view.js'
 import {pose,beginTransfer,stepTransfer,passage,sitInCar} from './driving.js'
 import {occupiedEntry,stepOccupiedEntry} from './driver-exit.js'
 import {hud} from './hud'
@@ -227,6 +228,8 @@ const walker=createOnFoot(player,ground,p=>
 const soles=footfalls(player,ground)
 const waterSteps=footWater(scene,ground,weather)
 function resetWalk(){
+ street.leave()
+ player.userData.firstPerson=false
  walker.reset()
  soles.reset()
  player.userData.footfall=null
@@ -245,7 +248,10 @@ if(spawn==='cable'){
 let paused=false,lost=false,pad=null
 const pause=value=>{
  if(value)clips?.stop()
- if(value)skyControls.sync?.()
+ if(value){
+  skyControls.sync?.()
+  showPerspective()
+ }
  paused=value
  clearInput()
  last=performance.now()
@@ -253,6 +259,7 @@ const pause=value=>{
 const controller=createController()
 const tracking=followCamera(camera)
 const drivingView=driverCamera(camera,player,tracking,weather)
+const street=streetView(scene,camera,player)
 const cinema=screening(camera)
 const program=screeningPanel(()=>cinema.cycle(),leaveCinema)
 function leaveCinema(){
@@ -271,10 +278,13 @@ function leaveStand(){
  keys.clear()
  tracking.reset()
 }
-const journey=cableRide(tram,coach,player,cars,crowd,camera,tracking)
+const journey=cableRide(tram,coach,player,cars,crowd,camera,tracking,resetWalk)
 journey.reset()
-let inside=params.get('camera')==='driver'
-const state=()=>({cars,player,ride,yaw,pitch,time,recent,inside,sky:skyControls.snapshot(),
+const initialView=params.get('camera')
+let firstPerson=initialView==='first'&&!replay&&!touring
+let inside=initialView==='driver'||firstPerson
+const onFootView=()=>firstPerson&&!ride&&!transfer&&!tram.riding&&!scope.active&&!cinema.active
+const state=()=>({cars,player,ride,yaw,pitch,time,recent,inside,firstPerson,sky:skyControls.snapshot(),
  cable:tram.riding?{...saveTram(tram),side:journey.side,exterior:!journey.inside,destination:journey.destination}:undefined
 })
 const initial=snapshot(state())
@@ -297,7 +307,8 @@ function restore(data,restartTrip=false){
  debris.clear()
  lastImpact=undefined
  recent=data.recent?.slice()??[]
- inside=data.inside??(params.get('camera')==='driver')
+ firstPerson=data.firstPerson??(initialView==='first')
+ inside=data.inside??(initialView==='driver'||firstPerson)
  atlas.reset()
  if(transfer)transfer.car.obj.userData.door(transfer.side,0)
  if(transfer?.exit)transfer.car.obj.userData.door(transfer.exit.side,0)
@@ -449,6 +460,7 @@ const session=createRecorder({renderer,camera,scene,cars,player,build:BUILD_ID,s
 function updateAudio(focus=document.hasFocus()&&!paused&&!lost&&!document.hidden){
  radio?.update(!!ride&&!transfer,focus,inside,!!pad)
  mix({p:ride?.p??player.position,yaw:scope.active?scope.yaw:yaw,ride,inside,cars,tram,boats:scene.userData.boats,
+  firstPerson:street.active,flight:player.userData.flight,
   baristaTime:scene.userData.baristaTime,cinema,speed,time,focus,weather,slide,volume:settings.volume})
 }
 
@@ -509,6 +521,9 @@ function interact(){
   ride.auto=ride.velocity=0
   yaw=ride.a;pitch=.19
  }
+ // A preference change while paused must not swap camera paths halfway
+ // through a step. The next entry or exit picks up the new preference.
+ transfer.immersive=firstPerson&&inside&&!settings.reduced
  doorBlockedUntil=0
  slide.reset()
  resetWalk()
@@ -553,6 +568,7 @@ function cableAction(){
  if(!ride&&!transfer&&!walker.busy)journey.interact(time)
 }
 function changeCamera(){
+ if(transfer)return
  if(cinema.active)cinema.cycle()
  else if(scope.active)scope.cycle()
  else if(ride)inside=!inside
@@ -562,6 +578,27 @@ function changeCamera(){
   yaw=(journey.side===1?0:Math.PI)-(journey.inside?0:.72)
   pitch=journey.inside?.17:.21
  }
+ else if(!tram.riding){
+  firstPerson=!firstPerson
+  inside=firstPerson
+  pitch=lookPitch(pitch,firstPerson)
+  tracking.reset()
+ }
+}
+function showPerspective(){
+ const panel=$('#perspective')
+ panel.hidden=!!(transfer||tram.riding||cinema.active||scope.active)
+ if(panel.hidden)return
+ $('#perspectiveName').textContent=ride?'Driving view':'Walking view'
+ const first=ride?inside:firstPerson
+ $('#nearView').textContent=ride?'Driver':'First person'
+ $('#farView').textContent=ride?'Chase':'Third person'
+ $('#nearView').setAttribute('aria-pressed',String(first))
+ $('#farView').setAttribute('aria-pressed',String(!first))
+}
+for(const button of [$('#nearView'),$('#farView')])button.onclick=()=>{
+ if(button.getAttribute('aria-pressed')!=='true')changeCamera()
+ showPerspective()
 }
 onkeydown=e=>{
  if(scripted||window.astraReport||e.metaKey||e.ctrlKey||e.altKey)return
@@ -616,7 +653,9 @@ onkeyup=e=>{
  session?.input(code,false)
  keys.delete(code)
 }
+let looking=false
 function clearInput(){
+ looking=false
  if(!drive)keys.clear()
  session?.input('blur')
  updateAudio(false)
@@ -627,30 +666,47 @@ oncontextmenu=e=>{if(e.target===canvas)e.preventDefault()}
 onmousedown=e=>{
  if(cinema.active||e.target!==canvas||window.astraReport||scripted||paused||lost||e.button===1)return
  sound('unlock')
+ if(e.button===2&&onFootView()){looking=true;return}
  const code=e.button===0?'Fire':'Aim'
  session?.input(code,true)
  keys.add(code)
  if(!scope.active&&code==='Fire')shoot()
 }
 onmouseup=e=>{
+ if(e.button===2)looking=false
  if(scripted||paused)return
  const code=e.button===0?'Fire':'Aim'
  session?.input(code,false)
  keys.delete(code)
 }
 canvas.addEventListener('wheel',e=>{
- if(!scope.active||lost||paused||window.astraReport)return
+ if(e.ctrlKey||lost||paused||window.astraReport||scripted)return
+ if(onFootView()||(ride&&inside&&!transfer)){
+  // Normalize trackpad input to the same units as mouse motion. A
+  // browser zoom gesture should still reach the surrounding page.
+  e.preventDefault()
+  const scale=e.deltaMode===0?1:14
+  const limit=1/settings.sensitivity
+  look(clamp(.75*e.deltaX*scale,-105*limit,105*limit),
+   clamp(e.deltaY*scale,-107*limit,107*limit))
+  return
+ }
+ if(!scope.active)return
  e.preventDefault()
  const amount=-clamp(e.deltaY*(e.deltaMode===0?.0018:.048),-.45,.45)
  scope.turn(amount)
  session?.zoom(amount)
 },{passive:false})
+function look(dx,dy){
+ session?.look(dx,dy)
+ if(scope.active)return scope.pan(dx*.003*settings.sensitivity,dy*.003*settings.sensitivity)
+ lookDelay=1.2
+ yaw+=dx*.004*settings.sensitivity
+ pitch=lookPitch(pitch+dy*.003*settings.sensitivity,onFootView())
+}
 onmousemove=e=>{
- if(!cinema.active&&!scripted&&!paused&&!lost&&(keys.has('Aim')||keys.has('Fire')||document.pointerLockElement)){
-  session?.look(e.movementX,e.movementY)
-  if(scope.active)return scope.pan(e.movementX*.003*settings.sensitivity,e.movementY*.003*settings.sensitivity)
-  lookDelay=1.2;yaw+=e.movementX*.004*settings.sensitivity
-  pitch=clamp(pitch+e.movementY*.003*settings.sensitivity,-.65,.85)
+ if(!cinema.active&&!scripted&&!paused&&!lost&&(looking||keys.has('Aim')||keys.has('Fire')||document.pointerLockElement)){
+  look(e.movementX,e.movementY)
  }
 }
 canvas.addEventListener('webglcontextlost',e=>{
@@ -707,7 +763,7 @@ function update(dt){
  if(pad?.jump)leap()
  if(pad?.rx||pad?.ry){
   yaw+=pad.rx*dt*2.6*settings.sensitivity
-  pitch=clamp(pitch+pad.ry*dt*1.7*settings.sensitivity,-.65,.85)
+  pitch=lookPitch(pitch+pad.ry*dt*1.7*settings.sensitivity,onFootView())
   lookDelay=1.2
  }
  time+=dt
@@ -724,6 +780,11 @@ function update(dt){
  if(tram.riding){
   speed=Math.abs(tram.velocity)
  }else if(transfer){
+  if(transfer.immersive){
+   yaw=transfer.car.a
+   pitch=ride ? .19 : .155
+   lookDelay=0
+  }
   const done=transfer.driver?stepOccupiedEntry(transfer,player,dt,time,sound):stepTransfer(transfer,player,dt,time)
   if(done){
    transfer=null
@@ -749,7 +810,10 @@ function update(dt){
  ride.obj.userData.drive(dt,speed,steering,clamp((speed-before)/dt,-24,14),slide)
  player.userData.animate(time,0,false,false,0,1)
  }else{
+ const oldX=p.x,oldZ=p.z
  speed=walker.step(dt,{f,r,yaw,aiming,sprint:sprinting(),walk:walking()})
+ player.userData.firstPerson=firstPerson
+ if(firstPerson)orientWalker(player,yaw,p.x-oldX,p.z-oldZ,dt)
  if(walker.takeoff)sound('jump')
  const strideX=-Math.sin(player.rotation.y),strideZ=-Math.cos(player.rotation.y)
  const slope=ground(p.x+strideX,p.z+strideZ)-ground(p.x,p.z)
@@ -757,6 +821,7 @@ function update(dt){
  const contact=soles.sample(dt,speed,walker.touchdown,weather.wet.value,settings.reduced)
  player.userData.footfall=contact
  if(contact){
+  if(firstPerson)contact.firstPerson=true
   sound(contact.landing?'land':'step',contact)
   waterSteps.strike(contact)
  }
@@ -770,7 +835,6 @@ function update(dt){
  const wasAboard=tram.riding
  const wasCrossing=journey.crossing
  journey.tick(dt,time,ride||transfer||walker.busy)
- if(!wasAboard && tram.riding)resetWalk()
  if(tram.riding){
   if(wasCrossing?.enter&&!journey.crossing){
    yaw=journey.side===1?0:Math.PI
@@ -783,9 +847,15 @@ function update(dt){
   speed=0
   player.rotation.set(0,-yaw,0)
  }
- drivingView.follow({dt,tram,inside,steering,time,ride,transfer,yaw,pitch,speed,aiming,reduced:settings.reduced,
-  spectrum:inside&&ride?.variant===3?radio?.spectrum(settings.reduced):null,
-  turning:lookDelay>0||held('KeyX','KeyZ')})
+ if(onFootView()){
+  drivingView.detach()
+  street.follow({dt,time,yaw,pitch,speed,reduced:settings.reduced})
+ }else{
+  if(street.active)street.leave()
+  drivingView.follow({dt,tram,inside,steering,time,ride,transfer,yaw,pitch,speed,aiming,reduced:settings.reduced,
+   spectrum:inside&&ride?.variant===3?radio?.spectrum(settings.reduced):null,
+   turning:lookDelay>0||held('KeyX','KeyZ')})
+ }
  }
  showAim=aiming
  session?.afterStep({ride,transfer,speed,yaw,pitch,steering,tram,slide})
@@ -820,24 +890,26 @@ function drawFrame(){
   try{presentFrame()}finally{camera.layers.mask=mask}
   return
  }
- if(!replay)player.visible=!tracking.atEye||framing
+ const atStreet=(street.active||!!transfer?.immersive)&&!framing
+ if(!replay)player.visible=atStreet||!tracking.atEye||framing
  showChinatown(camera,time,settings.reduced)
  showHill(camera,time,settings.reduced)
  scene.userData.updateLawn(camera,time)
  scene.userData.updateCafe(camera,time,pedestrian)
- updateCrowd(!!(framing||ride||transfer||tram.riding),framing)
+ updateCrowd(!!(atStreet||framing||ride||transfer||tram.riding),framing)
+ street.body(atStreet)
  updateDrivers(camera,time)
  updateUmbrellas(camera,time)
  precipitation(camera,time,{ride,inside:inside&&!transfer&&!framing,speed,reduced:settings.reduced})
  updateFootShadows(camera,!!(ride||tram.riding||transfer))
  renderer.info.reset()
  const car=ride||transfer?.car
- const clearView=!replay&&!tram.riding&&!scope.active&&!tracking.atEye&&(!inside||!ride||framing)
+ const clearView=!replay&&!tram.riding&&!scope.active&&!tracking.atEye&&!atStreet&&(!inside||!ride||framing)
  focusThroughLeaves(camera,clearView?(car?.p??player.position):null,!!car)
  scene.userData.updateLamps(camera,time)
  scene.userData.updateHeadlights(camera,time,ride)
  reflect(replay?null:car||nearest(14),car?.p??player.position)
- if(!framing)drivingView.reflect(renderer,scene,ride)
+ if(!framing)drivingView.reflect(renderer,scene,car)
  scene.userData.reflectBay(renderer,camera,framing)
  scene.userData.pavementFocus=replay?null:ride?.p??player.position
  pavement(renderer,camera,framing)

@@ -92,13 +92,17 @@ export function ironFinish(kind) {
   const width=256, height=256, data=new Uint8ClampedArray(width*height*4)
   const random=noise(618)
   const rail=kind==='rail'
-  const tarnish=rail?null:weathering(width,noise(314),[[32,28],[8,31],[2,18]])
+  const tarnish=weathering(width,noise(314),[[32,28],[8,31],[2,18]])
+  const abrasion=noise(2713)
   // The cast crosshatch is rotated on the canvas. Undo that turn and the
   // canvas Y flip to put the narrow highlights on top of the raised ribs.
   const cosine=Math.cos(.3),sine=Math.sin(.3)
   const rib=p=>Math.abs(p-10*Math.round(p/10))<1.5
   for(let x=0;x<width;x++){
     const line=random()*17
+    // Wheel scratches run along the steel. Interrupt the score gradually
+    // instead of giving every column a perfectly continuous stripe.
+    const score=(abrasion()-.5)*108
     for(let y=0;y<height;y++){
       const i=4*(x+width*y)
       const u=(x+.5)/width
@@ -108,11 +112,20 @@ export function ironFinish(kind) {
         ? (u>.143 && u<.297 || u>.703 && u<.857) && y<255
         : (radius>101 && radius<105 || radius<87.5 && (rib(dx*cosine+dy*sine) || rib(dy*cosine-dx*sine)))
       const gap=rail ? (u>.33 && u<.67) : radius>90 && radius<98
-      const rust=rail?0:Math.max(0,17+tarnish[i>>2])
-      data[i]=gap?41:polished?197:117
+      const stain=tarnish[i>>2]
+      const rust=rail?0:Math.max(0,17+stain)
       data[i+1]=(gap?226:polished?62:137)+line+random()*17+rust
       data[i+2]=gap?19:(polished?223:149)-rust
-      data[i+3]=255
+      if(rail){
+        // The two spare channels carry the fine scoring and oxidation.
+        // Wheel contact scours the crown clean, leaving rust at each lip.
+        const pitting=Math.max(0,stain-10+abrasion()*19)
+        data[i]=128+score*(.92+stain*.023)-pitting*1.3
+        data[i+3]=gap?0:(polished?.54:3.9)*pitting
+      }else{
+        data[i]=gap?41:polished?197:117
+        data[i+3]=255
+      }
     }
   }
   return dataMap(data,width,height)

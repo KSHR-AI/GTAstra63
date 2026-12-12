@@ -204,6 +204,7 @@ export function createRecorder({ renderer, camera, scene, cars, player, build, c
     if (profile) warnings.push('Render profiling enabled')
     if (startup) warnings.push('Startup diagnostics enabled')
     if (drive && params.get('camera') === 'driver') warnings.push('Driver camera')
+    if (drive && params.get('camera') === 'first') warnings.push('First-person camera')
     if (hidden) warnings.push('Tab hidden')
     if (lostContext) warnings.push('WebGL context lost')
     if (settings.length > 1) warnings.push('Profile, resolution or window size changed')

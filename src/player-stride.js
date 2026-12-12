@@ -7,8 +7,8 @@ const { clamp,lerp,smoothstep }=MathUtils
 export function strideTracker(root,limbs){
   let x,z,yaw, moving=false, tracked=false, elapsed=1
   let facing=0, sin=0, cos=1, start=false, distance=0, reset=false
-  let lead=1, duration=.12
-  function advance(dt,requested,enabled){
+  let lead=1, duration=.12, forward=1, right=0, across=0
+  function advance(dt,requested,enabled,velocity){
     const p=root.position
     const first=x===undefined || !dt
     const travel=first?0:Math.hypot(p.x-x,p.z-z)
@@ -31,8 +31,28 @@ export function strideTracker(root,limbs){
     x=p.x
     z=p.z
     yaw=turn
-    const stepping=enabled && speed>.03
+    const stepping=enabled && speed>(velocity?0:.03)
     start=stepping && !moving && !reset
+    // In first person the feet can travel across or away from the gaze.
+    // Express that motion in the turning pelvis frame. Ease reversals so
+    // the airborne knee doesn't swap sides in a single frame.
+    if(!velocity || reset){
+      forward=1
+      right=across=0
+    }
+    if(velocity && stepping){
+      const {forward:f,right:r}=velocity
+      const length=Math.hypot(f,r)
+      if(length){
+        const c=Math.cos(turn)/length,s=Math.sin(turn)/length
+        const blend=start||reset?1:1-Math.exp(-dt*18)
+        forward=lerp(forward,f*c-r*s,blend)
+        const lateral=r*c+f*s
+        right=lerp(right,lateral,blend)
+        // Keep the wide stance through a change from left to right.
+        across=lerp(across,Math.abs(lateral),blend)
+      }
+    }
     if(reset){
       elapsed=1
       lead=1
@@ -41,6 +61,13 @@ export function strideTracker(root,limbs){
       // Recover into the nearer stagger. Reversing a stride by always
       // forcing the right foot forward makes both shoes slide at stops.
       lead=limbs[0].step>limbs[1].step?-1:1
+      if(start && velocity){
+        // When reversing mid-step keep the loaded foot, even if it's
+        // behind us. From rest, step out with the outside leg.
+        if(limbs[0].lift>.004 || limbs[1].lift>.004)lead=limbs[0].lift<limbs[1].lift?-1:1
+        else if(across>.55)lead=-Math.sign(right)
+        else if(forward<0)lead=-lead
+      }
       duration=clamp(.54/Math.max(speed,.1),.127,.19)
       const firstLeg=limbs[0].lift>limbs[1].lift?limbs[0]:limbs[1]
       for(const leg of limbs){
@@ -65,19 +92,25 @@ export function strideTracker(root,limbs){
 
   // Start at the point in the stride that puts the supporting heel where
   // it was at rest. The stance segment advances at exactly ground speed.
-  function launch(reach,length,stance){
+  function launch(reach,length,stance,width){
     const front=lead>0?limbs[1]:limbs[0]
-    return (lead<0?.5:0)+clamp((reach-front.from)/length,0,stance)
+    const along=front.from*forward+(front.fromX-lead*width)*right
+    return (lead<0?.5:0)+clamp((reach-along)/length,0,stance)
   }
 
   // Recover the airborne foot first. Widen each ankle's lateral stance
   // only during its own swing, preserving the loaded foot in world space.
-  function settle(leg,swing){
+  function settle(leg,swing,width){
     const rest=leg.s*lead*.139
+    leg.shift=0
     if(moving){
+      leg.shift=leg.s*(width-.093)+clamp(leg.step*right,.093-width,width-.093)
+      leg.step*=forward
       if(elapsed<duration && leg.s!==lead){
         const t=smoothstep(elapsed,0,duration)
-        leg.step=lerp(leg.from-Math.min(distance,.31),leg.step,t)
+        const drift=Math.min(distance,.31)
+        leg.step=lerp(leg.from-drift*forward,leg.step,t)
+        if(across)leg.shift=lerp(leg.fromX-leg.s*(.093+.019*leg.spread)-drift*right,leg.shift,t)
         leg.lift=lerp(leg.height,leg.lift,t)+.071*Math.sin(Math.PI*t)
         leg.pitch=lerp(leg.toe,leg.pitch,t)
         leg.balance=leg.spread*(1-t)
@@ -120,11 +153,11 @@ export function strideTracker(root,limbs){
     const gradeShift=target-leg.step
     if(leg.support && moving && loaded){
       const dx=leg.contactX-x, dz=leg.contactZ-z
-      const across=dx*cos-dz*sin
+      const lateral=dx*cos-dz*sin
       const ahead=-dx*sin-dz*cos-offset
-      const side=leg.s*clamp(leg.s*across,.055,.31)
+      const side=leg.s*(across?clamp(leg.s*lateral,.075,.46):clamp(leg.s*lateral,.055,.31))
       const reach=Math.sqrt(.42**2-(side-leg.s*.093)**2)
-      leg.pinned=side===across && Math.abs(ahead-gradeShift)<=reach
+      leg.pinned=side===lateral && Math.abs(ahead-gradeShift)<=reach
       leg.sideShift=side-leg.plantX
       leg.stepShift=clamp(ahead-gradeShift,-reach,reach)-leg.step
       if(!leg.pinned){
@@ -153,6 +186,7 @@ export function strideTracker(root,limbs){
       // A stop on the next frame must recover from the actual ankle.
       leg.step=target-gradeShift
     }
+    if(across)leg.plantX=leg.s*clamp(leg.s*leg.plantX,.075,.46)
     if(!leg.pinned){
       leg.support=!leg.recovery && loaded
       leg.contactX=x+leg.plantX*cos-(target+offset)*sin
@@ -176,6 +210,9 @@ export function strideTracker(root,limbs){
   }
   return {
     advance,settle,place,launch,pivot,
+    get forward(){return forward},
+    get right(){return right},
+    get across(){return across},
     get lead(){return lead},
     get settling(){return !moving && elapsed<.32},
     get turn(){return yaw},

@@ -38,7 +38,7 @@ function platform(object,side,p,eye=false){
 
 // The player stays in world coordinates while the vehicle moves. This
 // keeps positioning, saves, the minimap and the positional mixer in sync.
-export function cableRide(tram,model,player,cars,crowd,camera,tracking){
+export function cableRide(tram,model,player,cars,crowd,camera,tracking,onBoard){
   const object=model.object, head=player.getObjectByName('head')
   const coat=player.getObjectByName('chest').children.find(c=>c.isMesh)
   const hand=new Vector3()
@@ -79,6 +79,9 @@ export function cableRide(tram,model,player,cars,crowd,camera,tracking){
         if(!clear(probe.lerpVectors(end,edge,d/dist)))return hint('Move closer to the steps',time)
       }
     }
+    // Both an immediate boarding and a queued arrival leave the street
+    // camera before the first exterior frame on the running board.
+    if(enter)onBoard?.()
     tram.riding=true
     leaving=false
     inside=true

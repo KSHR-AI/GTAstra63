@@ -1,4 +1,5 @@
 import {seeded} from './acoustics.js'
+import {createClothAudio} from './cloth-audio.js'
 import {atCafe} from './cafe-layout.js'
 import {atPaloma} from './paloma-layout.js'
 import {block,parks} from './world.js'
@@ -55,7 +56,7 @@ const finishes={
   timber:   {low:114,high:287, decay:.056,edge:.61,grains:6}
 }
 
-function render(context,kind,landing,{speed,impact,side,wet},random){
+function render(context,kind,landing,{speed,impact,side,wet,firstPerson},random){
   const {low,high,decay,edge,grains}=finishes[kind]
   const wood=kind==='plank'||kind==='timber', grass=kind==='grass'
   const run=unit(speed/9), load=unit(impact/3), fall=landing?unit(impact/9):0
@@ -142,13 +143,14 @@ function render(context,kind,landing,{speed,impact,side,wet},random){
     }
   }
 
-  const pan=side*(landing ? .075 : .18)
+  const pan=side*(landing ? .075 : firstPerson ? .23 : .18)
   // Close reflections from the café walls, with shorter and quieter
   // returns through the gaps under the pier.
   const room=kind==='tile' ? .29 : wood ? .135 : 0
   const delayL=wood?163:397, delayR=wood?237:541
   for(let i=0;i<body.length;i++){
-    const a=body[i], b=tread[i]
+    // A little extra low end through the planted leg at head height.
+    const a=body[i]*(firstPerson ? 1.13 : 1), b=tread[i]
     const fade=level*Math.min(1,i/12,(body.length-i)/480)
     const l=fade*(a*(1-pan*.42)+b*(1-pan))
     const r=fade*(a*(1+pan*.42)+b*(1+pan))
@@ -160,25 +162,28 @@ function render(context,kind,landing,{speed,impact,side,wet},random){
 
 export function createFootAudio(context,output){
   const active=new Set(), random=seeded(49203)
+  const cloth=createClothAudio(context,output)
   let last=-Infinity, foot=1
   function play(event,hit={},surface='asphalt',pace=0){
     const now=context.currentTime, landing=event==='land'
     if(now-last<.04)return
     last=now
-    const {x,z,speed=pace,impact=landing?6:1.45,side=-foot,wet=0}=hit
+    const {x,z,speed=pace,impact=landing?6:1.45,side=-foot,wet=0,firstPerson}=hit
     foot=side
     const kind=Number.isFinite(x)&&Number.isFinite(z)?surfaceAt(x,z,true):surface
     const source=context.createBufferSource()
-    source.buffer=render(context,kind,landing,{speed,impact,side,wet},random)
+    source.buffer=render(context,kind,landing,{speed,impact,side,wet,firstPerson},random)
     source.connect(output)
     active.add(source)
     source.onended=()=>active.delete(source)
     source.start()
+    if(firstPerson)cloth.play(event,speed,side,impact)
   }
   function silence(){
+    cloth.silence()
     for(const source of active)source.stop()
     active.clear()
     last=-Infinity
   }
-  return {play,silence}
+  return {play,silence,update:cloth.update}
 }

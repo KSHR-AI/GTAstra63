@@ -10,6 +10,10 @@ For a copy you can open from disk, run `npm run portable`. Copy `dist/Grand Thef
 
 ## Free roam
 
+Press **C** on foot or choose **Esc → Walking view → First person** to [walk down Hyde at sunset](http://127.0.0.1:4173/?camera=first&light=cycle&hour=17.45&rate=1). Swipe with two fingers on the trackpad or drag with the right mouse button to look around. Look down at the cable rails while you sidestep or back up. Press **E** beside the coupe to follow your hand through the door and settle into the driver's seat. You can swipe to look out of the side windows too.
+
+Choosing the first-person walking view also selects the cockpit for your next drive. In a car, **C** changes only the driving view. Save game remembers both choices. **Reduced camera motion** keeps the walking view steady and shows the door sequence from outside. **P** still frames the whole character for a photo.
+
 For the Russian Hill descent, [start above Lombard in afternoon light](http://127.0.0.1:4173/?light=afternoon&weather=clear). Hold **Q + W** for a few strides beside the gold coupe, tap **E** and wait for the door to close. Follow Hyde downhill past the gardens toward the pier. The opening camera widens over the first four metres on foot. Turning the view releases the opening angle immediately. Reduced camera motion also skips the sweep around the door.
 
 Move or drive with WASD or the arrows. Hold **Q** to walk, release it to jog or hold **Shift** to sprint. Space jumps on foot and brakes while driving. E takes the nearest car or gets out. Once seated, press C to switch between the chase camera and the driver’s seat. Drag the right mouse button to look around, or use Z and X to turn. Left click or F fires, R reloads. H hides or restores the HUD.
