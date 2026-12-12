@@ -109,10 +109,11 @@ export function staticView(scene){
 export function tileIndices(geometry){
  const index=geometry.index,vertices=geometry.getAttribute('position')
  const point=new Vector3(), tiles=new Map()
+ const tileSize=15
  for(let i=0;i<index.count;i+=3){
   point.fromBufferAttribute(vertices,index.getX(i))
-  const key=Math.floor(point.x/30)+Math.floor(point.z/30)*64
-  if(!tiles.has(key))tiles.set(key,{indices:[],box:new Box3()})
+  const key=Math.floor(point.x/tileSize)+','+Math.floor(point.z/tileSize)
+  if(!tiles.has(key))tiles.set(key,{indices:[],box:new Box3(),offset:-1})
   const tile=tiles.get(key)
   for(let j=0;j<3;j++){
    const id=index.getX(i+j)
@@ -127,21 +128,31 @@ export function tileIndices(geometry){
  }
  index.setUsage(DynamicDrawUsage)
  return frustum=>{
-  let changed=false
+  let count=0,start=Infinity,end=0
   for(const tile of groups){
-   const visible=frustum.intersectsBox(tile.box)
-   if(tile.visible!==visible){tile.visible=visible;changed=true}
-  }
-  if(!changed)return
-  let count=0
-  for(const tile of groups)if(tile.visible){
-   index.array.set(tile.indices,count)
+   if(!frustum.intersectsBox(tile.box)){
+    tile.offset=-1
+    continue
+   }
+   if(tile.offset!==count){
+    index.array.set(tile.indices,count)
+    tile.offset=count
+    start=Math.min(start,count)
+    end=count+tile.indices.length
+   }
    count+=tile.indices.length
   }
   geometry.setDrawRange(0,count)
-  if(count){
+  if(end>start){
+   // The next camera can update a geometry before Three uploads it. Keep
+   // pending changes even if that camera draws a shorter prefix.
+   const pending=index.updateRanges[0]
+   if(pending){
+    start=Math.min(start,pending.start)
+    end=Math.max(end,pending.start+pending.count)
+   }
    index.clearUpdateRanges()
-   index.addUpdateRange(0,count)
+   index.addUpdateRange(start,end-start)
    index.needsUpdate=true
   }
  }
