@@ -88,6 +88,11 @@ body:has(>#loading) :is(#pause,#openAtlas,#graphics){visibility:hidden}
   #loading .phase,#loading .retry,#loading noscript{bottom:7%}
 }
 dialog{width:min(540px,94vw);max-height:90vh;border:1px solid #ffffff24;border-radius:12px;background:linear-gradient(150deg,#1e2a35f7,#0e161df5);padding:clamp(18px,4vw,36px);box-shadow:0 28px 88px #090e1675;color:white;text-shadow:none}
+#settings .padHelp{display:none}
+#settings.padFocus{padding-top:0}
+#settings.padFocus .padHelp{display:block;position:sticky;top:0;z-index:1;background:#11222f;color:#ffdf9e;padding:10px 2px;margin-bottom:6px;font-size:12px;line-height:1.4}
+#settings.padFocus :focus{outline:3px solid #90f7fc;outline-offset:2px}
+#settings.padFocus :is(button,input,summary,a){scroll-margin-block:48px 8px}
 dialog::backdrop{background:#0711197a;backdrop-filter:blur(9px)}
 dialog h1{font-size:clamp(28px,3vw,40px);line-height:1.1;letter-spacing:-.045em;margin:10px 0 22px}
 .eyebrow{color:var(--accent);margin:0}

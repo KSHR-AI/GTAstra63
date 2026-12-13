@@ -27,6 +27,7 @@ import {registerOffline,refreshOffline,applyUpdate,BUILD_ID} from './offline.js'
 import {snapshot,afterHoursSave,writeAfterHours,stageRestart,resumeRestart} from './saves.js'
 import {createCity} from './city.js'
 import {cityPanel} from './city-hud.js'
+import {pausePad} from './pause-pad.js'
 import {activityKeys,activityGuide,liftAdvice,serviceAdvice} from './activities.js'
 import {createController,setupSettings} from './settings.js'
 import {createTraffic,clearance,restorePositions} from './traffic.js'
@@ -412,12 +413,16 @@ const menu=setupSettings({
  workshop,
  shortcuts:city?{KeyI:'After Hours guide',KeyJ:'Offer a lift',KeyU:'Motorworks / claim'}:{},
  enabled:!scripted&&!recording,graphics:graphicsButton,
- onPause:value=>{if(value)refreshOffline();pause(value)},
+ onPause:value=>{if(value)refreshOffline();pauseControls.transition(value);pause(value)},
  save:()=>saveBlocker()??writeAfterHours(state()),
  load:restore,slot:()=>afterHoursSave(cars.length,initial),
  reset:()=>restore(initial)
 })
 const {settings}=menu
+const pauseControls=pausePad($('#settings'),menu)
+window.addEventListener('blur',pauseControls.reset)
+window.addEventListener('gamepaddisconnected',pauseControls.reset)
+document.addEventListener('visibilitychange',pauseControls.reset)
 function activityBlock(){
  if(transfer||journey.crossing)return 'Finish getting in or out first.'
  if(tram.riding)return 'Step off the cable car first.'
@@ -481,6 +486,7 @@ const photos=scripted||recording?null:photoMode({
  camera,canvas,ground,blocked:photoBlocked,
  pause(value){
   drivingView.portrait(value)
+  pauseControls.transition(value)
   pause(value)
  },
  draw(){
@@ -717,7 +723,10 @@ onkeydown=e=>{
  if(scripted||window.astraReport||e.metaKey||e.ctrlKey||e.altKey)return
  if(desk?.active){e.preventDefault();if(!e.repeat)desk.key(keyCode(e));return}
  if(photos?.active)return photos.key(e,menu.command(keyCode(e))==='KeyP')
- if(e.repeat)return
+ if(e.repeat){
+  if(paused&&['Enter','Space'].includes(keyCode(e)))e.preventDefault()
+  return
+ }
  if(menu.assigning){e.preventDefault();menu.bind(keyCode(e));return}
  const command=menu.command(keyCode(e))
  const mapKey=command==='KeyM'
@@ -1087,7 +1096,9 @@ function frame(now){
  const delta=Math.min(elapsed,.15)
  last=now
  if(!lost&&!document.hidden&&photos?.active){
-  photos.paint()
+  const input=pauseControls.read(document.hasFocus()?controller():null,true)
+  if(input?.cancel||input?.pause)$('#photo-exit').click()
+  else photos.paint()
  }else if(!lost&&!document.hidden){
   accumulator+=accelerated?(session.loopCount?5:1):delta
   while(accumulator+1e-8>=tick&&!session?.done){
@@ -1098,10 +1109,12 @@ function frame(now){
     accumulator=0
     break
    }
+   const wasPaused=paused
+   pad=pauseControls.read(pad)
+   if(wasPaused||paused){accumulator=0;break}
    if(pad?.local&&local&&!paused&&!pad.pause&&!pad.map&&!cinema.active&&!scope.active)atlas.hours()
    else if(padReady&&pad?.left&&!paused&&!pad.pause&&!pad.map)serviceCar()
    if(pad?.map&&!paused&&!cinema.active)atlas.toggle()
-   else if(pad?.pause&&!menu.locked)menu.toggle()
    if(paused){accumulator=0;break}
    update(tick)
    if(pursuit?.pending){
