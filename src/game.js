@@ -27,6 +27,7 @@ import {registerOffline,refreshOffline,applyUpdate,BUILD_ID} from './offline.js'
 import {snapshot,afterHoursSave,writeAfterHours,stageRestart,resumeRestart} from './saves.js'
 import {createCity} from './city.js'
 import {cityPanel} from './city-hud.js'
+import {activityKeys,activityGuide,liftAdvice,serviceAdvice} from './activities.js'
 import {createController,setupSettings} from './settings.js'
 import {createTraffic,clearance,restorePositions} from './traffic.js'
 import {seedDistrict} from './district.js'
@@ -417,15 +418,39 @@ const menu=setupSettings({
  reset:()=>restore(initial)
 })
 const {settings}=menu
+function activityBlock(){
+ if(transfer||journey.crossing)return 'Finish getting in or out first.'
+ if(tram.riding)return 'Step off the cable car first.'
+ if(walker.busy)return 'Wait until you are back on the ground.'
+ if(scope.active||cinema.active)return 'Return to the street first.'
+ if(pursuit.active)return 'Wait until the pursuit ends.'
+ if(fares.busy)return 'Finish the ride or step out first.'
+ if(pulse.state.active)return 'Stow Pulse first.'
+}
+function activityState(){
+ return {p:ride?.p??player.position,cars,recent,ride,garage:desk.garage,fares,
+  blocked:activityBlock(),dimming:daylight.mode==='night'}
+}
+function offerLift(){
+ if(!fares)return
+ const s=activityState()
+ if(!s.blocked&&ride&&fares.status().offer){local.clear();return fares.press()}
+ local.advise(()=>fares.status().offer?null:liftAdvice(activityState(),activityKeys(menu,pad)))
+}
+function serviceCar(){
+ if(!desk)return
+ local.clear()
+ if(desk.open()===false)local.advise(()=>desk.available()?null:serviceAdvice(activityState(),activityKeys(menu,pad)))
+}
 const desk=city?serviceDesk({scene,camera,cars,city,setDamage,interact,canOpenDoor,
  state:(near=ride?null:nearest())=>({p:ride?.p??player.position,ride,recent,time,speed,pad,near,label:menu.label('KeyU'),
-  blocked:transfer||walker.busy||tram.riding||journey.crossing||scope.active||cinema.active||pursuit.active||fares.busy||pulse.state.active}),
+  blocked:activityBlock()}),
  pause(value){drivingView.portrait(value);pause(value)},
  draw(illuminate){light(camera,ride.p,time);illuminate();draw()}
 }):null
 if(desk)modules.garage={validate:validateGarage,snapshot:desk.garage.snapshot,
  damaged:id=>!!cars[id]?.damage?.length}
-const local=city?cityPanel(city,menu,()=>time):null
+const local=city?cityPanel(city,menu,()=>time,()=>atlas.hours()):null
 const pulse=city?createPulse({scene,player,camera,ground,wall,sound,onIncident:city.emit}):null
 if(pulse)modules.pulse={snapshot:pulse.snapshot}
 const showPulse=pulse?pulsePanel(menu):null
@@ -476,8 +501,9 @@ function openPhoto(){
  photos.open(subject())
 }
 $('#openPhoto').onclick=openPhoto
-const atlas=cityMap({parks,pause,label:menu.label,enabled:!scripted&&!recording,city,
- state:()=>({position:ride?.p??player.position,tram,inCar:!!ride,cars,ride,recent,yaw,
+const atlas=cityMap({parks,pause,label:menu.label,enabled:!scripted&&!recording,city,fares,
+ activities:()=>activityGuide(activityState(),activityKeys(menu,pad),city),
+ state:()=>({position:ride?.p??player.position,tram,inCar:!!ride,cars,ride,recent,yaw,pad,
   aboard:tram.riding&&(!journey.crossing||journey.crossing.enter),destination:journey.destination}),
  request:journey.request,
  shortcut:()=>menu.label('KeyM'),service:()=>pad?'RB':menu.label('KeyT')
@@ -697,6 +723,8 @@ onkeydown=e=>{
  const mapKey=command==='KeyM'
  if(atlas.current()){
   if(e.key==='Escape'||mapKey){e.preventDefault();atlas.toggle()}
+  else if(command==='KeyI'&&local){e.preventDefault();atlas.hours()}
+  else if(atlas.key(keyCode(e)))e.preventDefault()
   return
  }
  if(e.key==='Escape'){
@@ -713,19 +741,19 @@ onkeydown=e=>{
  }
  if(mapKey){e.preventDefault();atlas.toggle();return}
  if(!command)return
- if(desk&&command==='KeyU'){e.preventDefault();return desk.open()}
+ if(desk&&command==='KeyU'){e.preventDefault();return serviceCar()}
  if(command==='KeyN')return daylight.cycle?.()
  if(command==='KeyV')return weather.cycle?.()
  if(command==='KeyP'){e.preventDefault();return openPhoto()}
  if(command==='KeyB'){e.preventDefault();return clips?.toggle()}
  if(command==='KeyL'||command==='KeyK')return radio?.tune(command==='KeyK')
- if(command==='KeyI'&&local&&!scope.active)return local.toggle()
+ if(command==='KeyI'&&local&&!scope.active)return atlas.hours()
  if(command.startsWith('Arrow')||command==='Space')e.preventDefault()
  session?.input(command,true)
  if(command==='KeyG')return graphicsButton.click()
  if(command==='KeyH')document.body.classList.toggle('clean')
  sound('unlock');keys.add(command)
- if(command==='KeyJ'&&ride&&!transfer&&!pursuit?.active)return fares?.press()
+ if(command==='KeyJ')return offerLift()
  if(command==='KeyE')return interact()
  if(scope.active){
   if(command==='Space')viewer.request()
@@ -869,14 +897,13 @@ function update(dt){
   }
  }
  if(pad?.camera)changeCamera()
- if(pad?.local)local?.toggle()
  if(pad?.right&&pulseAvailable()){
   if(padReady)selectPulse()
  }else{
   if(pad?.up||pad?.right)radio?.tune(pad.right)
   if(padReady&&pad?.pulse&&pulse?.state.active)pulse.press()
  }
- if(padReady&&pad?.down&&ride&&!transfer&&!pursuit?.active)fares?.press()
+ if(padReady&&pad?.down)offerLift()
  padReady=!!pad
  if(pad?.cable)cableAction()
  if(pad?.jump)leap()
@@ -1071,7 +1098,8 @@ function frame(now){
     accumulator=0
     break
    }
-   if(padReady&&pad?.left&&!paused&&!pad.pause&&!pad.map)desk?.open()
+   if(pad?.local&&local&&!paused&&!pad.pause&&!pad.map&&!cinema.active&&!scope.active)atlas.hours()
+   else if(padReady&&pad?.left&&!paused&&!pad.pause&&!pad.map)serviceCar()
    if(pad?.map&&!paused&&!cinema.active)atlas.toggle()
    else if(pad?.pause&&!menu.locked)menu.toggle()
    if(paused){accumulator=0;break}
@@ -1097,7 +1125,7 @@ function frame(now){
    else if(scope.active)viewer.update(scope)
    else if(!drive&&!cinema.active){
     atlas.keyLabel(!!pad)
-    local?.update(p,!!pad)
+    local?.update(!!pad)
     fares?.paint(camera,pad,menu.label('KeyJ'))
     const onFoot=!ride&&!transfer&&!walker.busy
     const near=onFoot&&!tram.riding?nearest():null

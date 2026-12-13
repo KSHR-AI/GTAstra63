@@ -19,8 +19,8 @@ addEventListener('error', event => {
 <header>
   <strong><i></i>Grand Theft Astra <em>6.3</em></strong>
   <span>San Francisco<time id="districtHour" hidden></time><b id="districtWeather" hidden></b></span>
-  <button id="local" type="button" hidden aria-controls="cityNote" title="Activities and local reputation"><kbd></kbd>After Hours guide <b></b></button>
-  <output id="cityNote" hidden aria-live="polite"><b></b><small></small><span id="activities" hidden></span></output>
+  <button id="local" type="button" hidden aria-controls="atlas" aria-haspopup="dialog" title="Activities and local reputation"><kbd></kbd>After Hours guide <b></b></button>
+  <output id="cityNote" hidden aria-live="polite"><b></b><small></small></output>
 </header>
 <button id="pause" title="Pause and settings (Esc)" aria-label="Pause and settings" aria-keyshortcuts="Escape"><svg width="18" height="18" viewBox="0 0 18 18"><path stroke="currentColor" stroke-width="3" d="M5 2v14M13 2v14"/></svg></button>
 <div id="status"><span id="vehicle" hidden><span></span><small></small></span><svg viewBox="0 0 64 32"><path fill="currentColor" d="M3 4h56v9H35l-3 8H21l-3 10H5l5-18H3zM22 13l-1 6h9l2-6z" fill-rule="evenodd"/></svg><b id="ammo">12</b><small id="unit">/ ∞</small></div>
@@ -78,6 +78,7 @@ addEventListener('error', event => {
     <button id="sightsLayer" aria-pressed="false">Sights</button>
     <button id="carsLayer" aria-pressed="false">Cars</button>
    </div>
+   <button id="hoursLayer" hidden aria-pressed="false">After Hours <kbd></kbd></button>
    <div id="destinations" role="group" aria-label="Places"></div>
    <div id="routeInfo" aria-live="polite">
     <b>Set a waypoint</b><span>Choose a place or click a street.</span><small id="placeRep" hidden></small>
@@ -88,6 +89,8 @@ addEventListener('error', event => {
    </div>
   </div>
   <div class="chart">
+   <div id="activityTips" hidden><b></b><span></span></div>
+   <div id="ridePlan" hidden></div>
    <svg id="cityChart" viewBox="-342 -408 684 930" aria-label="Street map. Select a marker or a street."></svg>
    <button id="closeAtlas" autofocus>Back <kbd>Esc</kbd></button>
    <div id="legend"><span>You</span><span>Road</span><span>Footpath</span></div>

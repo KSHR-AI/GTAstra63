@@ -13,15 +13,11 @@ header span,#loading span,.eyebrow,#street{display:block;text-transform:uppercas
 #local:not([hidden]){display:flex;align-items:center;pointer-events:auto;margin-top:13px;gap:7px;padding:6px 10px 6px 7px;background:var(--glass);border-radius:5px;font-size:12px}
 #local b{color:var(--accent);border-left:1px solid #ffffff40;padding-left:9px;font-variant-numeric:tabular-nums}
 #local kbd{margin:0;padding:2px 5px}
-#local:hover kbd,#local[aria-expanded=true] kbd{background:var(--accent);color:var(--ink);border-color:transparent}
+#local:hover kbd{background:var(--accent);color:var(--ink);border-color:transparent}
 #cityNote:not([hidden]){display:grid;gap:5px;margin-top:6px;width:max-content;max-width:min(300px,46vw);padding:11px 14px;background:var(--glass);border-left:3px solid var(--accent);border-radius:4px}
 #cityNote small{line-height:1.35;color:#ffdf9e}
-#activities[hidden]{display:none}
-#activities:not([hidden]){display:grid;gap:8px;max-height:38vh;overflow:auto;pointer-events:auto;letter-spacing:0;text-transform:none;color:#f2f7fa;font:500 13px/1.32 Arial;border-top:1px solid #ffffff30;padding-top:9px}
-#activities em{font:inherit}
-#activities kbd{display:inline-block;padding:1px 5px;color:#ffdf9e;border-color:#ffdf9e70}
 #placeRep:not([hidden]){display:block;color:var(--accent);margin-top:7px}
-@media(max-height:500px){#cityNote:not([hidden]){max-width:38vw;padding:7px;font-size:12px}}
+@media(max-height:540px){#cityNote:not([hidden]){max-width:min(310px,49vw);padding:7px;font-size:12px}}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 #status,footer,#prompt,#pause{background:var(--glass);box-shadow:0 3px 16px #0a121928;border-radius:5px;display:flex;align-items:center;gap:10px;padding:10px 15px;backdrop-filter:blur(9px)}

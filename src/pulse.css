@@ -14,3 +14,5 @@
 .pulsing #pulse{top:var(--pad)}
 body:not(.pulsing) :is(.pulse-play,.pulse-aim),.pulsing :is(#status,#cross),:is(.clean,.photographing,.viewing,.screening) #pulse,.pulse-aim output:empty{display:none!important}
 @media(max-width:560px){.pulsing #pulse{top:calc(var(--pad) + 48px);right:var(--pad)}}
+/* Let the lantern's alignment prompt own the reticle while equipped. */
+.pulsing :is(#prompt,#line,#guidance){display:none!important}

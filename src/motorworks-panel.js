@@ -152,7 +152,7 @@ export function serviceDesk({scene,camera,cars,city,setDamage,state,pause,intera
   }
   function open(){
     const next=option(state())
-    if(!next||next.mode==='brake')return
+    if(!next||next.mode==='brake')return false
     if(!canOpenDoor(next.car)&&next.mode!=='service')return flash('Door blocked · wait for space')
     if(next.mode==='retrieve')return transfer('retrieve',next.car)
     current=next
@@ -246,6 +246,7 @@ export function serviceDesk({scene,camera,cars,city,setDamage,state,pause,intera
   }
   const keys={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',Escape:'back',Enter:'ok',Space:'ok'}
   return {garage,open,update,close,render,complete,get active(){return !!current},
+    available:()=>{const next=option(state());return next&&next.mode!=='brake'},
     key:code=>command(keys[code]),
     pad:pad=>command(pad?.cancel||pad?.pause?'back':pad?.jump?'ok':['up','down','left','right'].find(k=>pad?.[k])),
     load(){

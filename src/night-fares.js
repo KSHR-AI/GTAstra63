@@ -188,16 +188,17 @@ export function nightFares(scene,cars,tram,city=null,draw=cuePanel(),responders=
   const actors=new Map()
   let roster=locals(),local,actor,car,action,curb,guide,history
   let state='waiting',request=false,reduced=false,line='',until=0,elapsed=0
-  let hint='',target,caption,shown,offer
+  let hint='',target,caption,shown,offer,alongside,route
 
   function speak(text,time,duration=5){
     line=text
     until=time+duration
   }
   function release(){
+    offer=alongside=false
     if(action&&car)car.obj.userData.door(1,0)
     if(actor)actor.body.removeFromParent()
-    car=action=local=actor=guide=history=null
+    car=action=local=actor=guide=history=route=null
     state='waiting'
     request=false
     line=''
@@ -227,7 +228,7 @@ export function nightFares(scene,cars,tram,city=null,draw=cuePanel(),responders=
       vehicleId:cars.indexOf(car),intensity:1,amount,riderId,pickupTick:history.pickupTick}
     state='walking'
     if(!city||city.commit('fares',next,{event}))local.last=style
-    history=guide=car=null
+    history=guide=car=route=null
   }
   function arrive(time){
     const more=local.goal===gardens
@@ -276,6 +277,7 @@ export function nightFares(scene,cars,tram,city=null,draw=cuePanel(),responders=
       return
     }
     if(distance(p,curb)>13)return
+    alongside=true
     hint='Stop alongside  ·  '+local.name
     if(!stoppedForExit(speed))return
     const route=door(ride)
@@ -395,6 +397,8 @@ export function nightFares(scene,cars,tram,city=null,draw=cuePanel(),responders=
     const goal=local.goal
     target={...goal,y:ground(goal.x,goal.z)}
     const meters=distance(car.p,goal)
+    // Share the same Hyde shortcut with the radar, even across junctions.
+    route=Math.abs(car.p.x)<8?{goal,segments:[{from:car.p,to:goal,walk:false}]}:guide(car.p)
     if(meters>12){
       // Stay with Hyde across junctions. Nearest-edge snapping here
       // otherwise briefly sends a straight-ahead driver round the corner.
@@ -404,7 +408,7 @@ export function nightFares(scene,cars,tram,city=null,draw=cuePanel(),responders=
         hint=(ahead?'↑  '+goal.name:'↶  Turn around')+'  ·  '+Math.round(Math.abs(dz))+' m'
         return
       }
-      const route=guide(car.p)
+      route.goal=goal
       const cue=instruction(route,car.a,speed)
       if(cue.text!==goal.name){
         // Point out the next street when the driver takes a detour.
@@ -431,7 +435,7 @@ export function nightFares(scene,cars,tram,city=null,draw=cuePanel(),responders=
     }
   }
   function step(dt,time,p,ride,busy,speed,slide,impact,motion=false){
-    offer=false
+    offer=alongside=false
     reduced=motion
     hint=''
     shown=false
@@ -463,15 +467,33 @@ export function nightFares(scene,cars,tram,city=null,draw=cuePanel(),responders=
     request=false
     caption=time<until?line:''
   }
+  // Read-only street approaches. Use the actual sidewalk choice when a
+  // rider moves around parked cars. Stay outside the junction excluded
+  // by door(), including Moth's first stop just south of Lombard.
+  function pickups(){
+    const result=[]
+    for(const rider of roster){
+      if(rider.rest||rider===local&&(car||state==='walking'))continue
+      const z=(rider===local?curb:rider.curb)?.z??rider.home
+      const offset=z-60*Math.round(z/60)
+      const stop=Math.abs(offset)<12?z-offset+(offset<0?-12:12):z
+      result.push({name:rider.name+' · Hyde',pickup:rider.name,x:3.4,z:stop})
+    }
+    return result
+  }
+  function status(){
+    return {night:night.value>=.45,rider:local?.name,state,offer:!!offer,alongside,hint,goal:local?.goal.name}
+  }
   return {
-    step,restore,snapshot,
+    step,restore,snapshot,pickups,status,
     get busy(){return !!car},
+    get route(){return route},
     interrupt(){request=false},
     press(){if(offer)request=true},
     paint(camera,pad,label='J'){
       if(shown&&hint)camera.updateMatrixWorld()
       const prompt=offer&&hint?(pad?'D-pad ↓':label)+'   '+hint:hint
-      draw(shown&&local,camera,target,prompt,caption)
+      draw(shown&&local,camera,target,car&&prompt?local.name+'  ·  '+prompt:prompt,caption)
     },
     get crossing(){
       if(!action)return

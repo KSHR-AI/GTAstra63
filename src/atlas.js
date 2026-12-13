@@ -1,8 +1,8 @@
 import './atlas.css'
 import {atDestination,directions,driveLine,instruction,landmarks,platforms,sights,walkLine,waypoint} from './navigation.js'
 import {parkingSpots} from './vehicle-directory.js'
+import {bearing} from './activities.js'
 
-const layers=['places','cable','sights','cars']
 const $=id=>document.getElementById(id)
 const distance=m=>Math.round(m)+' m'
 const number=i=>String(i+1).padStart(2,'0')
@@ -113,7 +113,10 @@ function vehicleButton(item,place,p,inCar){
   item.append(label,shape)
 }
 
-export function cityMap({parks,state,pause,enabled,shortcut,service,request,label,city}){
+export function cityMap({parks,state,pause,enabled,shortcut,service,request,label,city,fares,activities}){
+  const layers=['places','cable','sights','cars']
+  if(city)layers.push('hours')
+  $('hoursLayer').hidden=!city
   const dialog=$('atlas'),svg=$('cityChart'),button=$('openAtlas'),list=$('destinations')
   const info=$('routeInfo'),guidance=$('guidance')
   let tab,transit,places,base,selected,index,active,guide,last,route,arrivedUntil=0
@@ -145,11 +148,16 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request,labe
       local.hidden=!place
       if(place)local.textContent=city.district(place.x,place.z)+' · Reputation '+city.reputation(place.x,place.z)
     }
-    $('setRoute').textContent=stop&&aboard?'Get off here':'Set waypoint'
+    const trip=fares?.busy&&fares.status()
+    $('ridePlan').hidden=!trip
+    if(trip)$('ridePlan').textContent=trip.rider+' → '+trip.goal+
+      (active?' · Next · '+active.name:'')+(place?' · Preview':'')
+    $('setRoute').textContent=trip?'Set after ride':stop&&aboard?'Get off here':'Set waypoint'
     $('setRoute').disabled=!place
     $('clearRoute').hidden=!active
     let overlay=transit?'<path d="M-3 '+platforms[0].z+' V'+platforms.at(-1).z+'" stroke="#f2876b" stroke-width="8" fill="none"/>':''
     if(preview)overlay+=drawRoute(preview.segments)
+    else if(fares?.route)overlay+=drawRoute(fares.route.segments)
     const placed=[p]
     places.forEach(({x,z,name},j)=>{
       list.children[j].setAttribute('aria-pressed',String(i===j))
@@ -187,16 +195,19 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request,labe
     </g>`
     svg.querySelector('#mapFeatures').innerHTML=overlay
   }
-  function show(){
+  function show(hours=false){
     if(!enabled||current())return
     pause(true)
     if(!base){
       base=background(parks)
       svg.innerHTML=base+'<g id="mapFeatures"></g>'
     }
-    layer(state().aboard||platforms.includes(active)?'cable':sights.includes(active)?'sights':
+    layer(hours?'hours':fares?.busy?'places':state().aboard||platforms.includes(active)?'cable':
+      active?.pickup||active?.claim?'hours':sights.includes(active)?'sights':
       active?.plate?'cars':'places')
     dialog.showModal()
+    if(tab==='hours')list.children[index]?.focus()
+    else if(index>=0)list.children[index]?.scrollIntoView({block:'nearest'})
   }
   function layer(name){
     tab=name
@@ -205,31 +216,52 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request,labe
     list.setAttribute('aria-label',transit?'Hyde line stops':$(tab+'Layer').textContent)
     const {cars,recent,ride,destination,position,inCar}=state()
     const vehicles=tab==='cars'
+    const guide=tab==='hours'?activities():null
+    const tips=$('activityTips')
+    tips.hidden=!guide
+    dialog.classList.toggle('hours',!!guide)
+    $('hoursLayer').querySelector('kbd').textContent=state().pad?'R3':label('KeyI')
+    if(guide){
+      tips.querySelector('b').textContent=guide.area
+      tips.querySelector('span').textContent=guide.pulse
+    }
     list.classList.toggle('cars',vehicles)
     list.classList.toggle('sights',tab==='sights')
-    places=transit?platforms:tab==='sights'?sights:vehicles?parkingSpots(cars,recent,ride):landmarks.slice()
+    places=guide?guide.entries.map(e=>e.place):transit?platforms:tab==='sights'?sights:vehicles?parkingSpots(cars,recent,ride):landmarks.slice()
     const parked=cars[recent[0]]?.p
     if(parked&&tab==='places')places.push({name:'Last car',x:parked.x,z:parked.z,id:recent[0],walk:true})
     list.replaceChildren()
+    list.scrollTop=0
     for(const [i,place] of places.entries()){
       const item=document.createElement('button')
       const badge=document.createElement('b')
       badge.textContent=number(i)
       item.append(badge)
       if(vehicles)vehicleButton(item,place,position,inCar)
-      else if(place.detail){
+      else if(guide||place.detail){
         const label=document.createElement('span'),detail=document.createElement('small')
         label.textContent=place.name
-        detail.textContent=place.detail
+        if(guide){
+          const where=document.createElement('em')
+          where.textContent=bearing(position,place)
+          label.append(where)
+        }
+        detail.textContent=guide?guide.entries[i].detail:place.detail
         label.append(detail)
         item.append(label)
       }else item.append(place.name)
       item.onclick=()=>select(place,i)
       list.append(item)
     }
-    const choice=transit?platforms.find(p=>p.name===destination||!destination&&p===active):
-      vehicles?places.find(p=>p.id===active?.id):
-      places.includes(active)||tab==='places'&&!active?.plate&&!platforms.includes(active)&&!sights.includes(active)?active:null
+    let choice=null
+    if(guide)choice=places.find(p=>p.pickup&&p.pickup===active?.pickup||
+      p.claim&&p.id===active?.id)??places[0]
+    else if(!fares?.busy){
+      if(transit)choice=platforms.find(p=>p.name===destination||!destination&&p===active)
+      else if(vehicles)choice=places.find(p=>p.id===active?.id)
+      else if(places.includes(active)||tab==='places'&&!active?.plate&&!active?.pickup&&
+        !active?.claim&&!platforms.includes(active)&&!sights.includes(active))choice=active
+    }
     select(choice,places.findIndex(place=>place.x===choice?.x&&place.z===choice?.z))
   }
   function hide(){
@@ -252,8 +284,21 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request,labe
     active=place
     hide()
   }
+  function hours(){
+    if(!current())show(true)
+    else if(tab==='hours')hide()
+    else layer('hours')
+  }
+  function key(code){
+    if(tab!=='hours')return false
+    if(code==='ArrowDown'||code==='ArrowUp')pad({up:code==='ArrowUp',down:code==='ArrowDown'})
+    else if(code==='Enter'&&selected&&document.activeElement===list.children[index])follow(selected)
+    else return false
+    return true
+  }
   function pad(p){
     if(p.pause||p.map||p.cancel)hide()
+    else if(p.local&&city)hours()
     else if(p.left||p.right)layer(layers[(layers.indexOf(tab)+(p.left?-1:1)+layers.length)%layers.length])
     else if(p.jump&&selected)follow(selected)
     else if(p.up||p.down){
@@ -263,6 +308,15 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request,labe
     }
   }
   function tick(p,yaw,ride,time,{onFoot,near,speed,pad,doorsBlocked,service}){
+    // Suspend the personal pin, including arrival timers, through both
+    // door animations. Only an explicit map selection changes the queue.
+    if(fares?.busy){
+      guidance.hidden=true
+      last=null
+      arrivedUntil=0
+      if(active?.pickup&&active.pickup===fares.status().rider&&fares.route)reset()
+      return fares.route
+    }
     if(ride && active?.id!==undefined && state().cars[active.id]===ride)reset()
     if(!active){
       if(!guidance.hidden&&time>=arrivedUntil)guidance.hidden=true
@@ -278,25 +332,37 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request,labe
     }
     const nearId=active.id!==undefined&&near?state().cars.indexOf(near):undefined
     const blocked=doorsBlocked&&(!!ride||(nearId!==undefined&&active.id===nearId))
-    const arrived=atDestination(route,p,onFoot,nearId,blocked,service)
+    const pickup=active.pickup
+    const close=pickup&&Math.hypot(active.x-p.x,active.z-p.z)<11
+    const arrived=!pickup&&atDestination(route,p,onFoot,nearId,blocked,service)
     const {symbol,text,meters,angle,control,detail}=instruction(route,ride?.a??yaw,speed,blocked)
     const key=control&&(pad?(control==='Space'?'A':'Y'):label(control))
     function showText(selector,value){
       const el=guidance.querySelector(selector)
       if(el.textContent!==value)el.textContent=value
     }
-    const bearing=!arrived&&angle!==undefined
+    const pointing=!arrived&&!close&&angle!==undefined
     const arrow=guidance.querySelector('b')
-    arrow.classList.toggle('pointing',bearing)
+    arrow.classList.toggle('pointing',pointing)
     arrow.classList.toggle('control',!!key&&!arrived)
-    if(bearing){
+    if(pointing){
       const rotation=Math.round(angle*180/Math.PI)+'deg'
       if(arrow.style.getPropertyValue('--turn')!==rotation)arrow.style.setProperty('--turn',rotation)
     }
-    showText('b',arrived?'✓':bearing?'':key||symbol)
+    if(close){
+      const f=fares.status()
+      const here=f.rider===pickup
+      showText('b',here&&f.offer?'✓':'•')
+      showText('span',active.name)
+      showText('small',!f.night?'Return at night':!ride?'Bring a car':here&&f.offer?
+        (pad?'D-pad ↓':label('KeyJ'))+' · Offer lift':here&&f.alongside?f.hint:here?'Stop beside the rider':'Wait for a clear curb')
+      guidance.hidden=false
+      return route
+    }
+    showText('b',arrived?'✓':pointing?'':key||symbol)
     showText('span',arrived?active.plate||active.name:text)
-    const remaining=bearing&&meters<1?'< 1 m':distance(meters)
-    showText('small',arrived?'Arrived':detail??(bearing||key?remaining+' · '+active.name:remaining))
+    const remaining=pointing&&meters<1?'< 1 m':distance(meters)
+    showText('small',arrived?'Arrived':detail??(pointing||key?remaining+' · '+active.name:remaining))
     guidance.hidden=false
     // Keep checking while the toast is visible. A walker can overshoot
     // the boarding area or lose a clear door to passing traffic.
@@ -313,7 +379,7 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request,labe
   }
   button.disabled=!enabled
   button.onmousedown=e=>e.preventDefault()
-  button.onclick=show
+  button.onclick=()=>show()
   for(const id of layers)$(id+'Layer').onclick=()=>layer(id)
   $('closeAtlas').onclick=hide
   $('setRoute').onclick=()=>follow(selected)
@@ -338,5 +404,5 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request,labe
   }
   $('mapKey').hidden=!enabled
   const toggle=()=>current()?hide():show()
-  return {toggle,current,pad,tick,keyLabel,reset}
+  return {toggle,current,pad,tick,keyLabel,reset,key,hours}
 }
