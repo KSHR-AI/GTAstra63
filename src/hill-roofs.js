@@ -349,6 +349,68 @@ function headhouse(g){
   }
 }
 
+// On 850 the west-facing windows look down the full grade. A shallow
+// iron balcony spans the two parlour lights. Keep it above the lower
+// window heads and inside the projection of the existing entrance steps.
+function hydeBalcony({box,quad,rod,rise}){
+  const base=-.351-2*rise+.49
+  const rail=0x213c3e, rim=0x53716b
+  const left=-1.22,right=2.54,mid=(left+right)/2
+  const point=(z,h,d=.54)=>[-4.99-d,base+h,z]
+  const bar=(z,h,d,w,t,depth,tint=rail)=>box('metal',tint,...point(z,h,d),depth,t,w)
+  bar(mid,0,.275,3.86,.111,.59)
+  bar(mid,.042,.56,3.9,.043,.052,rim)
+  bar(mid,.18,.54,3.8,.049,.04)
+  bar(mid,.96,.54,3.82,.058,.074,rim)
+  bar(mid,.834,.54,3.8,.032,.034)
+  for(const z of [left,right]){
+    for(const y of [.18,.96])bar(z,y,.265,.043,.052,.546)
+    for(const d of [.13,.34])bar(z,.5,d,.031,.97,.029)
+  }
+  for(let i=0;i<=20;i++){
+    const z=left+(right-left)*i/20
+    if(i%5===0){
+      bar(z,.524,.54,.059,1.011,.059)
+      bar(z,1.026,.54,.088,.065,.088,bronze)
+      bar(z,-.356,.058,.091,.666,.113)
+      rod(rail,.033,point(z,-.628,.074),point(z,-.34,.207),point(z,-.092,.504))
+    }else{
+      bar(z,.476,.54,.026,.908,.03)
+      const tip=point(z,.708),foot=point(z,.324)
+      for(const s of sides){
+        const a=point(z+s*.083,.516)
+        const b=point(z+s*.049,.516)
+        const motif=[foot,a,tip,b]
+        if(s<0)motif.reverse()
+        quad('metal',rim,...motif)
+        quad('metal',rail,...motif.reverse())
+      }
+    }
+  }
+  // Uneven drops and scalloped hems on the canvas roller shades. The
+  // three rails line up with the windows on the top storey.
+  for(const [z,drop] of [[-3.247,.58],[-.36,.76],[1.677,.45]]){
+    const head=rise+2.2
+    bar(z,head,.142,1.52,.122,.304)
+    bar(z,head-drop,.511,1.484,.036,.047,bronze)
+    for(const s of sides){
+      const end=z+s*.704
+      rod(rail,.018,point(end,head-drop-.31,.065),point(end,head-drop,.509))
+    }
+    for(let j=0;j<9;j++){
+      const a=z-.729+j*.162,b=a+.162
+      const dye=j%2 ? 0xffe5b1 : 0x265753
+      const l=point(a,head-drop,.535),r=point(b,head-drop,.535)
+      const p=point(a,head,.137),q=point(b,head,.137)
+      quad('wood',dye,l,r,q,p,[1,1,.58,.58])
+      quad('wood',dye,r,l,p,q,.47)
+      quad('wood',dye,point(a,head-drop-.108,.535),point(b,head-drop-.108,.535),r,l)
+      quad('wood',dye,point(a+.045,head-drop-.157,.535),point(b-.045,head-drop-.157,.535),
+        point(b,head-drop-.108,.535),point(a,head-drop-.108,.535),.84)
+    }
+  }
+}
+
 export function hillRoofs(kit,openBay=false){
   for(const g of [
     lot(kit,0,-19.6,40.4),lot(kit,1,19.6,40.4),
@@ -363,6 +425,7 @@ export function hillRoofs(kit,openBay=false){
     if(!g.gables.length)parapet(g)
     if(g.index===2)headhouse(g)
     if(g.index===1){
+      hydeBalcony(g)
       slopeStack(g)
       clerestory(g)
     }

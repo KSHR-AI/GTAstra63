@@ -4,9 +4,9 @@ import {stone, shingles, scallops, carving, panel, boards, room, entry, spray} f
 // Local coordinates are in metres with +Z facing the street. Bays list the
 // centre, width at the wall, width of the projecting face, and first floor.
 export const houses = [
-  {number:825, wall:'#657d7d', trim:'#eee6d8', accent:'#40585b', doorColor:'#782f21',
+  {number:825, wall:'#447376', trim:'#f9edcd', accent:'#672f36', doorColor:'#782f21',
     rise:3.48, door:-2.77, bays:[[1.73,5.1,2.86,0]], gables:[[1.73,2.75,2.34]]},
-  {number:850, wall:'#d8937b', trim:'#f8eadd', accent:'#a7614d', doorColor:'#7d3024',
+  {number:850, wall:'#da8766', trim:'#ffebc3', accent:'#26575b', doorColor:'#7d3024',
     rise:3.47, door:2.42, bays:[[-2.28,4.56,2.75,0]], gables:[[2.3,2.42,2.18]]},
   {number:821, wall:'#c7ab84', trim:'#fff0df', accent:'#6b5c46', doorColor:'#345c50',
     rise:3.3, door:-.12, bays:[[-3.1,3.04,2.43,1],[3.1,3.04,2.43,1]], gables:[]},
@@ -14,7 +14,7 @@ export const houses = [
     rise:3.24, door:-2.52, bays:[[2.28,4.29,2.16,0],[-2.42,3.96,1.64,1]], gables:[[2.28,2.49,2.25]]},
   {number:839, wall:'#aa8178', trim:'#ffecdb', accent:'#513f4a', doorColor:'#53424b',
     rise:3.58, door:2.76, bays:[[-2.12,3.8,1.7,1]], gables:[]},
-  {number:854, wall:'#e5dac6', trim:'#fff6e7', accent:'#ac9982', doorColor:'#425962',
+  {number:854, wall:'#eadabc', trim:'#fff6e7', accent:'#4a6973', doorColor:'#425962',
     rise:3.76, door:2.62, bays:[[-2.42,4.29,1.94,1],[2.42,4.29,1.94,1]], gables:[[0,4.79,2.68]]}
 ]
 
@@ -86,6 +86,7 @@ export function victorian(index,material) {
   const roof=base+3*rise
   const elevation=elevations[index]
   const {returns,sill,light,rooms,dress}=elevation
+  const gilt=['#e6ad53','#f2be66','#ca994e','#c08a56','#ecbf88','#b58742'][index]
   const carved=dress==='carved'
   // A room identifier belongs to the glazing quad, so it stays constant
   // across the sill, lintel and angled lights of the same bay.
@@ -114,7 +115,7 @@ export function victorian(index,material) {
       g.quad(p(l,b,depth),p(r,b,depth),p(r,b,d),p(l,b,d),tint,boards,soffit)
       if(closed) sheet(g,r,b,l,t,depth,tint)
     }
-    function sash(u,y,width,h,ornate,interior) {
+    function sash(u,y,width,h,ornate,interior,stillLife=0) {
       const l=u-width/2,r=u+width/2,top=y+h
       const carvedSash=ornate && carved
       const pediment=ornate && dress==='pediment'
@@ -124,7 +125,16 @@ export function victorian(index,material) {
       // but different sheets of glass let through different amounts of light.
       const [x,,z]=p(u,y,0)
       const clarity=.85+.15*Math.sin(2.1*x+3.4*z+2.56*y)
-      sheet(shell,l,y,r,top,.042,white,room(interior.variant),clarity,interior.key)
+      // First-floor keys fit in five bits. On these panes the high bit
+      // marks leaded glass, bits 5 and 6 select a single sill arrangement.
+      // The low bits still identify the room around the whole bay.
+      const fan=carved && y<base+rise
+      sheet(shell,l,y,r,top,.042,white,room(interior.variant),clarity,interior.key+(fan?128+32*stillLife:0))
+      if(fan){
+        const rail=y+.775*h
+        sheet(shell,l,rail-.031,r,rail+.028,.116,accent)
+        sheet(close,l,rail-.016,r,rail+.009,.121,gilt)
+      }
       sheet(shell,l-.16,y-.12,r+.16,y-.04,.075,trim)
       // A narrow band of reflected shade below each projecting stool.
       // On the bays the apron is proud of the siding, so keep the
@@ -232,25 +242,24 @@ export function victorian(index,material) {
   // the recessed panel and a fluted centre catch light at different angles.
   function cartouche(surface,y) {
     const p=surface.point,m=surface.length/2
-    const tone=index===5 || index===2 ? trim : wall
     for(const s of [-1,1]) {
       const a=.09+s*.015
       const b=m-.141
       const x=m+s*b
-      surface.sheet(close,Math.min(m,x),y+.135,Math.max(m,x),y+.187,.061,accent)
-      surface.sheet(close,Math.min(m,x),y+.598,Math.max(m,x),y+.64,.061,tone)
-      surface.sheet(close,x-.023,y+.137,x+.023,y+.631,.066,accent)
+      surface.sheet(close,Math.min(m,x),y+.135,Math.max(m,x),y+.187,.061,gilt)
+      surface.sheet(close,Math.min(m,x),y+.598,Math.max(m,x),y+.64,.061,trim)
+      surface.sheet(close,x-.023,y+.137,x+.023,y+.631,.066,gilt)
       const leaves=[p(m+s*.154,y+.318,a),p(m+s*.505,y+.431,.083),
         p(m+s*.375,y+.49,.079),p(m+s*.18,y+.401,.132)]
       if(s<0)leaves.reverse()
-      close.quad(...leaves,tone,boards,[.61,1,.88,.74])
+      close.quad(...leaves,trim,boards,[.61,1,.88,.74])
     }
     const hub=p(m,y+.391,.155)
     function rim(i) {
       const a=i*Math.PI/8,v=i%2?.146:.209
       return p(m+Math.cos(a)*v*1.36,y+.39+Math.sin(a)*v,.086)
     }
-    for(let i=0;i<16;i++)close.triangle(hub,rim(i),rim(i+1),tone,boards)
+    for(let i=0;i<16;i++)close.triangle(hub,rim(i),rim(i+1),i%2?gilt:trim,boards)
   }
 
   // Canvas sunshade over the wide, three-light ground-floor display on the
@@ -295,9 +304,15 @@ export function victorian(index,material) {
     for(let level=0;level<3;level++) {
       const y=base+level*rise
       side.sheet(shell,0,y,span,y+rise,0,wall,siding(span,117*level),[.94,.94,.83,.83])
+      if(carved && level>0) {
+        side.sheet(shell,0,y-.36,span,y,.009,wall,boards,[.96,.96,.26,.26])
+        side.sheet(close,0,y-.14,span,y-.033,.068,accent)
+        side.beam(close,0,y-.033,span,y+.058,.178,trim)
+      }
       for(const [slot,fraction] of returns.entries()) {
-        const finish=slot===1 && sideIndex===2 ? 5 : rooms[level]
-        side.sash(fraction*span,y+sill,light,rise*.53,false,glazing(level,12+3*sideIndex+slot,finish))
+        const finish=slot===1 && sideIndex===2 ? 5
+          : [rooms[level],(level+index+sideIndex+2)%6,(rooms[level]+3)%6][slot]
+        side.sash(fraction*span,y+sill,light,rise*.53,false,glazing(level,12+3*sideIndex+slot,finish),slot===1 ? 1 : 0)
       }
       if(side===right && index===0 && level===0) {
         windowBox(side,span*returns[0],y+.792,2.062)
@@ -354,10 +369,17 @@ export function victorian(index,material) {
       for(const f of facets) {
         const span=f.length
         f.sheet(shell,0,y,span,y+rise,0,wall,siding(span,level*94),[1,1,.81,.81])
-        f.sheet(shell,0,y+.105,span,y+.683,.021,dress==='plain'?accent:wall,carved?panel:boards,[1,1,.67,.67])
+        f.sheet(shell,0,y+.105,span,y+.683,.021,carved || dress==='plain'?accent:wall,carved?panel:boards,[1.3,1.3,.62,.62])
         f.sheet(shell,0,y+rise-.515,span,y+rise-.13,.023,carved?trim:wall,carved?carving:boards,[1.18,1.18,.51,.51])
         // At a mitred corner the mouldings overlap slightly at their tips.
         f.beam(shell,-.05,y-.128,span+.05,y+.051,.18,trim)
+        if(carved){
+          // Paint the lip separately from the shadow under the projecting
+          // cornice. The band continues around the canted return lights.
+          f.sheet(shell,0,y+rise-.68,span,y+rise-.515,.014,wall,boards,[1,1,.23,.23])
+          f.sheet(close,0,y+.576,span,y+.62,.037,gilt)
+          f.sheet(close,0,y+rise-.206,span,y+rise-.159,.218,gilt)
+        }
         f.beam(close,-.047,y+.051,span+.047,y+.11,.122,accent)
         f.beam(close,-.056,y+.664,span+.056,y+.733,.19,trim)
         f.beam(close,-.064,y+rise-.203,span+.064,y+rise-.139,.212,accent)
@@ -365,12 +387,16 @@ export function victorian(index,material) {
         const slot=cx<0 ? 0 : 1
         const finish=index===5 && level===1 && slot===1 ? 3 : rooms[level]
         const interior=glazing(level,slot,finish)
+        // Side lights look along the room, away from the main lamp.
+        if(f!==facets[1])interior.variant=[4,0,3,4,3,2][finish]
         const bottom=y+sill
         const height=rise-sill-1.01
         if(span>2.35) {
-          for(const off of [.25,.75]) f.sash(span*off,bottom,span/2-.34,height,true,interior)
+          f.sash(span*.25,bottom,span/2-.34,height,true,interior,2)
+          f.sash(span*.75,bottom,span/2-.34,height,true,
+            {...interior,variant:[3,4,2,3,0,5][finish]})
         } else {
-          f.sash(span/2,bottom,span-.43,height,true,interior)
+          f.sash(span/2,bottom,span-.43,height,true,interior,f===facets[1]?2:0)
         }
       }
       if(index===1 && level===1) windowBox(facets[1],outer/2,y+.695,outer-.37,2)
@@ -378,6 +404,10 @@ export function victorian(index,material) {
       if(index===3 && level===1 && cx>0) windowBox(facets[1],outer/2,y+.679,outer-.323,1)
       if(dress!=='plain') for(const x of [b,c]) {
         beam(close,x-.092,y+.09,x+.092,y+rise-.207,1.52,trim,1.28)
+        if(carved){
+          sheet(close,x-.064,y+.301,x+.064,y+rise-.482,1.529,accent)
+          sheet(close,x-.018,y+.301,x+.018,y+rise-.482,1.536,gilt)
+        }
         beam(close,x-.136,y+.11,x+.136,y+.305,1.558,accent,1.23)
         beam(close,x-.141,y+rise-.482,x+.141,y+rise-.258,1.573,trim,1.26,carving)
       }
@@ -395,7 +425,7 @@ export function victorian(index,material) {
         if(display)displayShade(edge+.16,a-.16,y+3.024)
         for(let k=0;k<count;k++) {
           const u=edge+span*(k+.5)/count
-          const interior=glazing(level,slot++,display ? 1 : (level===0 ? 4 : rooms[level]))
+          const interior=glazing(level,slot++,display ? [1,0,4][k] : k===1 ? 3 : (level===0 ? 4 : rooms[level]))
           if(display) {
             sash(u,y+.315,span/count-.303,2.403,true,interior)
             windowBox(face,u,y+.213,1.792,k%2?2:1)

@@ -175,14 +175,13 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
   }
 
   // Interiors only. Rails stay in front of the moving parallax layer.
-  for (let i=0;i<8;i++) {
+  for (let i=0;i<6;i++) {
     c.save()
     c.translate(i*256,1024)
     c.beginPath()
     c.rect(0,0,256,512)
     c.clip()
-    const warm = i===6 || i===7
-    wash(0,0,256,512,warm?'#3a2b26':'#1b2127',warm?'#e0a466':'#43545f')
+    wash(0,0,256,512,'#1b2127','#43545f')
     if (i===1) {
       for(let y=209;y<462;y+=74) {
         rect(9,y,196,7,'#302423')
@@ -192,10 +191,10 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
           rect(x+1,y-h+5,9,2,'#efd1a999')
         }
       }
-    } else if(i===0 || i===3 || warm) {
+    } else if(i===0 || i===3) {
       rect(16,98,137,162,'#1d16194d')
-      rect(24,106,121,146,warm?'#a48154':'#45505a')
-      rect(27,110,115,138,warm?'#5c4236':'#2b343a')
+      rect(24,106,121,146,'#45505a')
+      rect(27,110,115,138,'#2b343a')
       rect(87,392,164,117,'#221712a8')
     }
     if(i===1){
@@ -213,24 +212,7 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
       rect(155,320,56,3,'#c2ab82')
       for(let x=158;x<210;x+=6)rect(x,271,2,49,'#45322a46')
     }
-    if (i===7) {
-      const bulb=c.createRadialGradient(119,154,4,119,154,173)
-      bulb.addColorStop(0,'#ffebbc')
-      bulb.addColorStop(1,'#ef963500')
-      rect(0,0,256,339,bulb)
-      rect(117,0,4,142,'#453126')
-      oval(119,154,45,18,'#d69055')
-      oval(119,163,41,10,'#fff3d9')
-      rect(0,410,162,92,'#412f27')
-    } else if (i===6) {
-      const lamp=c.createRadialGradient(172,304,20,172,304,194)
-      lamp.addColorStop(0,'#ffd492dc')
-      lamp.addColorStop(1,'#e9914200')
-      rect(0,110,256,390,lamp)
-      rect(167,311,9,82,'#423228')
-      oval(172,388,32,6,'#312b28')
-      wash(134,264,76,57,'#ffecd1','#ffb954')
-    } else if (i===0 || i===3 || i===4) {
+    if (i===0 || i===3 || i===4) {
       // Silhouette of a potted plant.
       rect(78,444,58,57,'#322926')
       for (let j=0;j<16;j++) {
@@ -264,15 +246,15 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
         oval(x+4,267,2.5,5,'#c9be9d')
       }
     }
-    if ([1,3,6].includes(i)) {
+    if (i===1 || i===3) {
       // A row of voile scallops with uneven hems and hand-pulled pleats.
       // Full drapes fall straight. The parted ones cinch at the tieback.
-      const width=i===3?113:i===1?66:54
-      const tie=i===3||i===6
+      const width=i===3?113:66
+      const tie=i===3
       // Let light through between the panels. The fine woven hem finishes
       // above the sill, so the potted plants and dark room show beneath it.
       const drop=495
-      const fabric=i===1?'215,182,148':i===6?'192,128,92':'246,232,202'
+      const fabric=i===1?'215,182,148':'246,232,202'
       for(const side of [1,-1]) {
         for(let j=0;j<width;j+=2) {
           const phase=j*(i===3?.19:.25)+side*Math.sin(j*.068)+.51*Math.sin(j*.11)
@@ -338,6 +320,105 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
     for (const [x,w] of [[0,32],[256,-30]]) wash(x,0,w,512,'#101421c4','#16142000',true)
     wash(0,0,256,118,'#14151ed2','#13141d00')
     wash(0,440,256,72,'#281e1300','#1b140e8a')
+    c.restore()
+  }
+  // The two rightmost room cells carry an inlaid fanlight above a sill
+  // still life. The glass is fixed to the sash. Pottery sits just inside,
+  // with the room itself well behind it. The layers share the house map.
+  for(const tile of [6,7]){
+    c.save()
+    c.translate(tile*256,1024)
+    c.beginPath()
+    c.rect(0,0,256,512)
+    c.clip()
+    const lead='#19272a',brass='#e4b574',leaf=tile===6?'#508e82':'#598aab'
+    rect(0,0,256,164,lead)
+    for(let j=0;j<8;j++){
+      const x=7+j*30
+      for(const y of [5,137])wash(x,y,27,20,j%2?leaf:'#b05036',j%2?'#a3dac6':brass)
+    }
+    wash(6,29,244,104,'#879897','#ffe1a6')
+    for(const x of [12,213]){
+      rect(x,32,31,98,lead)
+      wash(x+3,35,25,92,leaf,'#cedca9',true)
+      oval(x+16,81,12,23,lead)
+      oval(x+16,81,9,19,brass)
+    }
+    if(tile===7){
+      // Ruby lozenges alternate with a cool light on the side windows.
+      for(const x of [71,128,185]){
+        for(const [r,col] of [[50,lead],[43,x===128?'#af4536':leaf],[26,lead],[19,brass]]){
+          c.fillStyle=col
+          c.beginPath()
+          c.moveTo(x,80-r)
+          for(const side of [1,-1]){
+            c.quadraticCurveTo(x+side*r*.14,80-side*r*.27,x+side*r*.57,80)
+            c.quadraticCurveTo(x+side*r*.14,80+side*r*.27,x,80+side*r)
+          }
+          c.fill()
+        }
+      }
+    }else{
+      // Segment the sunburst with dark came and a narrow light on its edge.
+      const point=(r,a)=>[128+r*Math.cos(a),132+r*Math.sin(a)]
+      for(let j=0;j<9;j++){
+        const a=Math.PI*(1+j/9),b=a+Math.PI/9
+        c.beginPath()
+        c.moveTo(128,132)
+        c.quadraticCurveTo(...point(42,a),...point(81,a))
+        c.quadraticCurveTo(...point(83,(a+b)/2),...point(81,b))
+        c.quadraticCurveTo(...point(42,b),128,132)
+        c.fillStyle=[leaf,'#f5c274','#ae5838','#f1df9e'][j%4]
+        c.fill()
+        c.strokeStyle=lead
+        c.lineWidth=4
+        c.stroke()
+      }
+      oval(128,128,31,31,lead)
+      oval(128,128,26,26,'#f0a54b')
+    }
+    rect(48,129,160,6,lead)
+    rect(48,135,160,29,lead)
+    for(const y of [27,133])rect(7,y,242,2,brass)
+    c.clearRect(0,164,256,348)
+    if(tile===6){
+      // Glazed terracotta and a tall, irregular spray of leaves.
+      for(let j=0;j<17;j++){
+        const a=2.42*Math.sin(j*2.4)*.5,h=68+119*dab()
+        const x=117+h*.59*Math.sin(a),y=426-h*Math.cos(a)
+        c.strokeStyle='#465530'
+        c.lineWidth=3
+        c.beginPath()
+        c.moveTo(117,425)
+        c.quadraticCurveTo(112,y+9,x,y)
+        c.stroke()
+        oval(x,y,12,25+17*dab(),['#364931','#789144','#b3b35b'][j%3],a)
+        oval(x-2,y,1.4,27,'#e2d58989',a)
+      }
+      wash(76,423,84,83,'#753123','#eca563',true)
+      wash(68,413,100,16,'#b45232','#f6d596',true)
+      rect(76,429,84,8,'#4925158c')
+      rect(78,466,81,4,'#ffd073')
+    }else{
+      for(let j=0;j<4;j++){
+        const x=65+15*Math.sin(j*4),y=489-j*19
+        rect(x,y,124,18,['#b8773d','#396769','#d8af79','#923b30'][j])
+        rect(x+3,y+3,118,10,'#fee5b8')
+      }
+      wash(93,367,58,63,'#3a6163','#9ad6bd',true)
+      oval(122,368,29,7,lead)
+      for(let j=0;j<6;j++){
+        const x=76+21*j,y=292+34*Math.sin(j*4)
+        c.strokeStyle='#56713c'
+        c.lineWidth=4
+        c.beginPath()
+        c.moveTo(122,370)
+        c.quadraticCurveTo(119,y+23,x,y)
+        c.stroke()
+        for(let k=0;k<5;k++)oval(x+10*Math.cos(1.257*k),y+10*Math.sin(1.257*k),8,9,j%2?'#f6b748':'#fff0c1')
+        oval(x,y,7,6,'#813521')
+      }
+    }
     c.restore()
   }
   styles.forEach(({doorColor,number},i)=>{
@@ -466,7 +547,7 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
   }
   // Where the newer colour lifts away, the pale undercoat shows through.
   // Mask the chips in one pass, keeping alpha at or above .72 on wood.
-  // The only actual cutouts in this atlas are the flower sprays.
+  // The only geometry cutouts in this atlas are the flower sprays.
   c.save()
   c.globalCompositeOperation='destination-out'
   c.fillStyle='rgba(0,0,0,.28)'
@@ -499,7 +580,7 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
     Object.assign(shader.uniforms,{windowNight:night,...roomClock})
     shader.uniforms.streetReflection={value:streetEnv}
     shader.uniforms.streetFaces=elevations
-    shader.vertexShader='attribute float houseRoom;\nvarying vec4 vHouse;\nvarying float vExposure,vRoomKey;\n'+shader.vertexShader.replace(
+    shader.vertexShader='attribute float houseRoom;\nvarying vec4 vHouse;\nvarying float vExposure,vRoomKey,vFanlight;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>',`
       #include <begin_vertex>
       vExposure = .42+.58*smoothstep(.6,10.,position.y);
@@ -514,7 +595,9 @@ export function houseMaterial(styles, streetEnv, elevations = new T.Uniform(null
       if(uv.y>.75 && fract(vHouse.w+dot(normal.xz,vec2(.379,.691)))>.5)
         vMapUv.x=1.-vMapUv.x;
       // A bay’s lights share a room key on both sides of its corners.
-      vRoomKey=fract(vHouse.w*4.719+houseRoom*.381966);`)
+      vFanlight=max(0.,floor(houseRoom/32.)-3.);
+      float key=vFanlight>0. ? mod(houseRoom,32.) : houseRoom;
+      vRoomKey=fract(vHouse.w*4.719+key*.381966);`)
     shader.fragmentShader=shader.fragmentShader
       .replace('#include <common>','#include <common>\n'+glassHeader)
       .replace('#include <normal_fragment_maps>',paintRelief)
@@ -532,7 +615,7 @@ const glassHeader=`
   uniform float windowNight;
   ${roomHours}
   varying vec4 vHouse;
-  varying float vExposure,vRoomKey;
+  varying float vExposure,vRoomKey,vFanlight;
   vec3 streetLightInGlass(vec3 ray) {
     // The panorama was captured at walking height between walls 15 m
     // away. From the attic, see the sky above those same rooflines.
@@ -630,12 +713,12 @@ const windowFinish=`
     transmittance *= .78+.32*lift+.42*sun;
     if(windowNight>0.){
       float bias=fract(vRoomKey*7.413+vHouse.w*.634);
-      float lit=room>5. ? 1. : 1.-smoothstep(.48,.57,vRoomKey);
+      float lit=1.-smoothstep(.48,.57,vRoomKey);
       lit=roomPower(lit,vRoomKey,vHouse.w,false);
       vec3 kelvin=mix(vec3(1.,.499,.185),vec3(.46,.748,1.),smoothstep(.71,.825,bias));
       float lamps=lit*mix(.58,1.27,fract(vRoomKey*11.7));
-      bool pendant=room==1. || room==7.;
-      vec2 centre=pendant?vec2(.456,.687):room==6.?vec2(.672,.423):vec2(.714,.417);
+      bool pendant=room==1.;
+      vec2 centre=pendant?vec2(.456,.687):vec2(.714,.417);
       vec2 r=(behind-centre)*vec2(3.91,7.82);
       float pool=1./(1.+dot(r,r));
       float shade=room==2. || room==5. ? .44 : 1.;
@@ -650,6 +733,16 @@ const windowFinish=`
     // where it occludes the room. Keep the lining behind the reflection.
     vec3 lining = vec3(.094,.079,.064)*(.46+.54*pane.y)*(1.-.94*windowNight);
     interior = mix(lining,interior,reveal)*vColor.rgb;
+    // The lower light looks past a much nearer layer on the sill.
+    if(pane.y<.59 && vFanlight>1.5){
+      float tile=step(2.5,vFanlight);
+      vec2 prop=pane-sight*vec2(.079,.048);
+      prop.x+=(lift-.5)*.28;
+      vec2 at=(vec2(6.+tile,1.)+clamp(prop,vec2(.016),vec2(.984,.655)))*vec2(.125,.25);
+      vec4 plant=textureGrad(map,at,texelDx,texelDy);
+      vec3 stillLife=plant.rgb*mix(vec3(.32,.30,.26)*(.78+.89*sun),vec3(.096,.056,.041)+.21*interior,windowNight);
+      interior=mix(interior,stillLife,plant.a);
+    }
     // Each half of a double-hung sash sits at a subtly different angle.
     // A slight bow in old float glass bends reflected cornices. Top and
     // bottom lights have independent settings in the putty.
@@ -667,6 +760,12 @@ const windowFinish=`
     reflected = mix(reflected,vec3(dot(reflected,vec3(.24,.64,.12))),.24);
     vec3 glazing = interior*(1.-.78*fresnel)+reflected*vec3(.114,.14,.165)*
                    ((draped || blind ? .59 : .95)+4.27*fresnel);
+    if(vFanlight>.5 && pane.y>.76) {
+      vec2 at=vec2(6.+step(.57,fract(vRoomKey+vHouse.w))+pane.x,1.704+(pane.y-.76)*1.18);
+      vec3 jewel=textureGrad(map,at*vec2(.125,.25),texelDx,texelDy).rgb;
+      vec3 leaded=jewel*(vec3(.41+.35*sun)*(1.-windowNight)+interior*1.6+vec3(.088,.054,.039));
+      glazing=mix(leaded,reflected,.061+.39*fresnel);
+    }
     float join = 1.-smoothstep(.015,.067,abs(pane.y-.542));
     glazing *= 1.-join*.43;
     float railAA = clamp((abs(texelDx.y)+abs(texelDy.y))*2.,.003,.05);
