@@ -160,7 +160,14 @@ export function createCity({now,vehicleCount,onIncident,feedback,modules={}}){
     const tick=now()
     if(!whole(tick,Number.MAX_SAFE_INTEGER)||!plain(options))return false
     const {cost=0,event}=options
-    if(!whole(cost,state.cash)||cost&&state.last.purchase>=tick)return false
+    if(!whole(cost,state.cash)||cost&&state.last.purchase>tick)return false
+    // The workshop pauses the clock. Each confirmed fitting quotes the
+    // pre-debit balance, which strictly decreases until the desk closes.
+    // A stale order cannot spend twice, even after a reload at this tick.
+    if(cost){
+      const fitting=slot==='garage'&&!event&&options.quotedCash!==undefined
+      if(fitting?options.quotedCash!==state.cash:state.last.purchase===tick)return false
+    }
     if(event!==undefined&&!accepted(event,state,tick,vehicleCount,slot))return false
     if(slot!==null&&(!slots.includes(slot)||value!==null&&
         (!validModule(slot,value)||modules[slot]?.validate&&!modules[slot].validate(copy(value)))))return false

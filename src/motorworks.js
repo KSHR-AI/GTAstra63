@@ -109,7 +109,7 @@ export function motorworks({cars,city,setDamage}){
     const next=snapshot()
     next.finishes=next.finishes.filter(row=>row[0]!==id)
     if(paint||rim)next.finishes.push([id,paint,rim])
-    if(!commit(next,{cost,repairId:repair?id:undefined}))return false
+    if(!commit(next,{cost,quotedCash:city.cash,repairId:repair?id:undefined}))return false
     apply(id)
     if(repair&&car.damage?.length)setDamage(car,[])
     return true
