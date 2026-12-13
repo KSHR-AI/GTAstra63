@@ -9,7 +9,7 @@ import {southPosition} from './south-ridge.js'
 import {districtName,validCity} from './city.js'
 import {inBay} from './motorworks.js'
 const key='astra.free-roam'
-const afterHoursKey='astra.after-hours.v1'
+export const afterHoursKey='astra.after-hours.v1'
 const version=1
 const validPosition=(v,limit)=>v && Number.isFinite(v.x) &&
   Number.isFinite(v.z)&&v.z>=limit && southPosition(v.x,v.z)
@@ -265,12 +265,22 @@ function storeTrip(state,expected){
     const raw=JSON.stringify(data)
     if(expected!==undefined&&localStorage.getItem(afterHoursKey)!==expected)return false
     localStorage.setItem(afterHoursKey,raw)
-    return raw
+    return localStorage.getItem(afterHoursKey)===raw?raw:false
   }catch{return false}
 }
 
 export function writeAfterHours(state){
   return !!storeTrip(state)
+}
+
+function tripPlace(data){
+  return '$'+data.city.cash+' · '+districtName(data.player.x,data.player.z)
+}
+
+export function tripLabel(data){
+  const light=data.sky?.light
+  const elapsed=(data.time>=60?Math.floor(data.time/60)+'m ':'')+Math.floor(data.time%60)+'s'
+  return tripPlace(data)+(light?' · '+light[0].toUpperCase()+light.slice(1):'')+(data.time>=1?' · '+elapsed+' played':'')
 }
 
 // Only loading or writing a trip grants permission for serial updates.
@@ -293,8 +303,8 @@ export function manualTrips(slot,restore,initial){
     if(raw===undefined)return 'Storage unavailable. Nothing saved.'
     if(confirmation&&confirmation.raw!==raw)return 'Save changed. Nothing replaced. Check Load save before trying again.'
     if(!confirmation&&raw!==null&&raw!==owned){
-      const saved=data?'$'+data.city.cash+' · '+districtName(data.player.x,data.player.z):'Unavailable in this city'
-      return {raw,saved,changed:owned!==null}
+      const saved=data?tripPlace(data):'Unavailable in this city'
+      return {raw,saved,label:data?tripLabel(data):saved,changed:owned!==null}
     }
     const written=storeTrip(state,raw)
     if(!written)return false

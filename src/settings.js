@@ -1,3 +1,6 @@
+import {afterHoursKey,tripLabel} from './saves.js'
+import {tripAccess} from './trip-access.js'
+
 const baseKeys={
   KeyW:'Forward',KeyS:'Back',KeyA:'Left',KeyD:'Right',ShiftLeft:'Sprint / handbrake',
   Space:'Jump / brake',KeyE:'Enter / exit',KeyZ:'Look left',KeyX:'Look right',
@@ -78,23 +81,50 @@ export function setupSettings({workshop,onPause,save,load,reset,slot,graphics,en
     updateBindings()
     message.textContent=''
   }
-  let pending
+  let pending,seen
+  const access=tripAccess(afterHoursKey,()=>menu.open&&!menu.inert&&!document.hidden&&document.hasFocus())
+  function refresh(){
+    const info=slot()
+    seen=info.raw
+    $('load').disabled=!info.data
+    return info
+  }
+  function changed(){
+    if(!menu.open||pending||access.busy)return
+    const previous=seen,info=refresh()
+    if(previous===seen)return
+    message.textContent=info.data?.city?'Another tab saved · '+tripLabel(info.data)+'. Your trip is still open.':
+      info.notice||'The save was removed in another tab.'
+  }
+  window.addEventListener('storage',e=>{
+    if(e.key===afterHoursKey||e.key===null)changed()
+  })
+  window.addEventListener('focus',changed)
+  function interrupt(){
+    if(!access.busy)return
+    access.cancel()
+    if(pending)confirmSave()
+    message.textContent='Trip request canceled. Your current trip is still open.'
+  }
+  window.addEventListener('blur',interrupt)
+  window.addEventListener('pagehide',interrupt)
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)interrupt()})
   function confirmSave(request){
     pending=request
     $('pauseOptions').hidden=!!request
     $('saveConfirm').hidden=!request
     menu.setAttribute('aria-labelledby',request?'saveQuestion':'where')
     if(request){
-      $('savedTrip').textContent='Saved trip · '+request.saved
+      $('savedTrip').textContent='Saved trip · '+request.label
       $('replaceWarning').textContent=(request.changed?'Your save has changed. ':'')+
         'Replacing it with your current trip cannot be undone. To continue the saved trip, keep it and choose Load save.'
       $('keepSave').focus()
     }else $('save').focus()
   }
   function keepSave(){
+    access.cancel()
     confirmSave()
-    const {data,notice}=slot()
-    $('load').disabled=!data
+    const {notice}=refresh()
     message.textContent=notice||'Nothing replaced.'
   }
   function toggle(){
@@ -102,14 +132,15 @@ export function setupSettings({workshop,onPause,save,load,reset,slot,graphics,en
     if(pending)return keepSave()
     assign=null
     if(menu.open){
+      access.cancel()
+      seen=undefined
       menu.close()
       document.activeElement?.blur()
       onPause(false)
     }else{
       onPause(true)
-      const {data,notice}=slot()
-      message.textContent=notice
-      $('load').disabled=!data
+      const {data,notice}=refresh()
+      message.textContent=notice||(data?.city?'On device · '+tripLabel(data):'')
       const vehicle=workshop?.()
       $('workshop').hidden=!vehicle
       if(vehicle){
@@ -134,20 +165,29 @@ export function setupSettings({workshop,onPause,save,load,reset,slot,graphics,en
     graphics.click()
     $('quality').textContent=graphics.querySelector('b').textContent
   }
-  function saveTrip(confirmation){
-    const result=save(confirmation)
-    if(result&&typeof result==='object')return confirmSave(result)
+  function failed(reason){
     if(pending)confirmSave()
-    message.textContent=result===true?'After Hours saved on this device.':result||'Save failed. Check storage or the current trip.'
-    $('load').disabled=!slot().data
+    const info=refresh()
+    message.textContent=reason+(info.data?.city?' On device · '+tripLabel(info.data):'')
   }
-  $('save').onclick=()=>{if(!pending)saveTrip()}
+  function saveTrip(confirmation){
+    access.run(confirmation?confirmation.raw:seen,guarded=>{
+      const result=save(confirmation)
+      if(result&&typeof result==='object')return confirmSave(result)
+      if(pending)confirmSave()
+      const info=refresh()
+      if(result===true&&info.data?.city){
+        message.textContent='This trip saved · '+tripLabel(info.data)+(guarded?'':'. Use one tab to avoid conflicts.')
+      }else message.textContent=typeof result==='string'?result:'Save failed. Check storage or the current trip.'
+    },reason=>failed('Not saved. '+reason))
+  }
+  $('save').onclick=e=>{if(!pending&&e.detail<2)saveTrip()}
   $('keepSave').onclick=keepSave
   $('replaceSave').onclick=e=>{if(pending&&e.detail<2)saveTrip(pending)}
-  $('load').onclick=()=>{
+  $('load').onclick=()=>access.run(seen,()=>{
     if(load())toggle()
     else message.textContent='This save could not be restored.'
-  }
+  },reason=>failed('Not loaded. '+reason))
   $('recover').onclick=()=>{reset();toggle()}
   for(const name of ['volume','music','sensitivity']){
     const el=$(name)
