@@ -118,8 +118,11 @@ export function createRainAudio(context,output,{texture,gain,lowpass,pan,target}
 
     const roll=unit((speed-.45)/24)
     const spray=ride&&wet>.001?wet*roll*(soft ? .38 : 1):0
-    loop('spray',spray*(enclosed ? .135 : .19)*(1+.06*Math.sin(time*3.75)),
-      (enclosed?530:1090)+roll*(enclosed?840:2210))
+    // The coupe's wheel wells dull high-speed spray heard through the
+    // floor. Preserve the windscreen and roof taps above it.
+    const shielded=enclosed&&ride.variant===0
+    loop('spray',spray*(shielded ? .102 : enclosed ? .135 : .19)*(1+.06*Math.sin(time*3.75)),
+      (enclosed?530:1090)+roll*(shielded?510:enclosed?840:2210))
 
     // Match the rendered blades even after a pause, a seek or a camera
     // switch. Rubber flexes at the ends of travel and hisses mid-stroke.

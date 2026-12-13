@@ -4,10 +4,10 @@ import {vehicleProfiles} from './vehicle-motion.js'
 // after the shift and its rise in Hz per m/s. Gear indices start at zero.
 const coupe={
   cuts:[0,10,19,31], base:[41,79,87,93], slope:[10,7,5,3], hysteresis:1.5,
-  body:137, boost:3.5, cabin:920, outside:.42,
+  shift:.105, release:.29, body:137, boost:3.5, cabin:920, outside:.42,
   // Alternate pulses differ slightly in strength. The main firing
   // frequency is the second harmonic of the longer cycle.
-  partials:[0,.16,.91,.13,.36,.061,.17,.08,.28,.05,.11,.03,.14,.03,.04,.04,.09]
+  partials:[0,.26,.87,.32,-.47,.18,.36,.11,-.26,.06,.13,-.095,.14,.04,.11,.05,-.09]
 }
 const commuter={
   cuts:[0,8.5,16,24,30], base:[31,87,94,100,108], slope:[15.8,10.1,7,5.5,4.5], hysteresis:1.35,
@@ -66,7 +66,7 @@ export function engineRPM(variant,speed,gear=nextGear(variant,speed),time=0,load
 
 // Revoice the one driver oscillator when a car changes. No oscillators or
 // sampled loops per parked car. All cars use the same output chain.
-export function createVehicleAudio(context,output,{gain,lowpass,noise,engineTone,pan,target}){
+export function createVehicleAudio(context,output,{gain,lowpass,noise,engineTone,pan,target,createExhaust}){
   const waves=profiles.map(({partials})=>context.createPeriodicWave(
     new Float32Array(partials.length),new Float32Array(partials)))
   const body=context.createBiquadFilter()
@@ -77,6 +77,8 @@ export function createVehicleAudio(context,output,{gain,lowpass,noise,engineTone
   const throttle=gain(body), filter=lowpass(throttle,230)
   const motor=engineTone(filter,waves[0])
   const intake=noise(body,370,'bandpass'), tires=noise(body,570)
+  const exhaust=createExhaust?.(context,body,{gain,lowpass,target})
+  let boarding=false, startPending=false, crankAt=-Infinity
   let variant=0, gear=0, load=0, scrub, squeal
   let shiftAt=-Infinity, liftAt=-Infinity, upshift=false
   const mix={}
@@ -119,6 +121,7 @@ export function createVehicleAudio(context,output,{gain,lowpass,noise,engineTone
 
   function select(id){
     if(variant===id)return
+    exhaust?.()
     variant=id
     motor.setPeriodicWave(waves[id])
     target(body.frequency,profiles[id].body)
@@ -127,7 +130,21 @@ export function createVehicleAudio(context,output,{gain,lowpass,noise,engineTone
     gear=load=0
   }
 
-  function silence(){
+  function enter(){
+    boarding=true
+  }
+
+  function closeDoor(){
+    if(boarding)startPending=true
+    boarding=false
+  }
+
+  function silence(onFoot=false){
+    // Focus loss during entry must not start the motor on return.
+    if(onFoot)boarding=false
+    startPending=false
+    crankAt=-Infinity
+    exhaust?.()
     previous.ride=null
     gear=load=0
     target(throttle.gain,0)
@@ -141,6 +158,7 @@ export function createVehicleAudio(context,output,{gain,lowpass,noise,engineTone
   function engine(speed,time){
     if(speed<0)return silence()
     select(0)
+    exhaust?.()
     gear=nextGear(0,speed,gear)
     const v=Math.min(speed,54)
     target(motor.frequency,firingHz(coupe,v,gear,time,load)/2,.095)
@@ -148,6 +166,45 @@ export function createVehicleAudio(context,output,{gain,lowpass,noise,engineTone
     target(throttle.gain,.05+Math.min(.042,v*.002)+load*.039)
     target(intake.hz,260+v*9+load*470,.09)
     target(intake.gain,.018+load*.134)
+  }
+
+  function driveCoupe(v,time,inside,rough,braking,overrun,dip,blip){
+    const tail=overrun*(1-load)*(.56+.27*Math.sin(time*43)+.17*Math.sin(time*71))
+    // Key the starter from actual door closure. The walk to a parked
+    // car has variable length, and immediate pedal input takes priority.
+    if(startPending){
+      crankAt=time
+      startPending=false
+    }
+    if(v||load){
+      boarding=false
+      crankAt=-Infinity
+    }
+    const age=time-crankAt
+    const flare=age<.24?0:Math.exp((.24-age)/.32)
+    const crank=age>=0&&age<.24 ? .68+.32*Math.cos(73*age):0
+    const run=boarding||age<.24?0:1
+    const rev=unit(v/34)
+    const pitch=crank?16+3*Math.sin(age*45):firingHz(coupe,v,gear,time,load)+blip*13+flare*38
+    // At governed road speed the pedal can stay pinned indefinitely.
+    // Let the engine breathe as the governor trims and restores fuel.
+    const governed=unit(v-vehicleProfiles[0].limit+1)
+    const trim=governed ? governed*(.22+.08*Math.sin(time*14)+.04*Math.sin(time*23)):0
+    // Shift energy from the regular shaft tone to separate exhaust pulses under load.
+    const pull=load*(1-.87*dip)*(1-trim)
+    const shaft=(.05+Math.min(.042,v*.002)+load*.039)*(1-.29*unit((load-.3)/.7))
+    const breath=.009+pull*(.035+.05*rev+.022*governed)+tail*.025+blip*.028+flare*.053+crank*.023
+    const pressure=.037+.011*rev+pull*.086+blip*.059+tail*.093+flare*.075
+    const cutoff=640+pitch*2.45+pull*(900+370*governed)+tail*440+flare*730+blip*300
+    target(motor.frequency,crank?137+age*116+9*Math.sin(age*48):pitch/2,.049)
+    target(filter.frequency,(195+v*11+pull*605+blip*260+crank*940)*(inside ? .73:1),.057)
+    target(throttle.gain,crank*.026+run*shaft*(1-.68*dip)*(1-.6*trim*load),.034)
+    target(intake.hz,260+pitch*1.96+pull*423+crank*510+blip*180,.048)
+    target(intake.gain,boarding?0:breath*(inside ? .68:1),.034)
+    exhaust?.(pitch,(crank*.071+run*pressure)*(1-.58*dip)*(inside ? .71:1),
+      cutoff*(inside ? .46:1))
+    target(tires.gain,unit(v/18)*(.097+(rough ? .075:0)+braking*.045)*(inside ? .66:1))
+    target(tires.hz,((rough?375:630)+v*25+braking*80)*(inside ? .72:1))
   }
 
   function drive(ride,p,speed,time,rough,inside,slide,wet=0){
@@ -158,7 +215,8 @@ export function createVehicleAudio(context,output,{gain,lowpass,noise,engineTone
     slideTires(slide,v,time,rough,inside&&!open,unit(wet))
     // On high refresh displays several renders may share one physics tick.
     // Keep the latest throttle, shift and scrub envelopes until time advances.
-    if(id&&dt===0&&previous.ride===ride&&variant===id&&(open||previous.inside===inside)){
+    const repeated=dt===0&&previous.ride===ride&&variant===id
+    if(repeated&&(open||previous.inside===inside)){
       mix.continuous=false
       return mix
     }
@@ -166,40 +224,40 @@ export function createVehicleAudio(context,output,{gain,lowpass,noise,engineTone
     const acceleration=continuous?(v-previous.speed)/dt:0
     const grade=continuous?(p.y-previous.y)/Math.max(.08,Math.hypot(p.x-previous.x,p.z-previous.z)):0
     select(id)
-    if(profile===coupe){
-      const braking=unit((-acceleration-7)/13)
-      load=unit(v*.012+acceleration*.1+grade*2)
-      target(tires.gain,unit(v/17)*(.14+(rough ? .075 : 0)+braking*.19))
-      target(tires.hz,(rough?375:610)+v*23+braking*1260)
-      engine(v,time)
+    const {accel,coast,limit}=vehicleProfiles[id]
+    const pedalDriven=open||profile===coupe
+    // Account for grade when reconstructing pedal demand from motion.
+    // With live controls a hill or the speed cap can mask an open pedal.
+    const rolling=pedalDriven?unit(v/4):profile===estate?unit(v/2):0
+    const force=acceleration+9.81*grade/Math.hypot(1,grade)*rolling
+    const inferred=(force+coast*v)/(accel+(coast-.21)*v)
+    const fallback=profile===coupe&&!continuous ? v*.012 : speed>=limit?1:inferred
+    const pedal=pedalDriven?unit(slide?.throttle??fallback):0
+    const next=nextGear(id,speed,continuous||repeated?gear:0)
+    if(!continuous&&!repeated){
+      liftAt=shiftAt=-Infinity
+      crankAt=-Infinity
     }else{
-      const {accel,coast,limit}=vehicleProfiles[id]
-      // Remove gravity before estimating pedal demand on a grade.
-      const rolling=open?unit(v/4):profile===estate?unit(v/2):0
-      const force=acceleration+9.81*grade/Math.hypot(1,grade)*rolling
-      // Use actual pedal travel even when a turn or the speed cap
-      // limits acceleration. Fall back to the drivetrain for replays.
-      const pedal=open?slide?.throttle??(speed>=limit?1:(force+coast*v)/(accel+(coast-.21)*v)):0
-      const next=nextGear(id,speed,continuous?gear:0)
-      if(!continuous){
-        liftAt=shiftAt=-Infinity
-      }else{
-        if(next!==gear){
-          shiftAt=time
-          upshift=next>gear
-        }
-        if(load>.42&&v>4&&(open?pedal<.2:force< -2))liftAt=time
+      if(next!==gear){
+        shiftAt=time
+        upshift=next>gear
       }
-      gear=next
-      const braking=open&&slide?.brake!=null?unit(slide.brake):unit((-force-coast*v-2)/14)
+      if(load>.42&&v>4&&(pedalDriven?pedal<.2:force< -2))liftAt=time
+    }
+    gear=next
+    const braking=pedalDriven&&slide?.brake!=null?unit(slide.brake):unit((-force-coast*v-2)/14)
+    const overrun=Math.exp((liftAt-time)/profile.release)*unit(v/8)
+    const shift=Math.exp((shiftAt-time)/profile.shift)
+    const dip=upshift?shift:0, blip=upshift?0:shift
+    if(profile===coupe){
+      load=pedal
+      driveCoupe(v,time,inside,rough,braking,overrun,dip,blip)
+    }else{
       const delta=(ride.a??0)-previous.heading
       const lateral=continuous?v*Math.abs(Math.atan2(Math.sin(delta),Math.cos(delta)))/dt:0
       const slip=unit((lateral-profile.grip)/12)
-      const overrun=Math.exp((liftAt-time)/profile.release)*unit(v/8)
-      const shift=Math.exp((shiftAt-time)/profile.shift)
-      const dip=upshift?shift:0, blip=upshift?0:shift
       if(open){
-        load=unit(pedal)
+        load=pedal
         const pitch=firingHz(profile,speed,gear,time,load)
         const revs=unit((pitch-44)/346)
         // Throttle opens the upper harmonics. On lift, short uneven
@@ -226,6 +284,7 @@ export function createVehicleAudio(context,output,{gain,lowpass,noise,engineTone
       target(scrub.hz,profile.scrubHz+slip*380+v*11)
       target(scrub.gain,unit(v/9)*unit(slip+.76*braking)*(rough ? .11:.29),.055)
     }
+    if(profile!==coupe)boarding=startPending=false
     previous.ride=ride
     previous.inside=inside
     previous.x=p.x
@@ -236,11 +295,11 @@ export function createVehicleAudio(context,output,{gain,lowpass,noise,engineTone
     previous.time=time
     const sealed=profile!==coupe&&inside&&!open
     target(body.gain,profile.boost+(sealed?1.8:0))
-    mix.exterior=profile.outside*(sealed ? .76:1)
+    mix.exterior=profile===coupe&&!inside ? .63:profile.outside*(sealed ? .76:1)
     mix.cabin=profile.cabin*(sealed ? .77:1)
     mix.continuous=continuous
     return mix
   }
 
-  return {drive,engine,silence,waves}
+  return {drive,engine,enter,closeDoor,silence,waves}
 }

@@ -3,6 +3,7 @@ import {curbSound} from './curb-sound.js'
 import { parks } from './world.js'
 import { exposure, bayExposure, streetExposure, seeded } from './acoustics.js'
 import { createCableAudio } from './cable-audio.js'
+import { createExhaust } from './coupe-exhaust.js'
 import { createVehicleAudio, engineRPM } from './vehicle-audio.js'
 import { createImpactAudio } from './impact-audio.js'
 import { createRainAudio } from './rain-audio.js'
@@ -17,7 +18,7 @@ import { night } from './daylight.js'
 import { createFootAudio, surfaceAt } from './foot-audio.js'
 
 let context, output, master, exterior, cabin, vehicle, impacts, footsteps
-let refreshMix
+let refreshMix, driving=false
 let city, wind, surf, level=1, surface='asphalt', pace=0
 let nextTraffic=0, trafficWave, bay, bayGain, street=1
 let fieldTime=-1, launch, alarms, cableAudio, waterfront, rainAudio, cafeAudio, cinemaAudio, jadeAudio, nightAudio, morningAudio
@@ -124,7 +125,7 @@ function start(Context) {
   bay=lowpass(bayGain,16000)
 
   trafficWave=context.createPeriodicWave(
-    new Float32Array(9), new Float32Array([0,.91,.26,.17,.34,.1,.14,.04,.09])
+    new Float32Array(13), new Float32Array([0,.24,.84,.29,.54,.14,-.43,.09,.21,.16,-.14,.054,.18])
   )
   function engineTone(bus,timbre=trafficWave) {
     const source=context.createOscillator()
@@ -151,7 +152,7 @@ function start(Context) {
     source.start(0,random()*texture.duration)
     return {gain:volume.gain,hz:tone.frequency}
   }
-  vehicle=createVehicleAudio(context,output,{gain,lowpass,noise,engineTone,pan,target})
+  vehicle=createVehicleAudio(context,output,{gain,lowpass,noise,engineTone,pan,target,createExhaust})
   impacts=createImpactAudio(context,output)
   footsteps=createFootAudio(context,output)
   rainAudio=createRainAudio(context,output,{texture,gain,lowpass,pan,target})
@@ -163,8 +164,10 @@ function start(Context) {
   surf=[noise(pan(bay,-.6),1360),noise(pan(bay,.6),1360)]
   for(let i=0;i<4;i++){
     const position=pan(cabin), volume=gain(position), tone=lowpass(volume,900)
+    // Avoid stacking two resonant low-pass peaks over the same tire noise.
+    if(tone.Q)tone.Q.value=-3
     voices.push({id:-1,pan:position.pan,gain:volume.gain,hz:tone.frequency,
-      source:engineTone(gain(tone,.066)),variant:0,tires:noise(tone,1400)})
+      source:engineTone(gain(tone,.079)),variant:0,tires:noise(tone,1400)})
   }
   alarms=curbSound(context,cabin,{pan,gain,lowpass,target})
   cableAudio=createCableAudio(context,cabin,{pan,gain,lowpass,noise,target,play,ring})
@@ -257,7 +260,12 @@ export function sound(event,hit) {
     }
     return
   }
-  if(!context||!level||document.hidden)return
+  if(!context)return
+  // Passengers use the same door cues. Only entry from the street
+  // should arm the starter, even if the mix was muted at the stop.
+  if(event==='enter'&&!driving)vehicle.enter()
+  if(event==='close')vehicle.closeDoor()
+  if(!level||document.hidden)return
   if(event==='crash')return impacts.play(hit)
   if(event==='step'||event==='land'){
     if(context.state==='running')footsteps.play(event,hit,surface,pace)
@@ -331,25 +339,31 @@ function traffic(p,yaw,ride,cars,now,wet) {
     const car=cars[v.id], speed=car.velocity??car.auto
     const x=car.p.x-p.x, z=car.p.z-p.z, d=Math.max(.5,Math.hypot(x,z))
     const closing=v.distance?(v.distance-d)/dt:0
-    v.distance=d
     const clear=exposure(p,car.p.x,car.p.z)
-    const attenuation=unit((55-d)/24)/(1+(d/8)**1.7)
-    target(v.gain,attenuation*(.19+.81*clear))
+    // Radial speed vanishes just when a passing car is closest.
+    // Use relative travel for the rush and radial speed for Doppler.
+    const travel=v.distance?Math.hypot(x-v.x,z-v.z)/dt:0
+    v.x=x
+    v.z=z
+    v.distance=d
+    // A broad rolling swell with a slower departure. Bring up the
+    // low tread frequencies while the side of the car is in view.
+    const rush=unit((travel-3)/20)*unit((18-d)/14)
+    const receding=unit(-closing/16)
+    const attenuation=unit((55-d)/24)/(1+(d/6.3)**1.8)
+    target(v.gain,attenuation*(.19+.81*clear),.041+.058*receding)
     target(v.pan,.88*(x*rightX+z*rightZ)/d,.04)
-    target(v.hz,280+clear*(1670-d*20))
+    target(v.hz,280+clear*(1670-d*20-350*rush*receding),.081)
     const variant=car.variant===1||car.variant===2||car.variant===3?car.variant:0
     if(variant!==v.variant){
       v.source.setPeriodicWave(variant?vehicle.waves[variant]:trafficWave)
       v.variant=variant
     }
-    const pitch=variant===3?engineRPM(3,speed)/120:variant===2?17+speed*2.4:variant===1?16+speed*5:40+speed*5
-    const detune=(v.id%7)*(variant ? .55:2)
-    target(v.source.frequency,(pitch+detune)*(1+Math.max(-.13,Math.min(.13,closing/343))))
-    if(wet||v.wet){
-      target(v.tires.hz,1400+wet*1900)
-      v.wet=wet
-    }
-    target(v.tires.gain,(.23+.16*wet)*unit(speed/10))
+    const pitch=variant===3?engineRPM(3,speed)/120:variant===2?17+speed*2.4:variant===1?16+speed*5:20.5+speed*3.5
+    const detune=(v.id%7)*(variant ? .55:1)
+    target(v.source.frequency,(pitch+detune)*(1+Math.max(-.13,Math.min(.13,closing/343))),.043)
+    target(v.tires.hz,1400+wet*1350-385*rush,.078)
+    target(v.tires.gain,(.155*unit(speed/11)+.123*rush)*(1+.45*wet),.067)
   }
 }
 
@@ -478,6 +492,7 @@ function ambience(p,yaw,time,boats,weather,airflow) {
 }
 
 export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,incidents,inside=false,weather,slide,baristaTime,cinema,firstPerson=false,flight}) {
+  driving=!!ride
   level=focus&&!globalThis.document?.hidden?unit(volume):0
   if(!context)return false
   if(!level||context.state!=='running'){
@@ -513,7 +528,7 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,inc
     target(exterior.gain,car.exterior,.17)
     target(cabin.frequency,car.cabin,.11)
   }else{
-    vehicle.silence()
+    vehicle.silence(true)
     target(exterior.gain,tram?.riding ? .78 : 1-.74*room,.17)
     target(cabin.frequency,tram?.riding?7800:17000/(1+17*room*room),.11)
   }
