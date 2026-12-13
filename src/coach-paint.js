@@ -73,7 +73,59 @@ export const tailOptics=`
   float rim = 1.-smoothstep(.79,1.,max(abs(uv.x),abs(uv.y)));
   float bulb = (.29+1.08*bands)*halo+.61*core;
   float gain = .93-.132*cell+.36*side*axial.x;
-  glow = (.012+bulb*gain+(1.46+halo*1.49)*brake)*prism;
+  // A deep return around the core separates the six illuminated bezels.
+  float frame = length(max(abs(uv)-vec2(.39,.48),0.));
+  float tube = 1.-smoothstep(.048,.168+.38*footprint,abs(frame-.303));
+  float recess = smoothstep(.03,.25,frame);
+  glow = (.028+bulb*gain*.86+(1.46+halo*1.49)*brake)*(1.-.66*recess)*prism;
+  glow += tube*(1.19+brake*1.54)*(.72+.28*prism);
   diffuseColor.rgb *= vec3(.54+.46*halo,.84+1.8*halo+1.15*core,.68);
   occlusion *= (.38+.62*rim)*(1.-.47*smoothstep(.19,1.,uv.y));
+`
+
+// Twin graphite bands and a fine coach line under the clear layer. Measure
+// coverage across the panel, so the narrow line fades into the paint at range.
+export const sportFinish=`
+  if (sport) {
+    float x=abs(vPanel.x);
+    float z=vPanel.z;
+    float h=vPanel.y;
+    float span=max(.0001,fwidth(vPanel.x));
+    if (h>1.29 || (z<-.79 && h>.668) || (z>1.56 && h>.765)) {
+      float band=clamp((.147-abs(x-.185))/span+.5,0.,1.);
+      float line=clamp((.009-abs(x-.363))/span+.5,0.,min(1.,.018/span));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.012,.016,.023),max(line,band));
+    }
+  }
+`
+
+// The stamped reflector returns a slice of sky in the bottom of each
+// bowl. Shift the filament with the view, leaving the glass flutes fixed.
+export const headOptics=`
+  vec2 p=vec2(mod(abs(vPanel.x)-.404,.2)-.10,vPanel.y-.558)/.075;
+  float r=length(p);
+  vec2 focus=p-normalize(-vCabinRay).xy*vec2(sign(vPanel.x),1.)*.23;
+  float bulb=1.-smoothstep(.06,.34,length(focus));
+  float shelf=1.-smoothstep(.07,.4,abs(p.y+.46-.34*p.x*p.x));
+  float rim=1.-smoothstep(.04,.15,abs(r-.82));
+  float flute=.5+.5*cos(p.x*42.)*cos(p.y*16.);
+  float silver=(.24+.56*shelf+.53*rim+.84*bulb)*(1.+.56*fine*(flute-.5));
+  diffuseColor.rgb *= silver*vec3(.84,.94,1.);
+  glow = (.06+.69*bulb+.24*shelf+.16*rim)*(1.+.35*fine*flute);
+`
+
+// The rotor turns with the hub. Restrict the machined track and cooling
+// ports to the disc behind the spokes, independent of Motorworks rim tint.
+export const wheelInserts=`
+  if (vPanel.x>.066 && vPanel.x<.074 && r>.094 && r<.172) {
+    float port=length(vec2(fract(angle*3.81972+.5)-.5,(r-.148)*24.));
+    float hole=(1.-smoothstep(.065,.14,port))*fine;
+    float machining=.52+.09*cos(r*1020.)*(1.-smoothstep(.002,.007,footprint));
+    diffuseColor.rgb=vec3(.93,.94,.95)*machining;
+    occlusion*=1.58*(1.-.92*hole);
+  }
+  if (r<.03 && vPanel.x>.114) {
+    float diamond=abs(vPanel.y)*.76+abs(vPanel.z);
+    if(diamond<.016)diffuseColor.rgb=vec3(.92,.54,.12);
+  }
 `

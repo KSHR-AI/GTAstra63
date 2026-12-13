@@ -176,7 +176,9 @@ function wheel(part,x,y,z,s,detail,variant) {
   }
   lathe([
     [-.122,0],[-.122,.308,tread],[-.115,.328,tire],[-.096,.34,tire],[-.084,radius,tread],
-    [-.058,radius,tread],[-.054,.335,rubber],[-.048,.335,black],[-.044,radius,rubber],
+    // A continuous inner shoulder on the sport tyre leaves the two
+    // outboard rain channels and the 40-section contact profile intact.
+    ...(variant ? [[-.058,radius,tread],[-.054,.335,rubber],[-.048,.335,black],[-.044,radius,rubber]] : []),
     [-.007,radius,tread],[-.004,.335,rubber],[.004,.335,black],[.007,radius,rubber],
     [.044,radius,tread],[.048,.335,rubber],[.054,.335,black],[.058,radius,rubber],
     [.084,radius,tread],[.099,.339,tread],[.113,.329,tire],[.121,.311,tire],[.125,.29,tire],
@@ -205,7 +207,7 @@ function wheel(part,x,y,z,s,detail,variant) {
         [outer,point(.208,.225*d,.122),edge]
       ])
       part.quad(chrome,inner,outer,point(.209,.14*d,.111),point(.055,.025*d,.095))
-      part.quad(alloy,inner,outer,point(.207,.165*d,.086),point(.055,.045*d,.084))
+      part.quad(graphite,inner,outer,point(.207,.165*d,.086),point(.055,.045*d,.084))
       part.quad(graphite,hub,edge,point(.207,.29*d,.086),point(.06,.42*d,.084))
     }
     part.lathe(0,.042*Math.sin(angle),.042*Math.cos(angle),[[.105,.011],[.115,.009,chrome],[.116,0,graphite]],6)
@@ -269,9 +271,9 @@ function profile(variant,hero=false) {
     if(hero) {
       // A broad upper shoulder and an inward return into the sill.
       // Keep this section continuous across both shut lines.
-      const shoulderRoll=.018*T.MathUtils.smoothstep(y,.51,.79)
+      const shoulderRoll=.025*T.MathUtils.smoothstep(y,.47,.72)
       const lowerReturn=.047*(1-T.MathUtils.smoothstep(y,.24,.57))
-      const tuck=.026*T.MathUtils.smoothstep(y,.70,.89)
+      const tuck=.033*T.MathUtils.smoothstep(y,.69,.89)
       return width(z)+flare+shoulderRoll-lowerReturn-tuck
     }
     // The pressed crease faces slightly upward along the coupe's beltline.
@@ -331,6 +333,23 @@ function sides(part,s,detail,shape) {
       return [[s*x,y,z],[s*(x+.003),y+dy,z+dz],[s*(x-.018),y+dy,z+dz]]
     })
     if(detail)part.patch(wagon?trim:shadowPaint,lip,s>0)
+    if(detail && coupe && center<0){
+      // At full droop a low sightline can pass over the engine block
+      // straight through both wheel wells. Close the tub behind the tyre.
+      const lining=cuts.slice(1,-1).map(([z,y])=>[[s*.65,.34,z],[s*.65,y,z]])
+      part.patch(black,lining,s<0)
+    }
+    if(detail && shape.hero){
+      // Polished folded lip over a charcoal gasket. Follow the arch on
+      // both sides of the flare instead of drawing a flat circular decal.
+      const line=r=>cuts.map(([z,y])=>{
+        const v=z+(z-center)*r/arch,h=y+Math.max(0,y-radius)*r/arch
+        return [s*(sideX(v,h)+.006),h,v]
+      })
+      const bead=line(.007)
+      part.patch(alloy,[line(-.004),bead],s>0)
+      part.patch(trim,[bead,line(.012)],s>0)
+    }
     part.patch(black,lip.map(row=>[row[detail?2:0],[s*.65,row[2][1],row[2][2]]]))
     if(wagon) {
       // Wide, unpainted stone guards along the wheel cutouts.
@@ -625,6 +644,15 @@ function doorPanel(door,s,detail,shape) {
     roadsterDoor(door,s,cuts,detail,shape)
     return
   }
+  if(detail && shape.hero) {
+    // The painted rocker spear ends at the door gap and travels with it.
+    const line=offset=>cuts.map(([z])=>{
+      const y=.35+.041*z+.046*Math.max(0,z-.39)+offset
+      return [s*(sideX(z,y)+.008),y,z]
+    })
+    door.patch(trim,[line(-.031),line(.038)],s>0)
+    door.patch(graphite,[line(.052),line(.063)],s>0)
+  }
   const handle=s*.949
   if(coupe)door.box(black,handle,.754,.58,.019,.068,.201)
   if(wagon)estate.pull(door,s,.58,detail,shape)
@@ -816,8 +844,20 @@ function rearTrim(body) {
   body.patch(graphite,corners.map(([x,inset])=>[
     [x*.89,.21,2.08],[x*.904,.201,2.153-inset],
     [x*.929,.217,2.193-inset],[x*.96,.257,2.207-inset],
-    [x,.403,2.229-inset]
+    [x,.403,2.229-inset*.36]
   ]),true)
+  // Fold the apron under the plate with four short, tapered vanes.
+  for(const x of [-.368,-.134,.134,.368]){
+    const web=(dx,y,z)=>[x+dx,y,z]
+    body.patch(trim,[[web(-.009,.196,2.11),web(0,.191,2.11),web(.009,.196,2.11)],
+      [web(-.009,.208,2.231),web(0,.203,2.238),web(.009,.208,2.231)],
+      [web(-.009,.372,2.216),web(0,.372,2.223),web(.009,.372,2.216)]])
+    for(const s of [-1,1]){
+      const d=s*.009
+      body.patch(graphite,[[web(d,.196,2.11),web(d,.208,2.231)],
+        [web(d,.372,2.11),web(d,.372,2.216)]],s>0)
+    }
+  }
   const sections=[[-.913,-.105],[-.901,-.038],[-.881,-.013],[-.84,-.002],[-.7,.003],
     [0,.009],[.7,.003],[.84,-.002],[.881,-.013],[.901,-.038],[.913,-.105]]
   const profile=[[.366,2.184],[.366,2.234],[.377,2.25],[.392,2.253],
@@ -873,7 +913,7 @@ function tailLights(body,s) {
   }
   const edge=ring(.003,2.24),lip=ring(.01,2.241)
   body.patch(trim,[ring(0,2.196),edge])
-  body.patch(graphite,[edge,lip])
+  body.patch(alloy,[edge,lip])
   body.patch(black,[lip,ring(.011,2.201)])
   for(let i=0;i<3;i++) {
     const x=s*(.359+i*.18)
@@ -889,8 +929,6 @@ function tailLights(body,s) {
       const cut=Math.abs(a*b)===1 ? .003 : 0
       return [x+(.075-cut)*a,.617+(.083-cut)*b,2.226+.011*(1-a*a)*(1-b*b)]
     })))
-    for(const h of [.627,.559])body.patch(ruby,[-.002,.002].map(dy=>
-      [-1,0,1].map(a=>[x+.075*a,h+dy,2.23+.011*(1-a*a)*(1-((h-.617)/.083)**2)])))
   }
 }
 
@@ -969,6 +1007,46 @@ function trafficFascia(body,shape,detail) {
   }
 }
 
+// Wrap the stamped bumper around the nose. A narrow upper return picks
+// up sky while the recess below the bright face remains in shadow.
+function coupeNose(body) {
+  const rails=[[-.889,.184],[-.859,.084],[-.834,.039],[-.794,.016],[-.68,.006],
+    [0,0],[.68,.006],[.794,.016],[.834,.039],[.859,.084],[.889,.184]]
+  const band=(mat,profile)=>body.patch(mat,rails.map(([x,t])=>profile.map(([h,d])=>
+    [x*(1-.72*d),h,-2.27+t+d])))
+  band(chrome,[[.362,.086],[.369,.018],[.378,.004],[.403,0],[.433,.003],[.445,.015],[.449,.088]])
+  band(rubber,[[.38,.002],[.393,-.001]])
+  band(trim,[[.218,.107],[.224,.009],[.239,.002],[.258,.014],[.264,.068]])
+  body.box(black,0,.32,-2.173,1.613,.162,.079,.014)
+  // Lower cooling slot, inset from the chrome and the chin spoiler.
+  for(const y of [.278,.31,.342]){
+    body.patch(graphite,[-.512,0,.512].map(x=>[
+      [x,y,-2.215],[x,y+.004,-2.229],[x,y+.011,-2.22]
+    ]))
+  }
+  body.box(black,0,.549,-2.188,1.64,.254,.039,.014)
+  // Individual folded fins behind a thin perimeter and a floating V.
+  for(let i=0;i<6;i++){
+    const y=.476+i*.033
+    body.patch(graphite,[-.385,0,.385].map(x=>[
+      [x,y,-2.209],[x,y+.004,-2.221],[x,y+.012,-2.216]
+    ]))
+  }
+  for(const s of [-1,1]){
+    body.patch(chrome,[[[0,.683,-2.194],[0,.668,-2.217]],
+      [[s*.795,.683,-2.194],[s*.795,.668,-2.217]],
+      [[s*.827,.658,-2.192],[s*.814,.649,-2.214]],
+      [[s*.827,.438,-2.192],[s*.814,.438,-2.214]]],s>0)
+    body.patch(alloy,[[[0,.519,-2.239],[0,.55,-2.242]],
+      [[s*.041,.551,-2.232],[s*.041,.581,-2.239]],
+      [[s*.152,.599,-2.228],[s*.152,.605,-2.23]]],s<0)
+    body.patch(chrome,[[[0,.55,-2.242],[0,.6,-2.229]],
+      [[s*.041,.581,-2.239],[s*.041,.581,-2.239]]],s<0)
+    body.box(trim,s*.698,.316,-2.209,.202,.078,.043,.016)
+    body.box(amber,s*.698,.316,-2.226,.17,.048,.022,.007)
+  }
+}
+
 function fascia(body,shape,detail) {
   const {coupe,shoulder,sideX}=shape
   for(const z of [nose,tail]) {
@@ -1009,19 +1087,21 @@ function fascia(body,shape,detail) {
     trafficFascia(body,shape,detail)
     return
   }
-  const bevel=detail ? .014 : 0
-  body.box(trim,0,.549,-2.188,1.641,.254,.039,bevel)
-  body.box(black,0,.32,-2.173,1.645,.162,.079,bevel)
-  body.box(chrome,0,.409,-2.19,1.718,.076,.134,bevel)
-  body.box(trim,0,.257,-2.195,1.682,.051,.112,bevel)
-  if(detail) for(let i=0;i<6;i++) body.box(graphite,0,.482+i*.029,-2.213,.729,.01,.019)
+  if(detail)coupeNose(body)
+  else {
+    body.box(trim,0,.549,-2.188,1.641,.254,.039)
+    body.box(black,0,.32,-2.173,1.645,.162,.079)
+    body.box(chrome,0,.409,-2.19,1.718,.076,.134)
+    body.box(trim,0,.257,-2.195,1.682,.051,.112)
+  }
   for(const s of [-1,1]) {
     for(const x of [.504,.704]) {
-      const rim=detail ? [[0,.104],[-.019,.095,alloy],[-.024,.087,chrome],[-.021,.075,graphite]]
+      const rim=detail ? [[0,.104],[-.023,.094,graphite],[-.032,.087,chrome],[-.023,.075,trim]]
         : [[0,.104],[-.024,.077,chrome]]
-      body.lathe(s*x,.558,-2.199,[...rim,[-.026,0,lamp]],detail?24:12,true)
+      const lens=detail ? [[-.032,.059,lamp],[-.036,0,lamp]] : [[-.026,0,lamp]]
+      body.lathe(s*x,.558,-2.199,[...rim,...lens],detail?24:12,true)
     }
-    body.box(amber,s*.733,.327,-2.221,.141,.045,.031,bevel)
+    if(!detail)body.box(amber,s*.733,.327,-2.221,.141,.045,.031)
   }
   if(detail){
     const surround=[-.844,-.834,-.795,-.68,-.5,0,.5,.68,.795,.834,.844]
@@ -1032,11 +1112,11 @@ function fascia(body,shape,detail) {
     body.patch(alloy,surround.map(x=>[[x,.759,2.201],[x,.77,2.197]]),true)
     rearTrim(body)
   } else {
-    body.box(trim,0,.619,2.164,1.688,.285,.071,bevel)
-    body.box(graphite,0,.315,2.152,1.61,.237,.123,detail ? .047 : 0)
-    body.box(chrome,0,.432,2.19,1.763,.099,.132,bevel)
-    body.box(black,0,.948,2.091,1.705,.056,.179,bevel)
-    body.box(trim,0,.981,2.111,1.764,.052,.176,bevel)
+    body.box(trim,0,.619,2.164,1.688,.285,.071)
+    body.box(graphite,0,.315,2.152,1.61,.237,.123)
+    body.box(chrome,0,.432,2.19,1.763,.099,.132)
+    body.box(black,0,.948,2.091,1.705,.056,.179)
+    body.box(trim,0,.981,2.111,1.764,.052,.176)
   }
   for(const s of [-1,1]) {
     if(detail)tailLights(body,s)

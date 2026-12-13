@@ -1,7 +1,8 @@
 import * as T from 'three'
 import { night } from './daylight.js'
 import { staticView } from './visibility.js'
-import { roadWear, tailOptics } from './coach-paint.js'
+import { exteriorPaint } from './vehicle-directory.js'
+import { roadWear, tailOptics, headOptics, sportFinish, wheelInserts } from './coach-paint.js'
 import { panelWear } from './panel-damage.js'
 import { carWeather, lampControl, roadLamps, waterFilm } from './rain-car.js'
 import { axle, bodywork, distantBody, doorFront, hinge, radius, seat, track, wheelGeometry } from './car-model.js'
@@ -193,7 +194,7 @@ const tireShape=`
 // Pack material properties into the mesh so the entire opaque body, including
 // the cabin and lenses, needs one draw. Each car has its own paint and lamp
 // uniforms while all the cars of each variant share geometry and programs.
-function finish(color,brake,distant=false,plate,weather,lamps) {
+function finish(color,brake,distant=false,plate,weather,lamps,sport=false) {
   const Material=distant?T.MeshPhongMaterial:T.MeshStandardMaterial
   const surface=new Material({vertexColors:true,side:T.DoubleSide})
   surface.shadowSide=T.BackSide
@@ -205,6 +206,7 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
     if(weather)Object.assign(shader.uniforms,weather)
     if(distant)Object.assign(shader.uniforms,surface.userData.street??{fleetSky:{value:null},fleetScale:{value:0}})
     shader.uniforms.paint={value:pigment}
+    shader.uniforms.sport={value:sport}
     shader.uniforms.wheelTint={value:wheelTint}
     shader.uniforms.brake=brake
     shader.uniforms.lampNight=night
@@ -302,7 +304,7 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
       shader.fragmentShader=shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',
         T.ShaderChunk.shadowmap_pars_fragment.replace('interleavedGradientNoise( gl_FragCoord.xy ) * PI2','0.'))
     }
-    shader.fragmentShader=fleet+rain+grain+'uniform vec3 paint, wheelTint; uniform float brake, lampPower, lampNight, lampRun, rightSignal, hazard;\n'+varying+
+    shader.fragmentShader=fleet+rain+grain+'uniform bool sport; uniform vec3 paint, wheelTint; uniform float brake, lampPower, lampNight, lampRun, rightSignal, hazard;\n'+varying+
       shader.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
         bool enamel = vFinish.z < -.5 && vFinish.z > -1.5;
@@ -313,11 +315,14 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
             // achromatic finishes and the same colour through LOD changes.
             float chroma = max(max(paint.r,paint.g),paint.b)-min(min(paint.r,paint.g),paint.b);
             diffuseColor.rgb *= 1.+.39*chroma*(1.-paint)*(1.-paint);
+            ${sportFinish}
           #endif
         }
         bool stopLight = vFinish.z < -1.5 && vFinish.z > -3.5;
         float glow = stopLight ? .33 + 2.5 * brake : max(vFinish.z, 0.);
         bool lampPanel = abs(vPanel.z)>1.96;
+        // Classify the clear lens before darkening its recessed facets.
+        bool clearLens = vPanel.z< -1.96 && vFinish.z>.25 && diffuseColor.b>.18;
         #ifdef STANDARD
           // Reflect the lattice off-axis to avoid rows along the door.
           // Resolve the fine aluminium flecks only at macro distances,
@@ -368,6 +373,9 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
               #endif
             } else {
               dirt = .21*(1.-smoothstep(.072,.179,r)) + .06*grain*fine;
+              #ifdef ASTRA_COUPE
+                ${wheelInserts}
+              #endif
             }
           #else
             if (enamel || vFinish.y > .6) {
@@ -485,11 +493,7 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
               // Fresnel fluting and concentric rings inside the four
               // round sealed beams. Keep the amber indicators independent.
               if(vFinish.z>.6 && vPanel.z< -2.20) {
-                vec2 p = vec2(mod(abs(vPanel.x)-.404,.2)-.10,vPanel.y-.558);
-                float r = length(p);
-                float rings = .72+.28*cos(r*342.);
-                float flute = .65+.35*cos(p.x*536.);
-                glow *= mix(1.,.55+1.73*rings*flute,fine)*(1.19-smoothstep(.041,.08,r));
+                ${headOptics}
               }
             #endif
           #endif
@@ -499,7 +503,7 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
           // the normal emission threshold, so check colour as well.
           float lights = headlights()*(1.-lampNight)*lampRun;
           if (lights>0.) {
-            if (vPanel.z < -1.96 && vFinish.z>.25 && diffuseColor.b>.18) {
+            if (clearLens) {
               glow += lights*(2.3+1.7*glow);
             } else if (stopLight) {
               glow += lights*.34;
@@ -525,7 +529,7 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
               glow*=1.-lampNight;
               float tail=lampPower*level*(1.91+brake*3.3);
               totalEmissiveRadiance+=vec3(1.,.022-.009*brake,.005)*tail;
-            } else if(vPanel.z< -1.96 && vFinish.z>.25 && diffuseColor.b>.18){
+            } else if(clearLens){
               float outer=smoothstep(.565,.659,x);
               float intensity=.43+1.28*outer;
               #ifdef ASTRA_COUPE
@@ -583,7 +587,7 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
       `).replace('#include <roughnessmap_fragment>', `
         float roughnessFactor = vFinish.x + dirt*.38;
         #ifdef ASTRA_GOLD
-          if (enamel) roughnessFactor += .105;
+          if (enamel) roughnessFactor += .043;
         #endif
         #ifdef ASTRA_WEATHER
           float film = max(carRain,carWet);
@@ -620,10 +624,10 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
             #endif
             float blur = .045+dirt*.32;
             #ifdef ASTRA_GOLD
-              // Keep the ground coat broad and let the lacquer resolve
-              // the street only as a panel turns towards grazing angles.
-              coat = (.058+.66*pow(grazing,5.))*(1.-dirt);
-              blur = .116+dirt*.32;
+              // Keep a broad metallic ground under the sharper reflections
+              // of the street, even on panels seen nearly head-on.
+              coat = (.135+.64*pow(grazing,5.))*(1.-dirt);
+              blur = .063+dirt*.32;
             #endif
             #ifdef ASTRA_WEATHER
               blur *= 1.-.32*film;
@@ -735,7 +739,10 @@ function glazing(heated,weather,hero=false) {
           float wire = (1.-smoothstep(.0,.037+span*.53,d)) * min(1.,.13/span);
           wire *= (1.-smoothstep(.46,.94,span))*smoothstep(.017,.023,inset.x);
           #ifdef ASTRA_GOLD
-            diffuseColor.a = max(.225,diffuseColor.a);
+            // The laminated rear pane picks up more sky along its top edge.
+            float gradient=smoothstep(.12,.96,vBacklight.y);
+            diffuseColor.a = max(.29+.25*gradient,diffuseColor.a);
+            outgoingLight *= vec3(.57,.79,.91);
           #else
             diffuseColor.a = .29+.34*edgeReflection;
           #endif
@@ -978,7 +985,8 @@ export function car(color=0xcb3524,variant=0,id=variant,weather) {
   const lamps={brake,steer:0,power:{value:0},run:{value:1},signal:{value:0},hazard:{value:0},phase:id*.173%1}
   const plate=hero?'BAY63':registration(id)
   const digits=hero ? null : Int32Array.from([...plate],c=>masks[c].reduce((n,row)=>(n<<5)|row))
-  const paint=finish(color,brake,false,digits,uniforms,lamps)
+  const factory=exteriorPaint(id,variant,color)
+  const paint=finish(factory,brake,false,digits,uniforms,lamps,hero)
   const windowGlass=glazing(variant===0||variant===2,uniforms,hero)
   const wheelFinish=finish(0xffffff,{value:0})
   wheelFinish.defines.ASTRA_WHEEL=1
@@ -1042,13 +1050,14 @@ export function car(color=0xcb3524,variant=0,id=variant,weather) {
   blob.position.y=detailedContact ? .019 : .015
   near.add(cabin,wheels,blob)
   group.addLevel(near,0)
-  const distant=finish(color,brake,true,null,uniforms,lamps)
+  const distant=finish(factory,brake,true,null,uniforms,lamps,hero)
   distant.defines??={}
   if(variant===0)distant.defines.ASTRA_COUPE=1
   if(variant===2)distant.defines.ASTRA_ESTATE=1
   group.addLevel(panel(model.distant,distant),32,.12)
   group.addLevel(panel(shared.horizon,distant),fleetDistance,.12)
   function refinish(base,wheel=0xffffff){
+    base=exteriorPaint(id,variant,base)
     paint.userData.refinish(base,wheel)
     distant.userData.refinish(base,wheel)
     wheelFinish.userData.refinish(0xffffff,wheel)
