@@ -1,3 +1,6 @@
+import './pulse.css'
+import {createPulse} from './pulse.js'
+import {pulsePanel,pulseKey} from './pulse-panel.js'
 import {southView} from './south-ridge.js'
 import {fieldScope,standAt,viewerPanel} from './lookout.js'
 import {lens,presentAir} from './lens.js'
@@ -309,6 +312,7 @@ function restore(data,restartTrip=false){
  if(!data)return false
  if(city&&!city.restore(data.city,Math.round(data.time*60)))return false
  local?.clear()
+ pulse?.restore()
  awaitingPassenger=false
  leaveStand()
  leaveCinema()
@@ -382,6 +386,14 @@ const menu=setupSettings({
 })
 const {settings}=menu
 const local=city?cityPanel(city,menu,()=>time):null
+const pulse=scripted?null:createPulse({scene,player,camera,ground,wall,sound})
+const showPulse=scripted?null:pulsePanel(menu)
+const pulseAvailable=()=>!ride&&!transfer&&!tram.riding&&!journey.crossing&&!cinema.active&&!scope.active
+function selectPulse(){
+ if(!pulseAvailable()||held('Fire')||fire||reload)return
+ aim=0
+ pulse.toggle()
+}
 const radio=scripted?null:radioPanel(menu)
 const clips=scripted||recording?null:clipPanel(canvas,menu,graphicsButton)
 let launchPhoto=params.has('photo')&&!scripted&&!recording
@@ -500,6 +512,7 @@ function interact(){
   keys.clear()
   speed=aim=fire=0
   beam.visible=flash.visible=false
+  pulse?.stop()
   cinema.begin()
   program(true,pad,menu.label)
   return
@@ -507,6 +520,7 @@ function interact(){
  const stand=!ride&&standAt(player.position)
  if(stand){
   resetWalk()
+  pulse?.stop()
   scope.begin(stand)
   keys.clear()
   speed=aim=0
@@ -670,6 +684,11 @@ onkeydown=e=>{
  if(command==='KeyC')changeCamera()
  if(command==='KeyT')cableAction()
  if(command==='Space')leap()
+ if(keyCode(e)===pulseKey(menu))return selectPulse()
+ if(pulse.state.active){
+  if(command==='KeyR')return pulse.stop()
+  if(command==='KeyF')return pulse.press()
+ }
  if(command==='KeyR')refill()
  if(command==='KeyF')shoot()
 }
@@ -680,7 +699,10 @@ onkeyup=e=>{
  keys.delete(code)
 }
 let looking=false
+let padReady=false
 function clearInput(){
+ pulse?.interrupt()
+ padReady=false
  looking=false
  if(!drive)keys.clear()
  session?.input('blur')
@@ -698,12 +720,17 @@ onmousedown=e=>{
  if(cinema.active||e.target!==canvas||window.astraReport||scripted||paused||lost||e.button===1)return
  sound('unlock')
  if(e.button===2&&onFootView()){looking=true;return}
+ if(e.button===0&&pulse.state.active){
+  keys.add('PulseDrag')
+  return pulse.press()
+ }
  const code=e.button===0?'Fire':'Aim'
  session?.input(code,true)
  keys.add(code)
  if(!scope.active&&code==='Fire')shoot()
 }
 onmouseup=e=>{
+ if(e.button===0&&keys.delete('PulseDrag'))return
  if(e.button===2)looking=false
  if(scripted||paused)return
  const code=e.button===0?'Fire':'Aim'
@@ -736,7 +763,7 @@ function look(dx,dy){
  pitch=lookPitch(pitch+dy*.003*settings.sensitivity,onFootView())
 }
 onmousemove=e=>{
- if(!cinema.active&&!scripted&&!paused&&!lost&&(looking||keys.has('Aim')||keys.has('Fire')||document.pointerLockElement)){
+ if(!cinema.active&&!scripted&&!paused&&!lost&&(looking||keys.has('PulseDrag')||keys.has('Aim')||keys.has('Fire')||document.pointerLockElement)){
   look(e.movementX,e.movementY)
  }
 }
@@ -790,7 +817,11 @@ function update(dt){
  }
  if(pad?.camera)changeCamera()
  if(pad?.local)local?.toggle()
- if(pad?.up||pad?.right)radio?.tune(pad.right)
+ if(pad?.right&&pulseAvailable()){
+  if(padReady)selectPulse()
+ }else if(pad?.up||pad?.right)radio?.tune(pad.right)
+ if(padReady&&pad?.pulse&&pulse.state.active)pulse.press()
+ padReady=!!pad
  if(pad?.cable)cableAction()
  if(pad?.jump)leap()
  if(pad?.rx||pad?.ry){
@@ -803,7 +834,9 @@ function update(dt){
  if(reload){reload=Math.max(0,reload-dt);if(!reload)ammo=12}
  if(held('Fire'))shoot()
  beam.visible=flash.visible=fire>.095
- const aiming=!ride&&!tram.riding&&(aim>0||held('Aim'))
+ if(pulse?.state.active&&!pulseAvailable())pulse.stop()
+ const projecting=!!pulse?.state.active
+ const aiming=!ride&&!tram.riding&&(projecting||aim>0||held('Aim'))
  const f=held('KeyW','ArrowUp')-held('KeyS','ArrowDown')||(ride?pad?.throttle:-(pad?.y??0))||0
  const r=held('KeyD','ArrowRight')-held('KeyA','ArrowLeft')||pad?.x||0
  yaw+=dt*2.2*(held('KeyX')-held('KeyZ'))
@@ -849,7 +882,7 @@ function update(dt){
  if(walker.takeoff)sound('jump')
  const strideX=-Math.sin(player.rotation.y),strideZ=-Math.cos(player.rotation.y)
  const slope=ground(p.x+strideX,p.z+strideZ)-ground(p.x,p.z)
- player.userData.animate(time,speed,walker.airborne,aiming,slope)
+ player.userData.animate(time,speed,walker.airborne,aiming&&!projecting,slope)
  const contact=soles.sample(dt,speed,walker.touchdown,weather.wet.value,settings.reduced)
  player.userData.footfall=contact
  if(contact){
@@ -888,6 +921,10 @@ function update(dt){
    spectrum:inside&&ride?.variant===3?radio?.spectrum(settings.reduced):null,
    turning:lookDelay>0||held('KeyX','KeyZ')})
  }
+ }
+ if(projecting){
+  if(tram.riding)pulse.stop()
+  else pulse.step(time,yaw,settings.reduced)
  }
  showAim=aiming
  session?.afterStep({ride,transfer,speed,yaw,pitch,steering,tram,slide})
@@ -1010,6 +1047,8 @@ function frame(now){
      slide.lock>0,onFoot&&walking()&&!sprinting(),onFoot&&canWatch(p.x,p.z),
      onFoot&&!tram.riding&&!journey.crossing&&local?.counter(p,!!pad))
    }
+   showPulse?.(pulse.state,pulseAvailable(),!!pad)
+   pulse?.paint(time,settings.reduced)
    scene.userData.seconds=time
    skyControls.hud?.()
    updateAudio()
