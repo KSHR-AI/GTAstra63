@@ -12,6 +12,8 @@ export const cableStops = [
 ]
 
 const rail = -3, halfLength = 3.35, halfWidth = 1.06
+export const onRails=p=>blocksTram({p:{x:rail,z:p.z}},p)
+export const platformSide=p=>p.x<rail?-1:1
 const cruise = 4.4, brake = 1.45, acceleration = 1.05
 const last = cableStops.length-1
 const at = name => cableStops.findIndex(s=>s.name===name)

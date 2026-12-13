@@ -985,9 +985,10 @@ function frame(now){
     const brakeHint=time<brakeHintUntil
     const blockedHint=time<doorBlockedUntil||(doorsBlocked&&(!ride||brakeHint))
     const doorHint=blockedHint?'blocked':brakeHint?'brake':null
-    const route=atlas.tick(p,yaw,ride,time,{onFoot:onFoot&&!tram.riding,near,speed,pad,doorsBlocked})
+    const service=journey.status(time,onFoot)
+    const route=atlas.tick(p,yaw,ride,time,{onFoot:onFoot&&!tram.riding,near,speed,pad,doorsBlocked,service})
     hud(p,yaw,ride,speed,ammo,reload,showAim,near,cars,parks,windingCenter,menu.label,!!pad,
-     route,journey.status(time,onFoot),onFoot&&standAt(p),transfer,
+     route,service,onFoot&&standAt(p),transfer,
      doorHint,
      slide.lock>0,onFoot&&walking()&&!sprinting(),onFoot&&canWatch(p.x,p.z))
    }

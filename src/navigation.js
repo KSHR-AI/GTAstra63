@@ -6,6 +6,9 @@ import {stoppedForExit} from './vehicle-motion.js'
 import {standAt,stands} from './lookout.js'
 import {atCounter,cafeX,cafeZ} from './cafe-layout.js'
 import {canWatch,houseX,houseZ} from './paloma-layout.js'
+import {cableStops,onRails,platformSide} from './cable-line.js'
+
+export const platforms=cableStops.map(stop=>({...stop,x:-1.28,stop,walk:true}))
 
 export const roads=['Van Ness Ave','Polk St','Larkin St','Leavenworth St','Hyde St','Jones St','Taylor St','Mason St','Powell St']
 export const cross=['Bay St','North Point St','Beach St','Francisco St','Chestnut St','Lombard St','Greenwich St','Filbert St','Union St']
@@ -261,12 +264,38 @@ function walkPath(route,from,points,name,cue){
   return route
 }
 
+function platformPath(route,p){
+  // Approach the nearer side of the coach. The west sidewalk has room
+  // to wait behind the signpost, clear of the parked lane.
+  const {z}=route.goal,steps=[]
+  const across=Math.abs(p.x),side=Math.sign(p.x)
+  if(platformSide(p)<0)route.goal=across>=8
+    ? {...route.goal,x:-9.55,z:z+1.5}
+    : {...route.goal,x:-4.72}
+  if(onRails(p))steps.push({x:route.goal.x,z:p.z})
+  else if(across>=8){
+    // Keep to the clear strip past the waterfront bollards and curb
+    // fixtures. Cross south of the parked bumper at Lombard Gardens.
+    if(p.z< -285)steps.push({x:side*12,z:-285})
+    else if(across<10&&Math.abs(p.z-z)>6)steps.push({x:side*10.7,z:p.z})
+    const crossingZ=z+1.3
+    if((across>=10||steps.length)&&Math.abs(p.z-crossingZ)>.35)steps.push({x:side*10.7,z:crossingZ})
+  }else if(p.x>1.6&&p.z<z-5){
+    // Pass the starter coupe before angling toward the stop.
+    steps.push({x:3.4,z:z-3})
+  }
+  return walkPath(route,p,[...steps,route.goal],route.goal.name,'Cable car stop')
+}
+
 export function directions(destination,inCar){
   const {approach,name,door}=destination
   const street=streetDirections(approach?{...approach,name,walk:true}:destination,inCar)
   const empty=()=>({segments:[],distance:0,goal:destination,inCar})
 
   function outside(p,previous){
+    if(destination.stop&&!inCar&&Math.abs(p.x)<=13.6&&Math.abs(p.z-destination.z)<=35){
+      return platformPath(empty(),p)
+    }
     if(!approach)return street(p,previous)
     // Stay on the pavement round the corner from Lombard to Hyde. Only
     // cut straight across a threshold when already lined up with the gap.
@@ -302,7 +331,11 @@ export function directions(destination,inCar){
   }
 }
 
-export function atDestination({goal,inCar,segments},p,onFoot=!inCar,nearId,blocked=false){
+export function atDestination({goal,inCar,segments},p,onFoot=!inCar,nearId,blocked=false,service){
+  if(goal.stop){
+    if(service?.tram.riding)return service.tram.stopped&&service.tram.current===goal.name
+    return onFoot&&service?.stop===goal.stop&&!service.obstruction
+  }
   if(goal.id!==undefined)return onFoot&&!blocked&&goal.id===nearId
   if(goal.reached)return onFoot&&goal.reached(p.x,p.z)
   if(goal.stand)return !inCar&&standAt(p)===goal.stand

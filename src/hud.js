@@ -110,7 +110,7 @@ const put=(selector,value)=>{
 }
 
 export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCenter,label,pad,route,journey,stand,transfer,doorHint,handbrake,walking,watch){
-  const {tram,waiting,leaving,stop,crossing,warning}=journey
+  const {tram,waiting,leaving,stop,obstruction,crossing,warning}=journey
   const aboard=tram.riding
   const service=pad?'RB':label('KeyT')
   const cue=leaving?'Cancel stop':tram.stopped?'Get off':'Request stop'
@@ -141,7 +141,8 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
   $('#cross').style.display=aim?'block':'none'
   let prompt=ride||aboard||waiting?'':reload?'Reloading':near?'<kbd>'+action+'</kbd> Take '+vehicleName(near):''
   if(doorHint==='blocked'&&!aboard&&!waiting)prompt='No room to open the door'
-  if(stop&&!aboard&&!waiting){
+  if(obstruction&&!prompt)prompt=obstruction
+  if(stop&&!obstruction&&!aboard&&!waiting){
     const action='<kbd>'+service+'</kbd> '+(available?'Board cable car':'Wait for cable car')
     prompt=available?action:prompt+(prompt?'<i class="divider"></i>':'')+action
   }
@@ -149,7 +150,7 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
   if(doorHint==='brake'&&ride)prompt=stoppedForExit(speed)?
     '<kbd>'+action+'</kbd> Exit':'<kbd>'+jump+'</kbd> Brake to exit'
   if(transfer)prompt=transfer.staging&&transfer.driver.seated?'Waiting for the driver':''
-  if(warning)prompt=warning
+  if(warning&&!transfer&&!ride&&(!stop||obstruction))prompt=warning
   if(watch)prompt='<kbd>'+action+'</kbd> Watch Last Ferry'
   const line=$('#line')
   line.hidden=!aboard&&!waiting

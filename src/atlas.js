@@ -1,9 +1,7 @@
 import './atlas.css'
-import {cableStops} from './cable-line.js'
-import {atDestination,directions,driveLine,instruction,landmarks,sights,walkLine,waypoint} from './navigation.js'
+import {atDestination,directions,driveLine,instruction,landmarks,platforms,sights,walkLine,waypoint} from './navigation.js'
 import {parkingSpots} from './vehicle-directory.js'
 
-const platforms=cableStops.map(s=>({...s,x:-1.28}))
 const layers=['places','cable','sights','cars']
 const $=id=>document.getElementById(id)
 const distance=m=>Math.round(m)+' m'
@@ -259,7 +257,7 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request,labe
       list.children[i].focus()
     }
   }
-  function tick(p,yaw,ride,time,{onFoot,near,speed,pad,doorsBlocked}){
+  function tick(p,yaw,ride,time,{onFoot,near,speed,pad,doorsBlocked,service}){
     if(ride && active?.id!==undefined && state().cars[active.id]===ride)reset()
     if(!active){
       if(!guidance.hidden&&time>=arrivedUntil)guidance.hidden=true
@@ -275,7 +273,7 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request,labe
     }
     const nearId=active.id!==undefined&&near?state().cars.indexOf(near):undefined
     const blocked=doorsBlocked&&(!!ride||(nearId!==undefined&&active.id===nearId))
-    const arrived=atDestination(route,p,onFoot,nearId,blocked)
+    const arrived=atDestination(route,p,onFoot,nearId,blocked,service)
     const {symbol,text,meters,angle,control,detail}=instruction(route,ride?.a??yaw,speed,blocked)
     const key=control&&(pad?(control==='Space'?'A':'Y'):label(control))
     function showText(selector,value){
@@ -295,9 +293,9 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request,labe
     const remaining=bearing&&meters<1?'< 1 m':distance(meters)
     showText('small',arrived?'Arrived':detail??(bearing||key?remaining+' · '+active.name:remaining))
     guidance.hidden=false
-    // Recheck the selected car during the arrival toast. Passing traffic
-    // can close the last usable door before the player gets in.
-    if(arrived && active.id!==undefined){
+    // Keep checking while the toast is visible. A walker can overshoot
+    // the boarding area or lose a clear door to passing traffic.
+    if(arrived && (active.id!==undefined||active.stop&&!service.tram.riding)){
       if(!arrivedUntil)arrivedUntil=time+3
       if(time>=arrivedUntil)reset()
       return
