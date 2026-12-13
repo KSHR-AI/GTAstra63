@@ -67,6 +67,9 @@ test('a completion must be current, paid once and coupled to the matching memory
   assert.deepEqual(city.snapshot(),paid)
   advance(900)
   assert.equal(city.commit('fares',city.read('fares'),{event:{...old,tick:1260}}),false)
+  for(const pickupTick of [0,1260,1261,-1,1.5,NaN]){
+    assert.equal(city.commit('fares',city.read('fares'),{event:{...old,tick:1260,pickupTick}}),false)
+  }
   assert.ok(fare(4))
   assert.equal(city.cash,180)
 })

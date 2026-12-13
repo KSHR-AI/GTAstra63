@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {installInversion} from './hyde-inversion.js'
 
 const tau=2*Math.PI, {sin,cos}=Math
 const ink=0x102236,jade=0x047874,mint=0x35ffed,ice=0xeafffe,gold=0xffbf55
@@ -28,6 +29,7 @@ export function pulseArt(scene,player,camera){
   const glow=batch(halo,12,new T.MeshBasicMaterial({
     vertexColors:true,transparent:true,depthWrite:false,blending:T.AdditiveBlending,opacity:.47
   }))
+  installInversion(scene,group)
   const basis=new T.Object3D(), part=new T.Object3D(), color=new T.Color()
   const matrix=new T.Matrix4(), hand=new T.Vector3(), axis=new T.Vector3()
   function place(mesh,tint,x,y,z,sx,sy=sx,sz=sx,angle=0,tilt=0){

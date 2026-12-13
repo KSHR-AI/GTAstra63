@@ -7,6 +7,7 @@ import {clearance} from './traffic.js'
 import {stoppedForExit} from './vehicle-motion.js'
 import {directions,instruction} from './navigation.js'
 import {night} from './daylight.js'
+import {installInversion} from './hyde-inversion.js'
 import {sound} from './audio.js'
 
 const {clamp,smoothstep}=MathUtils
@@ -45,7 +46,7 @@ export function validate(data){
     Object.keys(data).length===3&&data.v===1&&styles.includes(data.moth)&&styles.includes(data.crumb)
 }
 
-function makeActor(local){
+function makeActor(local,scene){
   const body=person(local.id)
   // Batch the rig before attaching the cap and recorder as separate materials.
   const batch=installCrowdRenderer([],body)
@@ -88,6 +89,7 @@ function makeActor(local){
     mic.add(lamp)
     arms[0].fore.add(mic)
   }
+  installInversion(scene,body)
   return {body,head,arms,range}
 }
 
@@ -221,7 +223,7 @@ export function nightFares(scene,cars,tram,city=null,draw=cuePanel()){
     const next={...snapshot(),[riderId]:style}
     const amount=(local.goal===pier?26:local.goal===gardens?15:10)+(style==='smooth'?3:0)
     const event={kind:'fare-complete',x:car.p.x,z:car.p.z,tick:Math.round(time*60),
-      vehicleId:cars.indexOf(car),intensity:1,amount,riderId}
+      vehicleId:cars.indexOf(car),intensity:1,amount,riderId,pickupTick:history.pickupTick}
     state='walking'
     if(!city||city.commit('fares',next,{event}))local.last=style
     history=guide=car=null
@@ -253,7 +255,7 @@ export function nightFares(scene,cars,tram,city=null,draw=cuePanel()){
       if(!local)return
       curb=local.curb??sidewalk(local.home,cars)
       if(!curb){local=null;return}
-      if(!actors.has(local.id))actors.set(local.id,makeActor(local))
+      if(!actors.has(local.id))actors.set(local.id,makeActor(local,scene))
       actor=actors.get(local.id)
       scene.add(actor.body)
     }
@@ -297,6 +299,16 @@ export function nightFares(scene,cars,tram,city=null,draw=cuePanel()){
     if(Math.abs(ride.p.z-curb.z)>9||
       Math.abs(ride.p.z-60*Math.round(ride.p.z/60))<11){
       hint='Pull alongside the curb'
+      return
+    }
+    // Don't flash a boarding offer in the short gap between two moving
+    // drivers. Keep checking the full path during the transfer as well.
+    if(cars.some(c=>{
+      if(!c.auto||c.p.x<ride.p.x||c.p.x>curb.x+1.36)return false
+      const dz=c.p.z-ride.p.z,velocity=(c.velocity??c.auto)*Math.cos(c.a)
+      return Math.abs(velocity)>.5&&Math.abs(dz)<3.6+Math.max(0,velocity*Math.sign(dz))
+    })){
+      hint='Wait for traffic  ·  '+local.name
       return
     }
     const route=path(ride,curb,cars,tram)
@@ -364,7 +376,7 @@ export function nightFares(scene,cars,tram,city=null,draw=cuePanel()){
     state='riding'
     action=null
     guide=directions({...local.goal,x:0},true)
-    history={meters:0,direct:distance(car.p,local.goal),rough:false,scenic:false}
+    history={pickupTick:Math.round(time*60),meters:0,direct:distance(car.p,local.goal),rough:false,scenic:false}
     sit(time)
   }
   function rideAlong(dt,time,speed,slide,impact){
@@ -452,7 +464,9 @@ export function nightFares(scene,cars,tram,city=null,draw=cuePanel()){
   }
   return {
     step,restore,snapshot,
-    press(){if(shown&&state==='waiting')request=true},
+    get busy(){return !!car},
+    interrupt(){request=false},
+    press(){if(offer)request=true},
     paint(camera,pad,label='J'){
       if(shown&&hint)camera.updateMatrixWorld()
       const prompt=offer&&hint?(pad?'D-pad ↓':label)+'   '+hint:hint

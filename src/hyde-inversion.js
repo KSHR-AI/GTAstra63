@@ -79,11 +79,11 @@ vec3 throughHyde(vec3 color,vec3 delta){
 
 // Run after the individual material hooks. Reuse the district / bay cloud
 // sampler when present, particularly on the two-probe car paint shader.
-export function installInversion(scene){
+export function installInversion(scene,root=scene){
   const {inversion,cloudField}=scene.userData
   if(!inversion)return
   const materials=new Set()
-  scene.traverse(object=>{
+  root.traverse(object=>{
     if(!object.material)return
     for(const m of [object.material].flat()){
       if(m.fog&&!m.isShaderMaterial)materials.add(m)
@@ -91,6 +91,8 @@ export function installInversion(scene){
   })
   for(const m of materials){
     const compile=m.onBeforeCompile,key=m.customProgramCacheKey()
+    // A late passenger shares clothing with the existing street crowd.
+    if(key.split(':').includes('hyde'))continue
     m.customProgramCacheKey=()=>key+':hyde'
     m.onBeforeCompile=(shader,renderer)=>{
       compile.call(m,shader,renderer)

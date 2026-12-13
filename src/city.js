@@ -1,5 +1,5 @@
 // After Hours shares the simulation clock, the HUD's district boundaries and
-// the existing save slot. No wall-clock rewards or per-frame bookkeeping.
+// a dedicated manual save. No wall-clock rewards or per-frame bookkeeping.
 import {isChinatown} from './jade-layout.js'
 import {atCounter} from './cafe-layout.js'
 import {southPosition} from './south-ridge.js'
@@ -72,6 +72,9 @@ function accepted(e,state,tick,vehicleCount,slot){
   // incident within the same three-second demonstration.
   if(kind==='pulse-burst'&&state.last[kind]!==undefined&&tick-state.last[kind]<180)return false
   if(kind===fare){
+    // A new ride can have exactly the same rider and driving style. Its
+    // pickup must follow the last payout, even after a save and reload.
+    if(e.pickupTick!==undefined&&!whole(e.pickupTick,tick-1,(state.last[fare]??-1)+1))return false
     return slot==='fares'&&whole(e.amount,500,1)&&rider(e.riderId)&&
       (state.last[fare]===undefined||tick-state.last[fare]>=360)&&
       !state.riders.some(r=>r.id===e.riderId&&tick-r.tick<900)
@@ -159,7 +162,10 @@ export function createCity({now,vehicleCount,onIncident,feedback,modules={}}){
     if(event!==undefined&&!accepted(event,state,tick,vehicleCount,slot))return false
     if(slot!==null&&(!slots.includes(slot)||value!==null&&
         (!validModule(slot,value)||modules[slot]?.validate&&!modules[slot].validate(copy(value)))))return false
-    if((cost||event?.kind===fare)&&(!value||JSON.stringify(value)===JSON.stringify(state.modules[slot])))return false
+    if(cost||event?.kind===fare){
+      if(!value)return false
+      if((cost||event.pickupTick===undefined)&&JSON.stringify(value)===JSON.stringify(state.modules[slot]))return false
+    }
     const next={...state,rep:{...state.rep},last:{...state.last},modules:{...state.modules}}
     if(slot!==null){
       if(value===null)delete next.modules[slot]

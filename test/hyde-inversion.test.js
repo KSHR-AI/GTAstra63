@@ -83,6 +83,10 @@ test('profile changes share sky and surface uniforms without replacing prior hoo
   mat.onBeforeCompile=s=>{s.uniforms.prior={value:1}}
   scene.add(new T.Mesh(new T.BoxGeometry(),[mat,mat]))
   installInversion(scene)
+  const late=new T.Mesh(new T.BoxGeometry(),[mat,new T.MeshStandardMaterial()])
+  installInversion(scene,late)
+  assert.equal(mat.customProgramCacheKey().split(':hyde').length,2)
+  assert.ok(late.material[1].customProgramCacheKey().endsWith(':hyde'))
   const shader={...T.ShaderLib.basic,uniforms:{}}
   mat.onBeforeCompile(shader)
   const sky=scene.getObjectByName('Marine sky').material.uniforms

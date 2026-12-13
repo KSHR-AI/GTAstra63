@@ -12,9 +12,10 @@ import {seedDistrict} from '../src/district.js'
 import {createTraffic} from '../src/traffic.js'
 import {createCableLine} from '../src/cable-line.js'
 import {createController} from '../src/settings.js'
+import {createCity} from '../src/city.js'
 
 const dt=1/60
-function setup({accept=true,rep=0,stress=false}={}){
+function setup({accept=true,rep=0,stress=false,integrated=false}={}){
   resetObstacles()
   record(9.2,69.2,.25) // Lombard signal
   night.value=1
@@ -28,14 +29,17 @@ function setup({accept=true,rep=0,stress=false}={}){
     cars.push(c)
     return c
   }
-  seedDistrict({stress,pedestrian(){},addCar})
-  const ride=cars[0],traffic=createTraffic({cars,tram,crowd:[],pose,seed:630})
-  traffic.rebuild({p:ride.p,ride})
-  const city={commit(...args){commits.push(args);return accept},reputation(){return rep}}
+  seedDistrict({stress,south:integrated,pedestrian(){},addCar})
   let message='',tick=0,speed=0
+  const modules={}
+  const city=integrated?createCity({modules,now:()=>tick,vehicleCount:cars.length}):
+    {commit(...args){commits.push(args);return accept},reputation(){return rep}}
+  const ride=cars[0],traffic=createTraffic({cars,tram,crowd:[],pose,seed:630,onIncident:city.emit})
+  traffic.rebuild({p:ride.p,ride})
   const fares=nightFares(scene,cars,tram,city,(who,cam,target,hint,caption)=>{
     message=who?hint+' '+caption:''
   })
+  modules.fares={validate,snapshot:fares.snapshot,restore:fares.restore}
   function step(ticks=1,{driver=ride,busy=false,velocity=0,pad=false,drive=false,brake=false,handbrake=false}={}){
     for(let i=0;i<ticks;i++){
       const time=++tick*dt
@@ -43,11 +47,14 @@ function setup({accept=true,rep=0,stress=false}={}){
       if(drive){
         const motion=slide.step(ride,speed,0,brake?0:1,0,brake,handbrake,0,dt)
         const hit=advanceVehicle(ride,motion,dt,traffic.blocked)
-        if(hit)impact={time,force:hit.force}
+        if(hit){
+          impact={time,force:hit.force}
+          if(integrated&&hit.kind==='car')traffic.deflect(hit,time,ride)
+        }
         speed=motion.speed
         pose(ride)
-        traffic.update({dt,time,ride,transfer:fares.crossing,p:ride.p,camera})
       }else speed=velocity
+      if(drive||integrated)traffic.update({dt,time,ride,transfer:fares.crossing,p:ride.p,camera})
       fares.step(dt,time,driver?.p??ride.p,driver,busy,speed,slide,impact,true)
     }
     fares.paint(camera,pad)
@@ -67,8 +74,71 @@ function setup({accept=true,rep=0,stress=false}={}){
     assert.equal(seated.position.x,.4)
     return greeting
   }
-  return {step,park,board,ride,fares,commits,addCar,cars,scene,get speed(){return speed}}
+  return {step,park,board,ride,fares,commits,addCar,cars,scene,city,get speed(){return speed},get tick(){return tick}}
 }
+
+for(const stress of [false,true])test('Hyde street traffic, two paid Moth rides and a separate Crumb memory with '+(stress?139:85)+' cars',()=>{
+  const game=setup({stress,integrated:true})
+  const {step,board,ride,fares,city,park,cars}=game
+  assert.equal(cars.length,stress?139:85)
+  assert.equal(cars[2].p.x,3.4)
+  assert.equal(cars[8].p.x,3.4)
+  function driveTo(z){
+    for(let i=0;i<1400;i++){
+      const brake=ride.p.z-z<=game.speed**2/48
+      step(1,{drive:true,brake})
+      if(brake&&!game.speed)break
+    }
+    assert.ok(Math.abs(ride.p.z-z)<6,ride.p.z)
+    assert.ok(fares.busy)
+    step(600)
+    assert.ok(!fares.busy&&!fares.crossing)
+  }
+  function curb(){
+    for(let i=0;i<900;i++)if(step().includes('Give'))return
+    assert.fail(step())
+  }
+  step(180,{driver:null,busy:true})
+  curb()
+  fares.press()
+  fares.interrupt()
+  step()
+  assert.equal(fares.busy,false)
+  assert.ok(city.payForward(18,90))
+  assert.match(board(),/Paloma/)
+  assert.equal(city.cash,115)
+  driveTo(-41)
+  assert.equal(city.cash,136)
+  assert.equal(city.reputation(5,-41),8)
+  curb()
+  assert.match(board(),/velvet wheels/)
+  driveTo(-278)
+  assert.equal(city.cash,165)
+  assert.equal(city.snapshot().riders[0].trips,2)
+  const paid=city.snapshot()
+  assert.ok(city.restore(paid,game.tick))
+  park(71.7)
+  curb()
+  assert.match(board(),/velvet wheels/)
+  step(2,{driver:null,busy:true})
+  assert.ok(!fares.busy&&!fares.crossing)
+  assert.deepEqual(city.snapshot(),paid)
+  park(153)
+  curb()
+  assert.match(board(),/sourdough/)
+  driveTo(94)
+  assert.equal(city.cash,181)
+  assert.deepEqual(city.snapshot().modules.fares,{v:1,moth:'smooth',crumb:'smooth'})
+  const both=city.snapshot()
+  assert.equal(city.restore({...both,modules:{fares:{...both.modules.fares,moth:'bad'}}},game.tick),false)
+  assert.deepEqual(city.snapshot(),both)
+  assert.ok(city.restore(undefined,game.tick))
+  assert.equal(city.cash,120)
+  assert.deepEqual(fares.snapshot(),{v:1,moth:null,crumb:null})
+  assert.ok(city.restore(both,game.tick))
+  step(600)
+  assert.deepEqual(city.snapshot(),both)
+})
 
 test('two real drives, single settlement per exit and deterministic recognition',()=>{
   function run(){

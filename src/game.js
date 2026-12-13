@@ -1,7 +1,7 @@
 import './pulse.css'
 import {createPulse} from './pulse.js'
 import {pulsePanel,pulseKey} from './pulse-panel.js'
-import {nightFares} from './night-fares.js'
+import {nightFares,validate as validateFares} from './night-fares.js'
 import './night-fares.css'
 import {southView} from './south-ridge.js'
 import {fieldScope,standAt,viewerPanel} from './lookout.js'
@@ -232,13 +232,14 @@ const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 const tram=createCableLine(), coach=createCableCar()
 if(!touring)scene.add(coach.object)
 const canOpenDoor=createDoorCheck(cars,clearance,tram)
-const fares=nightFares(scene,cars,tram)
 const modules={}
 const city=scripted||recording?null:createCity({
  now:()=>Math.round(time*60),vehicleCount:cars.length,modules,
  onIncident:event=>modules.pursuit?.incident(event),
  feedback:(label,line)=>{local.feedback(label,line);sound('chime')}
 })
+const fares=city?nightFares(scene,cars,tram,city):null
+if(fares)modules.fares={validate:validateFares,snapshot:fares.snapshot,restore:fares.restore}
 const traffic=createTraffic({cars,crowd,pose,seed:trafficSeed,tram,onIncident:city?.emit})
 const walker=createOnFoot(player,ground,p=>
  wall(p.x,p.z,walkRadius)||blocksTram(tram,p,walkRadius)||cars.some(c=>clearance(p,c)<walkCarGap))
@@ -316,7 +317,6 @@ function restore(data,restartTrip=false){
  if(city&&!city.restore(data.city,Math.round(data.time*60)))return false
  local?.clear()
  pulse?.restore()
- fares.restore(null)
  awaitingPassenger=false
  leaveStand()
  leaveCinema()
@@ -379,12 +379,16 @@ function workshop(){
   debris.clear()
  }}
 }
+function saveBlocker(){
+ if(transfer||journey.crossing)return 'Finish boarding or getting out first.'
+ if(fares?.busy)return 'Finish the fare or step out of the car first.'
+}
 const menu=setupSettings({
  workshop,
- shortcuts:city?{KeyI:'Local reputation'}:{},
+ shortcuts:city?{KeyI:'Local reputation',KeyJ:'Offer a lift'}:{},
  enabled:!scripted&&!recording,graphics:graphicsButton,
  onPause:value=>{if(value)refreshOffline();pause(value)},
- save:()=>transfer||journey.crossing?'Finish boarding or getting out first.':writeAfterHours(state()),
+ save:()=>saveBlocker()??writeAfterHours(state()),
  load:restore,slot:()=>afterHoursSave(cars.length,initial),
  reset:()=>restore(initial)
 })
@@ -463,7 +467,8 @@ if(!scripted&&!recording){
  $('#updateGame').onclick=()=>confirm(true)
  $('#later').onclick=()=>confirm(false)
  $('#restartGame').onclick=async()=>{
-  if(transfer||journey.crossing){notice.textContent='Finish boarding or getting out first.';return}
+  const reason=saveBlocker()
+  if(reason){notice.textContent=reason;return}
   if(!stageRestart(state(),BUILD_ID)){
    notice.textContent='Could not keep your position. Allow browser storage and try again.'
    return
@@ -680,7 +685,7 @@ onkeydown=e=>{
  if(command==='KeyG')return graphicsButton.click()
  if(command==='KeyH')document.body.classList.toggle('clean')
  sound('unlock');keys.add(command)
- if(command==='KeyJ')fares.press()
+ if(command==='KeyJ'&&ride&&!transfer)return fares?.press()
  if(command==='KeyE')return interact()
  if(scope.active){
   if(command==='Space')viewer.request()
@@ -708,6 +713,7 @@ let looking=false
 let padReady=false
 function clearInput(){
  pulse?.interrupt()
+ fares?.interrupt()
  padReady=false
  looking=false
  if(!drive)keys.clear()
@@ -829,9 +835,9 @@ function update(dt){
   if(pad?.up||pad?.right)radio?.tune(pad.right)
   if(padReady&&pad?.pulse&&pulse?.state.active)pulse.press()
  }
+ if(padReady&&pad?.down&&ride&&!transfer)fares?.press()
  padReady=!!pad
  if(pad?.cable)cableAction()
- if(pad?.down)fares.press()
  if(pad?.jump)leap()
  if(pad?.rx||pad?.ry){
   yaw+=pad.rx*dt*2.6*settings.sensitivity
@@ -905,8 +911,8 @@ function update(dt){
   awaitingPassenger=!ride&&!transfer&&!tram.riding&&Math.hypot(p.x-startX,p.z-startZ)<.5
   if(awaitingPassenger)tram.dwell=2.5
  }
- traffic.update({dt,time,ride,transfer:transfer??fares.crossing,p,camera,replay})
- fares.step(dt,time,p,ride,transfer||tram.riding,speed,slide,lastImpact,settings.reduced)
+ traffic.update({dt,time,ride,transfer:transfer??fares?.crossing,p,camera,replay})
+ fares?.step(dt,time,p,ride,transfer||tram.riding||journey.crossing,speed,slide,lastImpact,settings.reduced)
  const wasAboard=tram.riding
  const wasCrossing=journey.crossing
  journey.tick(dt,time,ride||transfer||walker.busy)
@@ -1040,7 +1046,7 @@ function frame(now){
    else if(!drive&&!cinema.active){
     atlas.keyLabel(!!pad)
     local?.update(p,!!pad)
-    fares.paint(camera,pad,menu.command('KeyJ')==='KeyJ'?'J':'D-pad ↓')
+    fares?.paint(camera,pad,menu.label('KeyJ'))
     const onFoot=!ride&&!transfer&&!walker.busy
     const near=onFoot&&!tram.riding?nearest():null
     const vehicle=ride||near
