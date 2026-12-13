@@ -7,6 +7,8 @@ import {standAt,stands} from './lookout.js'
 import {atCounter,cafeX,cafeZ} from './cafe-layout.js'
 import {canWatch,houseX,houseZ} from './paloma-layout.js'
 import {cableStops,onRails,platformSide} from './cable-line.js'
+import {obstaclesNear} from './obstacles.js'
+import {walkCarGap,walkRadius} from './on-foot.js'
 
 export const platforms=cableStops.map(stop=>({...stop,x:-1.28,stop,walk:true}))
 
@@ -264,22 +266,47 @@ function walkPath(route,from,points,name,cue){
   return route
 }
 
+// The sideways step to the clear strip can run straight into a tree or
+// post. Pass its nearer end first, allowing for the HUD's 10 cm refresh.
+function joinSidewalk(steps,p,x){
+  let z=p.z
+  for(const prop of obstaclesNear(p.x,z,Math.abs(x-p.x)+walkRadius)){
+    if((prop.x-p.x)*(prop.x-x)>0)continue
+    const gap=prop.halfZ+prop.radius+walkRadius
+    if(Math.abs(z-prop.z)>=gap)continue
+    z=prop.z+(z<prop.z?-1:1)*(gap+.15)
+    steps.push({x:p.x,z})
+    break
+  }
+  steps.push({x,z})
+}
+
 function platformPath(route,p){
   // Approach the nearer side of the coach. The west sidewalk has room
   // to wait behind the signpost, clear of the parked lane.
   const {z}=route.goal,steps=[]
   const across=Math.abs(p.x),side=Math.sign(p.x)
-  if(platformSide(p)<0)route.goal=across>=8
+  // Include walkers just outside the parked row, even on the road lip.
+  const outsideParking=across>=6.6+walkCarGap
+  if(platformSide(p)<0)route.goal=outsideParking
     ? {...route.goal,x:-9.55,z:z+1.5}
     : {...route.goal,x:-4.72}
   if(onRails(p))steps.push({x:route.goal.x,z:p.z})
-  else if(across>=8){
+  else if(outsideParking){
     // Keep to the clear strip past the waterfront bollards and curb
     // fixtures. Cross south of the parked bumper at Lombard Gardens.
-    if(p.z< -285)steps.push({x:side*12,z:-285})
-    else if(across<10&&Math.abs(p.z-z)>6)steps.push({x:side*10.7,z:p.z})
     const crossingZ=z+1.3
-    if((across>=10||steps.length)&&Math.abs(p.z-crossingZ)>.35)steps.push({x:side*10.7,z:crossingZ})
+    const aligned=side<0?Math.abs(p.z-z)<=4.6:Math.abs(p.z-crossingZ)<=.65
+    if(p.z< -285)steps.push({x:side*12,z:-285})
+    else if(!aligned&&(across<10||across>11)){
+      const nearProp=obstaclesNear(p.x,p.z,1.4).length>0
+      // Beside parked bumpers, line up with the crossing before turning
+      // across the row. Don't double back to the sidewalk on a clear curb.
+      if(across<8||across<10&&Math.abs(p.z-z)<=6&&!nearProp)steps.push({x:p.x,z:crossingZ})
+      else if(across<10||nearProp)joinSidewalk(steps,p,side*10.7)
+    }
+    const from=steps.at(-1)??p
+    if((across>=10||steps.length)&&Math.abs(from.z-crossingZ)>.35)steps.push({x:side*10.7,z:crossingZ})
   }else if(p.x>1.6&&p.z<z-5){
     // Pass the starter coupe before angling toward the stop.
     steps.push({x:3.4,z:z-3})
