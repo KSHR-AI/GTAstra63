@@ -7,7 +7,9 @@ export const tiles={
   fascia:i=>[4,128*i+4,760,120],
   blade:i=>[771+85*i,3,79,378],
   poster:i=>[3+128*i,387,122,250],
-  leaf:i=>[260+84*i,388,80,186],
+  leaf:[260,388,80,186],
+  seal:i=>[300+84*i,428],
+  closed:i=>[345,471+52*(i-1),160,46],
   plate:i=>[258+128*(i-1),580,124,58],
   subtitle:i=>[515,387+i*85,506,79],
   stucco:[3,643,506,250],brick:[515,643,506,250],
@@ -97,32 +99,34 @@ function shopMap(){
     label(i?'MERIDIAN':'FERRY',x+64,604,92,'bold 30px serif',cream)
     label('A  P A L O M A  F I L M',x+64,620,92,'bold 8px serif',cream)
   }
-  // Three door leaves and a pair of small transom plates. Reeded glass
-  // on the inactive leaf, a different sign and seal for each business.
+  // Fluted glass on both leaves. The enamel sign hangs from the head
+  // above the handles, so neither the brass stile nor a pull cuts the type.
   rect(256,384,256,256,'#282625')
-  for(let i=0;i<3;i++){
+  panel(260,388,80,145,copper,'#26363d',2)
+  fade(262,390,76,141,'#506067','#141f26')
+  for(let k=0;k<13;k++)rect(263+k*6,391,2,139,'#dbeaf328')
+  for(let k=0;k<8;k++)rect(263,398+k*17,74,2,'#eace9818')
+  panel(260,536,80,38,copper,dark,2)
+  for(let i=1;i<=2;i++){
     const x=258+84*i
-    panel(x+2,388,80,145,copper,'#26363d',2)
-    fade(x+4,390,76,141,'#506067','#141f26')
-    for(let k=0;k<13;k++)rect(x+5+k*6,391,2,139,'#dbeaf328')
-    for(let k=0;k<8;k++)rect(x+5,398+k*17,74,2,'#eace9818')
-    panel(x+2,536,80,38,copper,dark,2)
-    if(!i)continue
-    oval(x+42,436,28,27,copper)
-    oval(x+42,436,26,25,dark)
+    rect(x+2,388,80,80,copper)
+    oval(x+42,428,33,33,copper)
+    oval(x+42,428,31,31,dark)
     if(i===1){
       for(const side of [-1,1])for(let j=-2;j<3;j++)
-        oval(x+42+side*7,434+5*j,3,6,cream,.75*side)
-      rect(x+41,422,2,31,cream)
+        oval(x+42+side*8,426+6*j,4,7,cream,.75*side)
+      rect(x+41,410,2,39,cream)
     }else{
       for(const side of [-1,1]){
-        oval(x+42+side*9,433,13,4,cream,-side*.5)
-        oval(x+42+side*10,437,13,5,dark,-side*.4)
+        oval(x+42+side*11,425,15,5,cream,-side*.5)
+        oval(x+42+side*12,430,15,6,dark,-side*.4)
       }
-      for(let j=-1;j<=1;j++)rect(x+28,449+j*3,28,1,copper)
+      for(let j=-1;j<=1;j++)rect(x+26,443+j*4,32,1,copper)
     }
-    panel(x+9,477,66,25,cream,css(shops[i].paint),1)
-    label(i===1?'Closed':'CLOSED',x+42,495,58,i===1?'italic 17px serif':'bold 13px serif',cream)
+    const top=470+52*(i-1),ink=i===1?'#500e0b':'#fff0be'
+    panel(344,top,162,48,ink,i===1?'#ffefc5':css(shops[i].paint),3)
+    label('CLOSED',425,top+37,144,i===1?'bold 36px serif':'bold 36px Georgia,serif',ink)
+    for(const a of [351,499])oval(a,top+24,1.6,1.6,copper)
     const u=256+128*(i-1)
     panel(u+2,580,124,58,copper,css(shops[i].paint),2)
     label(i===1?'BEACH':'BAY',u+64,611,104,'bold 25px serif',cream)
@@ -255,12 +259,12 @@ function shopMap(){
       for(let j=0;j<4;j++){
         const x=2+j*(bakery?126:127)
         if(bakery){
-          panel(x,300,124,108,'#c8914f','#20332d',3)
+          panel(x,300,124,108,'#c8914f','#12221f',3)
           label(['SUNDAY','DAILY','HOUSE','PASTRY'][j],x+62,323,90,'bold 14px serif',cream)
           rect(x+16,330,92,1,cream)
           for(let row=0;row<3;row++){
             const line=['Brioche   6','Honey rye   8','Fougasse   5','Baguette   4','Country   9','Sesame   7','Olive   8','Walnut   7','Seeded   6','Lemon tart   6','Palmier   3','Almond   5']
-            label(line[j*3+row],x+62,352+row*20,98,'italic 17px serif','#f6ebca')
+            label(line[j*3+row],x+62,352+row*20,104,'bold 17px serif','#fff5d9')
           }
           fade(x,409,124,61,'#d49049','#6e2812')
           for(let n=0;n<90;n++)oval(x+3+rnd()*117,414+rnd()*49,1+rnd(),1,rnd()<.5?'#56231555':'#ffefbd77')
@@ -268,6 +272,38 @@ function shopMap(){
           // loaves use deeper cuts along the curved crown.
           if(j===3){
             for(let k=0;k<5;k++)oval(x+63,417+k*8,28,1.7,'#f5c886',-.09)
+          }else if(j===0){
+            // A palmier rolled in from both sides. Layer caramel and
+            // butter in two spirals that curl into the centre seam.
+            for(const side of [-1,1])for(let k=0;k<165;k++){
+              const a=k*.104,r=14-k*.079
+              const u=x+31+side*(13+r*Math.cos(a))
+              const v=432+r*Math.sin(a)
+              oval(u,v,2.3,2.5,'#783316')
+              oval(u,v-1,1.45,1.7,'#ffca76')
+            }
+            // Egg-washed, lobed crown on a brioche.
+            for(let k=0;k<6;k++){
+              const u=x+93+16*Math.cos(k*Math.PI/3),v=438+16*Math.sin(k*Math.PI/3)
+              oval(u,v,12,11,'#8a360e')
+              oval(u,v-2,10,9,'#ce671c')
+              oval(u-2,v-7,6,2,'#ffda88')
+            }
+            oval(x+93,439,10,11,'#8d3e13')
+            oval(x+93,436,9,9,'#e88e28')
+            oval(x+91,432,5,2,'#ffe6ac')
+          }else if(j===1){
+            // Laminated dough, toasted edges and sliced almonds.
+            for(let k=-4;k<=4;k++){
+              const u=x+62+k*11,v=429+k*k*.74,a=k*.14
+              oval(u,v+4,11,23,'#8c380e',a)
+              oval(u,v+4,9,21,'#db7926',a)
+              oval(u-3,v,3.3,16,'#f3a442',a)
+            }
+            for(let k=0;k<25;k++){
+              const u=x+22+k*31%83,v=420+k*13%25
+              oval(u,v,2,4,'#ffe8b7',k*3.8)
+            }
           }else for(let k=0;k<3;k++){
             const u=x+27+k*33,v=432+k*3
             oval(u,v,7,18,'#8b411b',.62)
@@ -301,8 +337,42 @@ function shopMap(){
       }
       if(bakery){
         rect(0,470,512,42,'#673313')
-        for(let j=0;j<6;j++)for(let k=0;k<26;k++)
-          fade(k*19+(j%2)*9,471+j*6,18,5,'#dda558','#904622')
+        for(let j=0;j<10;j++)for(let k=0;k<14;k++){
+          const x=k*8+(j%2)*4
+          fade(x,471+j*4,8,3.5,'#e0ae67','#713417')
+          rect(x,471+j*4,1,3,'#87431f')
+        }
+        // The end of the wicker strip holds the shorter loaves and tart.
+        rect(104,470,408,42,'#934617')
+        fade(106,472,71,37,'#c37c3a','#65210e')
+        for(let j=0;j<22;j++){
+          const x=110+j*23%61,y=475+j*13%30
+          oval(x,y,3.3,2.2,'#531607',j)
+          oval(x+.4,y-1.6,2.3,1.7,'#e4aa62',j)
+        }
+        fade(179,472,71,37,'#ffca77','#a25018')
+        for(const s of [-1,1])for(let j=0;j<3;j++){
+          const x=214+s*(12+2*j),y=479+10*j
+          oval(x,y,9,3.2,'#fbd996',-s*.47)
+          oval(x,y+1,7.5,2.5,'#69381e',-s*.47)
+        }
+        oval(295,490,39,19,'#ffc839')
+        oval(295,490,34,16,'#ffe560')
+        for(let k=0;k<10;k++){
+          const a=k*Math.PI/5,u=295+28*Math.sin(a),v=490+13*Math.cos(a)
+          oval(u,v,6,4,'#fff9d9')
+        }
+        for(const u of [289,299])oval(u,489,6,4,'#a02913')
+        oval(302,484,7,2,'#538239',-.49)
+        for(const x of [341,427]){
+          fade(x,472,80,38,'#ce8138',x===341?'#733413':'#a4541c')
+          if(x===341){
+            for(let k=0;k<13;k++)oval(x+6+k*21%68,477+k*9%27,3,2,'#483318',k)
+            for(let k=0;k<3;k++)oval(x+16+k*22,489,2,13,'#ffe0a6',.59)
+          }else{
+            for(let k=0;k<58;k++)oval(x+4+k*43%72,475+k*11%32,1.7,1,'#ffdc89',k)
+          }
+        }
       }
       continue
     }else{
@@ -438,6 +508,9 @@ export function shopMaterial(environment){
           }else if(px.y<640.){
             // Framed one-sheets and brass seals.
             float strength=px.x<256.?.97:.47+.68*smoothstep(.16,.58,paint.g);
+            // Keep a little spill on the pale bakery sign. Tern's gold
+            // letters on green enamel take the same light as its seal.
+            if(px.x>343. && px.y>469. && px.y<519.)strength*=.32;
             outgoingLight+=windowNight*paint*vec3(1.,.879,.686)*strength;
           }else if(px.y>896. && px.x<512.){
             float vignette=smoothstep(.0,.13,min(fract(px.y/128.),1.-fract(px.y/128.)));

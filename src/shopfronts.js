@@ -28,7 +28,11 @@ function batch(){
     tint.set(paint).multiplyScalar(light)
     const [x,y,w,h]=tile,l=x/1024,r=(x+w)/1024,t=1-y/2048,f=1-(y+h)/2048
     positions.push(...a,...b,...c)
-    uv.push(l,f,r,f,r,t)
+    // A triangular sector of a round seal or pastry carries its three
+    // texture coordinates directly in atlas pixels.
+    if(tile.length===6){
+      for(let i=0;i<6;i+=2)uv.push(tile[i]/1024,1-tile[i+1]/2048)
+    }else uv.push(l,f,r,f,r,t)
     indices.push(n,n+1,n+2)
     if(d){
       positions.push(...d)
@@ -104,8 +108,25 @@ function entrance(g,fine,face,index){
   // The Paloma has an open passage and articulated glass leaves.
   if(index!==0){
     panel(g,-w,w,-3,3.35,-.38,shade)
-    panel(g,-1,0,.125,2.45,-.37,white,tiles.leaf(index))
-    panel(g,0,1,.125,2.45,-.37,white,tiles.leaf(0))
+    panel(g,-1,0,.125,2.45,-.37,white,tiles.leaf)
+    panel(g,0,1,.125,2.45,-.37,white,tiles.leaf)
+    // Seal the left leaf. Hang the enamel plate from the right leaf's
+    // own rail, high enough to clear its pull and short of the centre stile.
+    const [cx,cy]=tiles.seal(index)
+    const edge=i=>{
+      const a=i*Math.PI/8,x=Math.cos(a),y=Math.sin(a)
+      return {p:face.point(-.51+x*.312,1.754+y*.312,-.363),uv:[cx+x*33,cy-y*33]}
+    }
+    for(let i=0;i<16;i++){
+      const a=edge(i),b=edge(i+1)
+      g.face(a.p,b.p,face.point(-.51,1.754,-.363),null,white,[...a.uv,...b.uv,cx,cy])
+    }
+    box(g,.495,1.55,.84,.363,.035,-.332,bronze)
+    panel(g,.086,.904,1.56,1.903,-.328,white,tiles.closed(index),index===1?1.72:1.03)
+    for(const u of [.198,.792]){
+      box(g,u,2.335,.044,.044,.034,-.337,brass)
+      panel(g,u-.008,u+.008,1.911,2.343,-.351,brass)
+    }
   }
   box(g,0,-3,width,3.12,.64,.21,0x867868,tiles.stucco)
   box(g,0,.10,width-.08,.023,.49,.12,0xe4d5bc,tiles.mosaic)
@@ -188,38 +209,127 @@ function showcase(g,fine,face,index,right,k,l,r,sill){
       panel(stock,u-.026,u+.026,deck,deck+.34,-.38,brass)
     }
     const tray=x+(slot%2?-.86:.83)
-    // Revolve a scored crust around an oval footprint. Each course
-    // follows its own slice of the texture so the top stays in register.
-    function loaf(u,base,w,h,lean,seed){
-      const neck=h>.5?.96:.84
-      const slice=swatch(4+126*seed,412,121,54)
-      const p=(i,v,r)=>{
-        const a=i*Math.PI/4
-        return point(u+lean*v-w*r*Math.cos(a),base+h*v,-.326+w*.88*r*Math.sin(a))
-      }
-      for(let j=0;j<8;j++){
-        const strip=(y,height)=>[slice[0]+j%4*30,slice[1]+y,30,height]
-        stock.face(p(j,0,.73),p(j+1,0,.73),p(j+1,.45,1),p(j,.45,1),white,strip(30,24))
-        stock.face(p(j,.45,1),p(j+1,.45,1),p(j+1,neck,.71),p(j,neck,.71),white,strip(6,24))
-        stock.face(p(j,neck,.71),p(j+1,neck,.71),p(j,1,0),null,0xe9ac59)
+    // A low polygonal crust sits on the tray. A fan of triangles follows
+    // the rise of the top with a single continuous painted glaze.
+    const roll=[[-.65,0],[.61,0],[.96,.21],[1,.55],[.70,.86],[.11,1],[-.56,.92],[-1,.56],[-.96,.2]]
+    const heart=[[-.12,0],[.1,0],[.87,.48],[1,.79],[.69,1],[.27,.96],[0,.73],[-.28,.97],[-.7,.99],[-1,.76],[-.79,.47]]
+    const crescent=[[-1,.12],[-.73,0],[.04,.18],[.76,0],[1,.16],[.87,.55],[.39,.94],[-.13,1],[-.72,.74]]
+    const pastry={
+      palmier:[5,412,57,54,heart],brioche:[66,412,57,54],
+      almond:[131,412,119,54,crescent],rye:[257,412,119,54],
+      olive:[344,473,74,34],seed:[430,473,74,34],
+      walnut:[108,473,67,34],fougasse:[181,473,67,34]
+    }
+    function crust(batch,kind,edge,hub){
+      const [l,t,width,height,shape=roll]=pastry[kind]
+      const uv=([a,b])=>[512+l+width*(a+1)*.5,1024+t+height*(1-b)]
+      const crest=[.045,.45]
+      for(const [i,a] of shape.entries()){
+        const b=shape[(i+1)%shape.length]
+        const left=edge(a),right=edge(b)
+        batch.face(left,right,hub,null,white,[...uv(a),...uv(b),...uv(crest)])
+        batch.face(left,edge(a,true),edge(b,true),right,kind==='rye'?0x98401e:0xcc742a,undefined,i%2?.79:.98)
       }
     }
-    if(slot===0 || slot===2){
-      // Lean long loaves against the high sides of a wicker basket.
-      for(let j=-1;j<=1;j++)loaf(tray+j*.202,deck,.091,.928-.07*j*j-.059*j,j*.119,3)
-      box(room,tray,deck,.968,.39,.044,-.097,oak)
-      for(const s of [-1,1]){
-        const u=tray+s*.484,a=s===1?-.121:-.548,b=s===1?-.548:-.121
-        stock.face(point(u,deck,a),point(u,deck,b),point(u,deck+.39,b),point(u,deck+.39,a),oak)
+    function bake(batch,kind,u,y,z,w,h,depth,lean=0){
+      const edge=([a,b],rear)=>point(u+a*w*.5+lean*b,y+h*b*(rear?.81:1),z-depth*(rear?1:.13+.51*b))
+      crust(batch,kind,edge,point(u+lean*.45+w*.022,y+h*.45,z))
+    }
+    // A shallow fluted shell, lemon filling, piped meringue and fruit.
+    function tart(u,y,z,w,side){
+      const p=(i,scale,lift=0)=>point(u+scale*w*Math.cos(i*Math.PI/4),y+lift,z-scale*w*.68*Math.sin(i*Math.PI/4))
+      const uv=i=>[807+37*Math.cos(i*Math.PI/4),1514-16*Math.sin(i*Math.PI/4)]
+      for(let i=0;i<8;i++){
+        const rim=j=>p(j,1,.105+.034*Math.sin(j*Math.PI/4))
+        stock.face(p(i,.81),p(i+1,.81),rim(i+1),rim(i),i%2?0xac5317:0xe59b43)
+        stock.face(rim(i),rim(i+1),point(u,y+.14,z),null,white,[...uv(i),...uv(i+1),807,1514])
+        stock.face(p(i,.78,.092),p(i+1,.78,.092),point(u-side*.023,y+.185,z),null,0xf7bd32)
+        const cream=j=>p(j,j%2?.32:.43,.186)
+        stock.face(p(i,.54,.112),p(i+1,.54,.112),cream(i+1),cream(i),0xedd7ad)
+        stock.face(cream(i),cream(i+1),point(u+side*.024,y+.248,z),null,0xf9e4c4)
       }
-      panel(stock,tray-.47,tray+.47,deck+.012,deck+.378,-.089,white,swatch(5,474,302,32))
-      box(stock,tray,deck+.371,.994,.031,.071,-.084,walnut)
+      const berry=j=>point(u+side*.066+.047*Math.cos(j*2*Math.PI/5),y+.21,z+.044+.043*Math.sin(j*2*Math.PI/5))
+      for(let j=0;j<5;j++){
+        stock.face(berry(j),berry(j+1),point(u+side*.046,y+.136,z+.024),null,0x761325)
+        stock.face(berry(j+1),berry(j),point(u+side*.067,y+.252,z+.045),null,0xbb1721)
+      }
+    }
+    // The china sits just ahead of the board feet. Keep the low pastries
+    // beneath the last menu line even when viewed from the uphill end.
+    const tasting=[['brioche','rye'],['seed','rye','seed'],['olive','walnut'],['almond','almond']][slot]
+    box(room,sign,deck,.998,.042,.271,-.086,0xfff0d6)
+    for(const [j,kind] of tasting.entries()){
+      const n=tasting.length,u=sign+(j-(n-1)*.5)*.924/n
+      bake(room,kind,u,deck+.042,-.103-.022*j,.854/n,.161+.023*((slot+j)%3),.189,.018-j*.024)
+    }
+    // The loaves lean away from each other. Shorter baskets
+    // leave room for a whole loaf on a cutting board.
+    if(slot===1 || slot===2){
+      const dir=slot===1?-1:1,basket=tray+dir*.218
+      const loaf=(u,w,h,lean,seed)=>{
+        const slice=seed===2?swatch(430,473,74,34):swatch(382,412,121,54)
+        const p=(i,v,r)=>{
+          const a=i*Math.PI/4
+          return point(u+lean*v-w*r*Math.cos(a),deck+h*v,-.326+w*.88*r*Math.sin(a))
+        }
+        for(let j=0;j<8;j++){
+          const strip=(v,h)=>[slice[0]+j%4*slice[2]/4,slice[1]+v*slice[3]/54,slice[2]/4,h*slice[3]/54]
+          stock.face(p(j,0,.73),p(j+1,0,.73),p(j+1,.45,1),p(j,.45,1),white,strip(30,24))
+          stock.face(p(j,.45,1),p(j+1,.45,1),p(j+1,.92,.79),p(j,.92,.79),white,strip(6,24))
+          stock.face(p(j,.92,.79),p(j+1,.92,.79),p(j,1,0),null,0xe9ac59)
+        }
+      }
+      loaf(basket-dir*.139,.104,slot===1?.99:.736,-dir*.058,slot===1?3:2)
+      loaf(basket+dir*.137,slot===1?.095:.131,slot===1?.848:.869,dir*.06,3)
+      const l=basket-.384,r=basket+.384
+      panel(room,l,r,deck,deck+.343,-.092,oak)
+      panel(room,l,r,deck,deck+.343,-.531,walnut)
+      room.face(point(l,deck,-.531),point(l,deck,-.092),point(l,deck+.343,-.092),point(l,deck+.343,-.531),oak)
+      room.face(point(r,deck,-.092),point(r,deck,-.531),point(r,deck+.343,-.531),point(r,deck+.343,-.092),oak)
+      room.face(point(l,deck+.245,-.092),point(r,deck+.245,-.092),
+        point(r,deck+.245,-.531),point(l,deck+.245,-.531),0x402113)
+      panel(stock,l+.008,r-.008,deck+.01,deck+.329,-.088,white,swatch(4,474,95,32))
+      box(stock,basket,deck+.326,.783,.032,.072,-.082,walnut)
+      const board=tray-dir*.462
+      box(room,board,deck,.539,.079,.47,-.098,oak)
+      bake(stock,slot===2?'seed':'rye',board,deck+.079,-.13,.502,.307,.385)
     }else{
-      box(room,tray,deck,1.32,.13,.454,-.098,oak)
-      panel(stock,tray-.64,tray+.64,deck+.012,deck+.117,-.089,white,swatch(5,474,498,32))
-      for(let i=0;i<3;i++){
-        const u=tray+(i-1)*.42
-        loaf(u,deck+.13,.193-.015*((i+slot)%2),.225+.017*i,.014,i)
+      // Turned-up back tier on brass risers. The short front row leaves
+      // clear sight of the laminated hearts and the twisted Sunday rolls.
+      const sweets=slot===3
+      box(room,tray,deck,1.395,.099,.536,-.078,walnut)
+      box(stock,tray,deck+.099,1.401,.031,.535,-.08,0xb47e4b)
+      const shelf=deck+(sweets?.428:.371)
+      const pitch=sweets?.762:0
+      for(const s of [-1,1])box(room,tray+s*.467,deck+.13,.04,shelf-deck-.13+pitch*.29,.04,-.452,brass)
+      if(sweets){
+        // Lay each palmier on the same inclined plane as its support.
+        // Rotate the smaller one sideways and catch both with a rolled lip.
+        const plate=(u,v,h=0)=>point(tray+u,shelf+pitch*v+h,-.182-v)
+        const l=-.588,r=.588,d=.428,t=.044
+        room.face(plate(l,0,t),plate(r,0,t),plate(r,d,t),plate(l,d,t),0xffe4b7)
+        room.face(plate(l,d),plate(r,d),plate(r,0),plate(l,0),walnut)
+        room.face(plate(l,0),plate(r,0),plate(r,0,t),plate(l,0,t),0xd9a46b)
+        room.face(plate(l,d),plate(l,0),plate(l,0,t),plate(l,d,t),oak)
+        room.face(plate(r,0),plate(r,d),plate(r,d,t),plate(r,0,t),oak)
+        box(room,tray,shelf+.032,1.19,.046,.024,-.166,brass)
+        function palmier(u,w,angle){
+          const c=Math.cos(angle),s=Math.sin(angle)
+          const edge=([a,b],bottom)=>{
+            const x=a*w*.5,v=(b-.5)*w*.745
+            return plate(u+x*c-v*s,.214+x*s+v*c,t+(bottom?0:.052))
+          }
+          crust(stock,'palmier',edge,plate(u,.214,t+.094))
+        }
+        palmier(-.274,.357,-1.148)
+        palmier(.203,.463,.13)
+        for(const s of [-1,1])tart(tray+s*.338,deck+.13,-.285,.247+.029*s,-s)
+      }else{
+        box(room,tray,shelf,1.176,.044,.256,-.34,0xf3d199)
+        for(const s of [-1,1])
+          bake(stock,'brioche',tray+s*.242,shelf+.044,-.369,.416,.26+.022*s,.202,.012*s)
+        bake(stock,'rye',tray-.319,deck+.13,-.125,.595,.209,.292)
+        bake(stock,'fougasse',tray+.347,deck+.13,-.14,.512,.176,.278,.04)
       }
     }
   }else{
