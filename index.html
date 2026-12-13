@@ -120,6 +120,13 @@ addEventListener('error', event => {
       <div class="actions"><button id="restartGame">Restart and update</button><button id="later">Later</button></div>
     </div>
   </div>
+  <details class="fieldGuide" id="quickStart">
+    <summary>Quick Start · After Hours</summary>
+    <p><b>Take a drive.</b> At Russian Hill, enter the gold coupe with <b data-key="KeyE">E</b> or Y. Drive with the arrow keys or left stick and triggers. Brake with <b data-key="Space">Space</b> or A.</p>
+    <p><b>Offer a lift.</b> Choose Night below. Stay parked until you see “Give Moth a lift”. Press <b data-key="KeyJ">J</b> or D-pad ↓, wait for boarding and stop at the rider’s destination.</p>
+    <p><b>Explore.</b> Press <b data-key="KeyI">I</b> or R3 for pickups, marked cars and the garage. Choose a route with Enter or A. Stop inside Motorworks and press <b data-key="KeyU">U</b> or D-pad ←.</p>
+    <p><b>Keep your trip.</b> Pause and choose Save game. Next time, choose Load save.</p>
+  </details>
   <div class="preferences">
     <div id="pack" hidden>Local copy <output aria-live="polite"></output></div>
     <div>Graphics <button id="quality">Max</button></div>
@@ -164,6 +171,12 @@ addEventListener('error', event => {
     <label>Camera sensitivity<input id="sensitivity" type="range" min=".25" max="2" step=".05"><output></output></label>
     <label>Reduced camera motion<input id="reduced" type="checkbox"></label>
   </div>
+  <details class="fieldGuide" id="whatsNew">
+    <summary>What’s new in After Hours</summary>
+    <p>Meet regulars on the night shift, earn tips and give your car a new finish at Lombard Motorworks. Try Coast weather to see the fog roll inland.</p>
+    <p>Parked cars react to impacts. Claiming a marked car can start a pursuit. On foot, open the After Hours guide to find Pulse, a lantern game.</p>
+    <p>The guide now routes you to activities. Rider directions take priority during a fare. You can use a controller in pause, and After Hours keeps its own manual save.</p>
+  </details>
   <details><summary>Keyboard and controller</summary>
     <div id="bindings"></div>
     <button id="defaults">Reset keys</button>

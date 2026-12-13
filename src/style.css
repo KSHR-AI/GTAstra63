@@ -171,6 +171,15 @@ dialog kbd{float:right;margin:-2px 0}
  #paceButtons button{padding:7px}
  :is(#conditions,#lighting,#perspective){flex-wrap:wrap}
 }
+.fieldGuide summary{padding:12px 0;color:var(--accent)}
+.fieldGuide[open] summary{margin-bottom:8px}
+.fieldGuide p{margin:0 0 10px;color:#d7e3ec;font-weight:400}
+.fieldGuide b{color:#fff}
+#settings.padFocus .fieldGuide[open] summary{scroll-margin-bottom:min(42vh,192px)}
+@media(max-height:540px){
+ .fieldGuide summary{padding:8px 0}
+ .fieldGuide p{font-size:12px;line-height:1.35;margin-bottom:7px}
+}
 details{border-top:1px solid #fff2}
 summary{padding:17px 0 4px;cursor:pointer}
 #bindings{font-size:12px;margin:12px 0}

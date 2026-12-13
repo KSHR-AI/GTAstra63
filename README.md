@@ -8,6 +8,10 @@ The production server delivers static files. All simulation, drawing, audio, sav
 
 For a copy you can open from disk, run `npm run portable`. Copy `dist/Grand Theft Astra 6.3.html` and the optional `dist/Astra Performance.html` to the same folder on either computer. Open the game directly in Chrome. This file includes the game, styles and dependency notice. It needs no server or prior online launch. File storage depends on browser permissions. Keep the file in the same place to retain local saves. The web version has its own separate saves.
 
+## Quick Start
+
+Open **Pause → Quick Start · After Hours** with **Esc** or **Menu**. The in-game card shows your current keys alongside the controller buttons. It walks you through the first drive, an optional lift from Russian Hill, a visit to Motorworks and saving your trip. **What’s new in After Hours** is in the same menu. Both are available offline.
+
 ## Free roam
 
 Press **C** on foot or choose **Esc → Walking view → First person** to [walk down Hyde at sunset](http://127.0.0.1:4173/?camera=first&light=cycle&hour=17.45&rate=1). Swipe with two fingers on the trackpad or drag with the right mouse button to look around. Look down at the cable rails while you sidestep or back up. Press **E** beside the coupe to follow your hand through the door and settle into the driver's seat. You can swipe to look out of the side windows too.

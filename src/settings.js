@@ -56,6 +56,7 @@ export function setupSettings({workshop,onPause,save,load,reset,slot,graphics,en
     $('perspective').querySelector('kbd').textContent=label('KeyC')
     $('lighting').querySelector('kbd').textContent=label('KeyN')
     $('conditions').querySelector('kbd').textContent=label('KeyV')
+    for(const key of $('quickStart').querySelectorAll('[data-key]'))key.textContent=label(key.dataset.key)
     for(const button of $('bindings').querySelectorAll('button')){
       const code=button.dataset.code
       button.querySelector('kbd').textContent=assign===code?'Press a key':label(code)
