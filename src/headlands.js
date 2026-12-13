@@ -1,3 +1,4 @@
+import {alcatraz} from './north-bay.js'
 import * as T from 'three'
 
 // Shared vertices soften the ridge lighting. The shore, scrub and dry grass
@@ -159,7 +160,7 @@ export function headlands(box,windowLight=()=>{}){
       shelf(x+reach*c-along*s,-1,z+reach*s+along*c,w,w*.67,h,strike,true)
     }
   }
-  const crowns=vertices.length/3
+  const crowns=alcatraz(vertex,indices,vertices.length/3,box,windowLight)
   for(const [i,[x,y,z,saddle]] of trees.entries()){
     if(i===villageStart)seed=666649363
     // Omit the hidden downslope behind the two northern ridgelines.

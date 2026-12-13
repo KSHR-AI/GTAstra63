@@ -546,6 +546,8 @@ function marineHaze(scene, options, kind) {
         outgoingLight*=mix(vec3(1.),understory*(.47+1.09*shoots),nearRange);
         outgoingLight+=nearRange*vec3(.011,.017,.017)*(1.-night);
         vec3 stoneTone=vec3(.113,.095,.079)*(.19+1.44*crown+.74*shaft);
+        // Preserve the pale, salt-weathered outcrops in the steep rock mix.
+        stoneTone*=1.+2.5*smoothstep(.48,.86,diffuseColor.b);
         outgoingLight=mix(outgoingLight,stoneTone*(1.-.91*night),stone*.83);
         float moonSlope=mix(-slopeNormal.x,dot(slopeNormal.xz,sun.xz),cycleMix);
         float rim=smoothstep(.23,.83,slopeNormal.y+.55*moonSlope);
