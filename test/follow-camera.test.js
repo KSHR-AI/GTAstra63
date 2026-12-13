@@ -326,3 +326,56 @@ test('a stationary wall correction leaves clear and genuinely blocked paths alon
   step({yaw:Math.PI,turning:false})
   assert.ok(camera.position.z>393.4)
 })
+
+test('turning across the centered boom cutoff and back keeps the street in view',()=>{
+  const dt=1/60, probe=new Vector3()
+  for(const [x,parallel] of [[-13.56,Math.PI],[13.56,0]])
+  for(const sign of [-1,1])for(const f of [0,1])for(const reduced of [false,true]){
+    const {camera,tracker,player,step}=crest()
+    const p=player.position.copy(position(x,395))
+    player.userData={}
+    player.rotation={}
+    const walker=createOnFoot(player,ground,p=>wall(p.x,p.z,walkRadius))
+    tracker.reset()
+    step({yaw:parallel,reduced})
+    const previous=camera.position.clone()
+    let down=-Math.asin(camera.getWorldDirection(probe).y)
+    // Hold each look key for twelve ticks, including the two-tick tap
+    // that first puts the full centered boom through the facade.
+    for(let i=-14;i<=60;i++){
+      const yaw=parallel+sign*2.2*dt*Math.max(0,Math.min(i,24-i))
+      const speed=walker.step(dt,{yaw,f,r:0,walk:true})
+      step({speed,yaw,turning:i>0&&i<=24})
+      const lens=camera.position, angle=-Math.asin(camera.getWorldDirection(probe).y)
+      assert.ok(lens.distanceTo(previous)<.25 && Math.abs(angle-down)<.035)
+      assert.ok(angle<.4 && !wall(lens.x,lens.z,.22))
+      for(const h of [0,1.83]){
+        probe.set(p.x,p.y+h,p.z).project(camera)
+        assert.ok(Math.abs(probe.x)<1 && Math.abs(probe.y)<1 && Math.abs(probe.z)<1)
+      }
+      for(let j=0;j<=32;j++){
+        probe.copy(p).lerp(lens,j/32)
+        assert.ok(!wall(probe.x,probe.z,.2,0,probe.y))
+      }
+      previous.copy(lens)
+      down=angle
+    }
+  }
+})
+
+test('a slow turn into a rear wall still reaches the ordinary retracted view',()=>{
+  const {camera,tracker,player,step}=crest()
+  player.position.copy(position(-13.56,395))
+  tracker.reset()
+  step({yaw:Math.PI})
+  const previous=camera.position.clone()
+  for(let i=1;i<=45;i++){
+    step({yaw:Math.PI-i*Math.PI/90,turning:true})
+    assert.ok(!wall(camera.position.x,camera.position.z,.22))
+    assert.ok(previous.distanceTo(camera.position)<.25)
+    previous.copy(camera.position)
+  }
+  tracker.reset()
+  step({yaw:Math.PI/2,turning:false})
+  assert.ok(previous.distanceTo(camera.position)<.02)
+})
