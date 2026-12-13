@@ -179,8 +179,13 @@ export function streetGeometry(parks,south=false) {
         })
       }
       grid('gutter',[-width,0],run,(inset,t)=>[...point(inset,t),channel,t,inset])
-      const [x,z]=point(-.23,center+side*15)
-      rect('drain',x,z,along ? .76 : .38,along ? .38 : .76,.009,true)
+      // Keep the short slots transverse on both street axes. Use the
+      // same grade stations as the adjacent channel, including Juniper.
+      const start=center+side*15-.38
+      const cuts=along?crossCuts:rows
+      grid('drain',[-.41,-.03],cuts(start,start+.76),(inset,t)=>[
+        ...point(inset,t),.009,(inset+.41)/.38,(t-start)/.76
+      ])
     }
   }
 
@@ -342,18 +347,18 @@ export function streetGeometry(parks,south=false) {
       })
     rect('patch',-4.86,71.4,1.18,5.7,.004,true)
     // A narrower recessed cable channel lies between two polished rail heads.
-    // Keep the bottom of the recess above the crossing paint.
+    // The crossing film breaks back from the lip of each groove.
     const trackRows=gradeCuts(-282,280)
     for(const side of [-1,1]) for(const x of [2.25,3,3.75]) {
       if(x===3) {
         grid('rail',[-1,-.39,-.32,.32,.39,1],trackRows,(u,z)=>
-          [side*x+u*.062,z,Math.abs(u)<.39 ? .009 : Math.abs(u)===1 ? .011 : .014,u*.5+.5,z/12])
+          [side*x+u*.062,z,Math.abs(u)<.39 ? .005 : Math.abs(u)===1 ? .009 : .012,u*.5+.5,z/12])
       } else {
         const inside=side*Math.sign(3-x)
         // A rounded rail crown breaks up the reflection. The running line
         // and the cable channel retain the original track gauge.
         const crown=[[-.08,.009,.0],[-.039,.013,.14],[0,.014,.26],[.017,.012,.31],
-          [.024,.009,.37],[.056,.009,.64],[.08,.012,.98]]
+          [.024,.005,.37],[.056,.005,.64],[.08,.011,.98]]
         grid('rail',crown,trackRows,([d,h,u],z)=>[side*x+inside*d,z,h,u,z/12])
       }
     }

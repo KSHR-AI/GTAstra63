@@ -33,10 +33,10 @@ function repairs(ctx,size,random){
       x=u
       z=v
     }
-    ctx.lineWidth=width*3.6
+    ctx.lineWidth=width*(filled?2.5:1.3)
     ctx.strokeStyle='#60594f46'
     ctx.stroke()
-    ctx.lineWidth=width
+    ctx.lineWidth=width*(filled ? .79 : .46)
     ctx.strokeStyle=filled?'#29272aec':'#19181afa'
     ctx.stroke()
   }
@@ -90,6 +90,63 @@ function scuffs(ctx,size,random){
   ctx.restore()
 }
 
+// Fatigue near turning tyres and cross-street joints. The trunk winds
+// slowly, while each twig narrows and steps across the aggregate. Bake
+// into the same filtered block as the paint mask, before adding grain.
+function fatigue(ctx,scale){
+  let seed=7516
+  const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
+  function split(x,z,heading,length,width,depth){
+    const count=Math.ceil(length/.08)
+    const forks=[]
+    let angle=heading
+    for(let n=0;n<count;n++){
+      angle+=.22*(heading-angle)+.61*(rand()-.5)
+      const step=angle+1.32*(rand()-.5)
+      const u=x+.08*Math.cos(step),v=z+.08*Math.sin(step)
+      const w=width*(1-.71*n/count)*(.7+.58*rand())
+      ctx.beginPath()
+      ctx.moveTo(x,z)
+      ctx.lineTo(u,v)
+      ctx.lineWidth=w*3.3
+      ctx.strokeStyle='#58463436'
+      ctx.stroke()
+      ctx.lineWidth=w
+      ctx.strokeStyle='#2c2928d8'
+      ctx.stroke()
+      if(depth && n>1 && n%6===2){
+        forks.push([u,v,angle+(rand()<.5?-1:1)*(.66+rand()*.75),
+          length*(.14+.24*rand()),width*.52,depth-1])
+      }
+      x=u
+      z=v
+    }
+    for(const fork of forks)split(...fork)
+  }
+  ctx.save()
+  ctx.translate(30*scale,30*scale)
+  ctx.scale(scale,-scale)
+  for(const sign of [-1,1]){
+    // Crossing traffic loads the approaches from both directions.
+    split(-2.1*sign,sign*3.75,sign>0 ? .38 : 3.6,4.1,.032,2)
+    split(3.75*sign,-2.1*sign,sign>0 ? .91 : 4.27,2.7,.027,2)
+    // Shorter runs at the wheel line and the edge of the parking strip.
+    for(const along of [12,21]){
+      split(2.1*sign,along*sign,sign*1.4,1.87,.022,1)
+      split(-along*sign,5.7*sign,sign>0 ? -.3 : 2.81,2.32,.023,1)
+    }
+  }
+  // At the edge of each junction, short transverse splits propagate
+  // from the crossing towards the turning arc. Vary their direction
+  // and length separately so they do not read as another stop line.
+  for(let side=0;side<4;side++){
+    const turn=side%2 ? -1 : 1
+    split(7.8,turn*(.65+rand()),Math.PI-turn*(.45+.6*rand()),2+rand()*1.4,.024,2)
+    ctx.rotate(Math.PI/2)
+  }
+  ctx.restore()
+}
+
 // Bake wheel paths and gutter grime into a single city block of road.
 function roadWear(ctx,size,random){
   const scale=size/60
@@ -123,7 +180,7 @@ function roadWear(ctx,size,random){
           const x=lane+offset
           const rubber=ctx.createLinearGradient(x-width,0,x+width,0)
           rubber.addColorStop(0,'#211e1c00')
-          rubber.addColorStop(.5,'#211e1c17')
+          rubber.addColorStop(.5,'#211e1c14')
           rubber.addColorStop(1,'#211e1c00')
           ctx.globalAlpha=.85-Math.abs(offset)*1.38
           ctx.fillStyle=rubber
@@ -145,6 +202,31 @@ function roadWear(ctx,size,random){
       }
     }
     ctx.rotate(Math.PI/2)
+  }
+  ctx.restore()
+
+  // Broad tyre sweeps through the turn. Many overlapping passes leave
+  // a soft, burnished band, with just a few visible ribs from braking.
+  ctx.save()
+  ctx.translate(size/2,size/2)
+  ctx.scale(scale,-scale)
+  for(const sign of [-1,1]){
+    for(const offset of [-.8,.8]){
+      const tyre=ctx.createLinearGradient(0,-10,0,6)
+      tyre.addColorStop(0,'#31282100')
+      tyre.addColorStop(.35,'#31282109')
+      tyre.addColorStop(.72,'#31282106')
+      tyre.addColorStop(1,'#31282100')
+      ctx.strokeStyle=tyre
+      for(let pass=-5;pass<=5;pass++){
+        const x=sign*(3+offset+.077*pass)
+        ctx.beginPath()
+        ctx.moveTo(x,-12*sign)
+        ctx.bezierCurveTo(x,-1*sign,-1*sign,x,-13*sign,x)
+        ctx.lineWidth=.45-.034*Math.abs(pass)
+        ctx.stroke()
+      }
+    }
   }
   ctx.restore()
 
@@ -180,21 +262,21 @@ function roadWear(ctx,size,random){
     ctx.moveTo(x,y)
     let branch
     for(let j=0;j<length;j++){
-      angle+=(random()-.5)*.59
+      angle+=(random()-.5)*.34
       const direction=angle+(random()-.5)*1.75
-      const step=2+random()*6
+      const step=1+random()*3.4
       x+=Math.cos(direction)*step
       y+=Math.sin(direction)*step
       ctx.lineTo(x,y)
       if(j===Math.floor(length*.42))branch=[x,y,angle+(random()<.5?-1:1)]
     }
     ctx.strokeStyle='#52483b46'
-    ctx.lineWidth=width*2.1
+    ctx.lineWidth=width*1.5
     ctx.stroke()
-    ctx.strokeStyle=width>2?'#292726b5':'#39353299'
+    ctx.strokeStyle=width>1?'#292726b5':'#39353299'
     ctx.lineWidth=width
     ctx.stroke()
-    if(length>18)fissure(...branch,Math.floor(length*.42),width*.54)
+    if(length>21)fissure(...branch,Math.floor(length*.42),width*.54)
   }
   // A transverse construction joint with spreading branches. Short runs of
   // overbanding interrupt an older, narrower crack and leave aggregate loose
@@ -231,13 +313,14 @@ function roadWear(ctx,size,random){
   ctx.lineCap='round'
   repairs(ctx,size,random)
   scuffs(ctx,size,random)
-  joint(14.03,.21,1.14)
-  joint(11.95,-.075,.99)
-  joint(-7.25,.16,1.52)
+  fatigue(ctx,scale)
+  joint(14.03,.21,.72)
+  joint(11.95,-.075,.6)
+  joint(-7.25,.16,.74)
   for(let i=0;i<130;i++){
     const x=128+random()*(size-256),y=128+random()*(size-256)
     if(Math.min(Math.abs(x-size/2),Math.abs(y-size/2))<size*.16){
-      fissure(x,y,random()*Math.PI*2,12+random()*38,i%5===0?3.1:1.25)
+      fissure(x,y,random()*Math.PI*2,9+random()*26,i%5===0?1.05:.48)
     }
   }
 }
@@ -342,7 +425,11 @@ function paving(kind){
     roadWear(ctx,size,random)
   }
   const pixels=ctx.getImageData(0,0,size,size)
-  const wear=road||paint||kind==='sidewalk'?weathering(size,random):null
+  // Keep large-scale ageing faint. At 60 m per road tile the 32- and
+  // 128-texel fields span entire tyre lanes. Let the baked tyre sweeps
+  // carry that contrast and reserve the grain for the smaller stones.
+  const wear=road ? weathering(size,random,[[128,5],[32,6],[8,8],[2,8]])
+    : weathering(size,random)
   for(let i=0;i<pixels.data.length;i+=4){
     let grain=(random()-.5)*(wear?105:48)
     if(wear){
@@ -361,8 +448,8 @@ function paving(kind){
         pixels.data[i+3]=Math.max(64,pixels.data[i]*(255/198))
         // Leave the millimetre-scale speckle to the rock map. This layer
         // carries larger faded and oxidised patches between the repairs.
-        grain=.38*grain+.69*wear[i/4]
-        if(random()<.035)grain-=38
+        grain=.23*grain+.76*wear[i/4]
+        if(random()<.014)grain-=32
       } else grain*=.42
     }
     for(let j=0;j<3;j++)pixels.data[i+j]+=grain
@@ -421,7 +508,9 @@ export const asphaltMap=`
     vec2 wearUV=vMapUv;
     ${blockWear}
     vec2 roadSample=texture2D(map,wearUV).rg;
-    vec3 stain=1.+vec3(.11,-.013,-.15)*(1.-roadSample.g);
+    // Chalky oxidised aggregate reads warmer than freshly rolled fill.
+    vec3 stain=1.+vec3(.16,.024,-.18)*(1.-roadSample.g)
+                  +vec3(.11,.025,-.11)*(roadSample.r-.5);
     diffuseColor.rgb*=roadSample.r*stain;
   #endif
 `
@@ -476,6 +565,15 @@ function railDetail(shader){
     // The section map spans twelve metres. Sample the scoring at a shorter
     // pitch along the rail, staggering each strip by its position on Hyde.
     float railX=cameraPosition.x-dot(vViewPosition,viewMatrix[0].xyz);
+    // The grip slot has two tarnished lips. Only the outboard crown of
+    // each running rail gets polished by the wheel, not the guard flange.
+    float slot=1.-step(.15,abs(abs(railX)-3.));
+    float flange=smoothstep(.51,.72,vMapUv.x);
+    float oxide=max(slot,flange);
+    float gap=1.-smoothstep(.132,.18,abs(vMapUv.x-.5));
+    diffuseColor.rgb*=mix(vec3(1.12,1.14,1.17),vec3(.49,.38,.31),oxide)*(1.-.69*gap);
+    roughnessFactor=mix(max(.36,roughnessFactor),.66+.18*texelRoughness.g,oxide);
+    metalnessFactor*=1.-.57*gap;
     ${closeDetail(`
       float rust=reach*(.65*grain.a+.35*texelRoughness.a);
       float score=reach*(grain.r-.5)*texelRoughness.b;
@@ -485,6 +583,40 @@ function railDetail(shader){
     `,'vec2(vRoughnessMapUv.x,vRoughnessMapUv.y*10.37+.31*railX)')}
   `)
 }
+
+// Cast track beds are part of the road surface. Work in metres so the
+// expansion joints meet the rail seals without adding a second depth layer.
+// Fade the cuts as they become subpixel on steep, foreshortened streets.
+const trackBed=`
+  vec2 pixel=fwidth(street);
+  float lane=abs(p.x-3.);
+  float endBed=smoothstep(-282.,-281.9,street.y)*(1.-smoothstep(279.9,280.,street.y));
+  if(lane<1.25 && endBed>0.) {
+    float margin=lane-1.04+.62*brokenEdge;
+    float blur=min(.12,.5*pixel.x);
+    float bed=(1.-smoothstep(-.008-blur,.008+blur,margin))*endBed;
+    // Offset the two pours. Old and new concrete differ in both cement
+    // colour and aggregate exposure, particularly beside the cable slot.
+    float run=(street.y+.71*sign(street.x))/4.5;
+    float pour=(fract(floor(run+.5)*.38197+.17*sign(street.x))-.5)
+              *(1.-smoothstep(.32,2.25,pixel.y));
+    float seam=4.5*abs(fract(run)-.5)+brokenEdge;
+    float crossFade=1.-smoothstep(.035,.32,pixel.y);
+    float transverse=(1.-smoothstep(.003,.018+.19*pixel.y,seam))*crossFade;
+    float border=(1.-smoothstep(.004,.025+blur,abs(margin)))*(1.-smoothstep(.05,.32,pixel.x));
+    float oxide=1.-smoothstep(.065,.23,railDistance+.12*(dust-.5));
+    float scour=1.-smoothstep(.12,.47,lane+.15*(dust-.5));
+    vec3 cement=vec3(.242,.234,.224)*(.68+.64*roadSample.r+.24*pour);
+    cement*=.81+.43*coarse.b+.21*(dust-.5)+.48*resolved*(mineral-.37);
+    cement*=1.-.21*polish-.19*scour;
+    cement*=1.-vec3(.28,.4,.51)*oxide;
+    diffuseColor.rgb=mix(diffuseColor.rgb,cement,bed);
+    roughnessFactor=mix(roughnessFactor,.83+.09*coarse.g-.12*polish,bed);
+    float caulk=max(.76*bed*transverse,.71*border*endBed);
+    joint=max(joint*(1.-.72*bed),caulk);
+    relief=mix(relief,.15*joint+.052*oxide,bed)+.09*caulk;
+  }
+`
 
 // Asphalt and trench fills share the aggregate atlas with the other paving.
 // Use a smaller, rotated repeat on the road and the same sampled grain for
@@ -496,7 +628,7 @@ function asphaltDetail(shader) {
   `)
   shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
     #include <roughnessmap_fragment>
-    vec2 coarseUV = mat2(.28,.17,-.17,.28)*vRoughnessMapUv;
+    vec2 coarseUV = mat2(.41,.26,-.26,.41)*vRoughnessMapUv;
     vec4 coarse = texture2D(roughnessMap,coarseUV);
     float dust = mix(coarse.a,texelRoughness.a,.24);
     float mineral = texelRoughness.b;
@@ -505,7 +637,7 @@ function asphaltDetail(shader) {
     vec2 grainDy = 1024.*dFdy(vRoughnessMapUv);
     float footprint = max(dot(grainDx,grainDx),dot(grainDy,grainDy));
     float resolved = 1.-smoothstep(.64,12.25,footprint);
-    float grading = .93 + .36*(coarse.b-.37) + .28*(dust-.5);
+    float grading = .99 + .51*(coarse.b-.37) + .28*(dust-.5);
     vec3 mineralTint = vec3(.11,.025,-.105)*(texelRoughness.a-.5);
     diffuseColor.rgb *= grading * (1.+resolved*(.75*(mineral-.37)+mineralTint));
     roughnessFactor += .13*(coarse.g-.81) - .039*chips*resolved;
@@ -514,7 +646,13 @@ function asphaltDetail(shader) {
     #ifdef HYDE_TRACKS
       float wear = roadSample.g;
       float polish = 1.-smoothstep(.78,.996,wear+.18*(coarse.a-.5));
-      roughnessFactor -= .077*polish;
+      // Dust in the binder broadens the response. Wheel-polished stone
+      // stays satin even under the low afternoon sun.
+      roughnessFactor=clamp(roughnessFactor+.19*(dust-.5)-.086*polish,.62,1.);
+      #ifdef STREET_RUNOFF
+        // Water fills small voids in the wheel paths before it pools.
+        roughnessFactor-=pavingWet*(.055+.12*polish);
+      #endif
       float brokenEdge = .049*(coarse.r-.5) + .029*(mineral-.37);
       float joint = 1.-smoothstep(.33,.63,wear+brokenEdge*4.);
       relief = .23*joint;
@@ -522,10 +660,11 @@ function asphaltDetail(shader) {
       vec2 street = (vMapUv-.5)*60.;
       vec2 p = abs(street);
       float railDistance = min(abs(p.x-3.),abs(abs(p.x-3.)-.75));
-      float seal = 1.-smoothstep(.066,.115,railDistance+brokenEdge*1.3);
+      ${trackBed}
+      float seal = 1.-smoothstep(.074,.111,railDistance+brokenEdge);
       float rim = distance(street,vec2(-2.62,73.55));
       float collar = 1.-smoothstep(.305,.385,rim+brokenEdge*2.);
-      tar = max(max(seal*(1.-smoothstep(279.,282.,p.y)),collar),joint);
+      tar = max(max(seal*endBed,collar),joint);
     #else
       vec2 trench = abs(vMapUv-.5);
       tar = smoothstep(.457,.494,max(trench.x,trench.y)+.032*(mineral-.37));
@@ -562,6 +701,14 @@ function wornPaint(material,road) {
       float abrasion=smoothstep(.34,.58,bond.g)*smoothstep(.052,.18,bond.r);
       float edge = smoothstep(.31,.5,abs(vAlphaMapUv.x-.5));
       abrasion *= 1.-edge*(1.-smoothstep(.24,.63,bond.r));
+      // Keep paint out of the ironwork. The brittle film breaks back
+      // beyond the seal where tyres climb onto the running surface.
+      vec2 roadPoint=vMapUv*7.19;
+      float track=abs(abs(roadPoint.x)-3.);
+      float iron=min(track,abs(track-.75));
+      float chip=iron+.083*(bond.r-.45);
+      float wearBack=1.-smoothstep(.066,.149,chip);
+      if(roadPoint.y>-282. && roadPoint.y<280.)abrasion*=1.-wearBack;
       diffuseColor.a *= abrasion;
       float scuff = 1.-smoothstep(.67,.965,bond.g);
       diffuseColor.rgb *= mix(.56,1.,abrasion)*(1.-.24*scuff);
@@ -617,23 +764,47 @@ function detailMap(kind) {
       disk('#baaa95',x,y-1,5)
       fill('#504638',x-3,y-1,6,2)
     }
+    // Cast initials on the blank above the lifting holes. Draw the
+    // strokes directly so they do not depend on a system font.
+    fill('#242221',190,348,132,62)
+    fill('#625348',194,351,124,54)
+    for(const [dy,ink] of [[-3,'#2b2826'],[0,'#bfad91']]){
+      for(const [x,y,w,h] of [[212,392,35,7],[212,376,7,19],[212,375,35,7],
+        [240,358,7,19],[212,358,35,7],[265,358,7,41],[265,392,34,7],[265,375,27,7]]){
+        fill(ink,x,y+dy,w,h)
+      }
+    }
     for(const x of [115,397]) {
       disk('#a08f78',x,256,16)
       disk('#161617',x,254,12)
     }
   }
   if(kind==='drain') {
-    fill('#282423')
-    fill('#84786c',12,6,488,500)
-    fill('#463f38',21,12,470,488)
-    for(const x of [19,493]) for(const y of [12,500]) {
-      disk('#161719',x,y,8)
-      disk('#9b9485',x,y-1,4)
+    // Two banks of short slots with rounded ends. The exposed edge of
+    // each rib and the return down into the throat are separate values
+    // in the bump map. Recess the grate in a continuous cast frame.
+    for(const [d,ink] of [[0,'#292320'],[7,'#66493a'],[12,'#aa9177'],
+      [17,'#6b6054'],[35,'#272422'],[43,'#121315'],[48,'#8d8070'],[53,'#554e48']]){
+      fill(ink,d,d/2,512-2*d,512-d)
     }
-    for(let j=23;j<=480;j+=39)for(const x of [34,270]) {
-      fill('#a19888',x,j,207,26)
-      fill('#191817',x,j,207,23)
+    for(const x of [71,441])for(const y of [39,473]){
+      disk('#2c2019',x,y,17)
+      disk('#ae9981',x,y-2,11)
+      fill('#372e28',x-7,y-3,14,3)
     }
+    for(let j=64;j<=448;j+=32)for(const x of [92,299]){
+      for(const [dy,ink] of [[3,'#ab9985'],[0,'#362821'],[-3,'#111215']]){
+        c.beginPath()
+        c.moveTo(x,j+dy)
+        c.lineTo(x+121,j+dy)
+        c.lineWidth=17
+        c.lineCap='round'
+        c.strokeStyle=ink
+        c.stroke()
+      }
+    }
+    fill('#948274',248,35,5,442)
+    fill('#362c24',261,35,6,442)
   }
   if(kind==='rail') {
     fill('#463934')
@@ -681,6 +852,11 @@ function detailMap(kind) {
     fill(red?'#b1594e':'#d0c5b8',0,0,512,301)
     fill(red?'#c3725c':'#e6dcc7',0,290,512,36)
     fill(red?'#81382e':'#84786b',0,461,512,51)
+    // Scrapes along the parking face leave worn concrete behind.
+    for(let i=0;i<24;i++){
+      const x=rand()*512,y=332+rand()*114
+      fill(red?'#c9b49791':'#53494252',x,y,7+rand()*78,1+rand()*6)
+    }
     // Flakes along the moulded lip expose the concrete of a painted curb.
     for(let i=0;i<66;i++){
       const x=rand()*512, y=290+rand()*62
@@ -713,12 +889,27 @@ function detailMap(kind) {
       const y=512*rand()**3
       fill(i%4?'#372f2866':'#dfd6be55',rand()*512,y,1+rand()*3,rand()*21)
     }
+    // A broom finish across the channel catches silt at the toe.
+    for(let i=0;i<170;i++){
+      const x=rand()*512
+      fill(i%2?'#352b2440':'#eadabe44',x,28+rand()*212,.5+rand(),95+rand()*142)
+    }
     fill('#312e2b',0,0,3,512)
     fill('#b2a796',3,0,1,512)
   }
   if(kind==='patch') {
     fill('#302e2d')
-    fill('#404144',10,4,492,504)
+    fill('#3b3e42',10,4,492,504)
+    // Overlapping roller passes inside the seal. Their edges feather
+    // towards the centre, leaving a rougher strip along the saw cut.
+    for(const x of [12,196,352]){
+      const pass=c.createLinearGradient(x,0,x+156,0)
+      pass.addColorStop(0,'#10111558')
+      pass.addColorStop(.18,'#77757238')
+      pass.addColorStop(1,'#63636500')
+      c.fillStyle=pass
+      c.fillRect(x,6,156,500)
+    }
     for(let i=0;i<160;i++) {
       disk('#363537',rand()<.5?10:502,rand()*512,rand()*9)
       disk('#353535',rand()*512,rand()<.5?4:508,rand()*5)
@@ -764,7 +955,7 @@ export function streetMaterials(weather) {
   const grit=aggregate()
   const porous={bumpMap:grit,roughnessMap:grit}
   const worn={...porous,vertexColors:true,bumpScale:.23,alphaTest:.51,alphaMap:paintEdges(),specularIntensity:.33}
-  const asphalt=surface('#676a6e',road,{...porous,roughness:.98,specularIntensity:.54})
+  const asphalt=surface('#848482',road,{...porous,roughness:.97,specularIntensity:.49})
   asphalt.defines.HYDE_TRACKS=1
   asphalt.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',asphaltMap)
@@ -782,9 +973,9 @@ export function streetMaterials(weather) {
   return wetPaving({
     asphalt,
     white:wornPaint(surface('#d8d3c5',paint,worn),road),
-    yellow:wornPaint(surface('#e6ae54',paint,worn),road),
+    yellow:wornPaint(surface('#ffbf42',paint,worn),road),
     sidewalk,
-    gutter:surface('#ffffff',gutter),
+    gutter:surface('#ffffff',gutter,{bumpMap:gutter,bumpScale:.072}),
     redCurb:surface('#ffffff',redCurb,{bumpMap:redCurb,bumpScale:.14}),
     curb:surface('#ffffff',curb,{bumpMap:curb,bumpScale:.14}),
     tactile:surface('#ffffff',studs,{bumpMap:studs,bumpScale:.16}),
