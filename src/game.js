@@ -233,7 +233,7 @@ const city=scripted||recording?null:createCity({
  onIncident:event=>modules.pursuit?.incident(event),
  feedback:(label,line)=>{local.feedback(label,line);sound('chime')}
 })
-const traffic=createTraffic({cars,crowd,pose,seed:trafficSeed,tram})
+const traffic=createTraffic({cars,crowd,pose,seed:trafficSeed,tram,onIncident:city?.emit})
 const walker=createOnFoot(player,ground,p=>
  wall(p.x,p.z,walkRadius)||blocksTram(tram,p,walkRadius)||cars.some(c=>clearance(p,c)<walkCarGap))
 const soles=footfalls(player,ground)
