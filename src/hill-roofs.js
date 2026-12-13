@@ -352,12 +352,33 @@ function headhouse(g){
 // On 850 the west-facing windows look down the full grade. A shallow
 // iron balcony spans the two parlour lights. Keep it above the lower
 // window heads and inside the projection of the existing entrance steps.
-function hydeBalcony({box,quad,rod,rise}){
-  const base=-.351-2*rise+.49
+function hydeBalcony({box,quad,rod,turned,rise}){
+  const deck=.1
+  const base=-.351-2*rise+deck
   const rail=0x213c3e, rim=0x53716b
   const left=-1.22,right=2.54,mid=(left+right)/2
   const point=(z,h,d=.54)=>[-4.99-d,base+h,z]
-  const bar=(z,h,d,w,t,depth,tint=rail)=>box('metal',tint,...point(z,h,d),depth,t,w)
+  // Painted iron has a broad highlight. Thin bare metal here glints
+  // along the whole handrail as the observer walks past.
+  const bar=(z,h,d,w,t,depth,tint=rail)=>box('matte',tint,...point(z,h,d),depth,t,w)
+
+  // Fit a glazed leaf to the uphill opening of this particular lot. The
+  // upper panes belong to the house, so they retain the room lighting and
+  // reflection. A built-up fielded panel caps the old projecting sill.
+  const opening=1.677, cream=0xffe6be, enamel=0x26575b
+  bar(opening,.353,.121,1.36,.571,.252,enamel)
+  bar(opening,.369,.254,1.022,.323,.022,cream)
+  bar(opening,.369,.267,.959,.258,.025,0x41716a)
+  bar(opening,.657,.179,1.372,.072,.161,enamel)
+  bar(opening,.084,.171,1.374,.062,.219,cream)
+  for(const side of sides){
+    bar(opening+side*.562,1.562,.164,.115,1.876,.074,enamel)
+    bar(opening+side*.643,1.293,.157,.052,2.39,.106,cream)
+  }
+  bar(opening,1.573,.101,.048,1.763,.041,enamel)
+  bar(opening-.551,1.047,.212,.073,.225,.031,bronze)
+  bar(opening-.507,1.048,.253,.161,.038,.074,0xd7a759)
+
   bar(mid,0,.275,3.86,.111,.59)
   bar(mid,.042,.56,3.9,.043,.052,rim)
   bar(mid,.18,.54,3.8,.049,.04)
@@ -373,24 +394,43 @@ function hydeBalcony({box,quad,rod,rise}){
       bar(z,.524,.54,.059,1.011,.059)
       bar(z,1.026,.54,.088,.065,.088,bronze)
       bar(z,-.356,.058,.091,.666,.113)
-      rod(rail,.033,point(z,-.628,.074),point(z,-.34,.207),point(z,-.092,.504))
+      rod(rail,.033,point(z,-.628,.074),point(z,-.34,.207),point(z,-.064,.504))
     }else{
-      bar(z,.476,.54,.026,.908,.03)
+      bar(z,.5,.54,.039,.956,.042)
+      if(i%5===1 || i%5===4)continue
       const tip=point(z,.708),foot=point(z,.324)
       for(const s of sides){
         const a=point(z+s*.083,.516)
-        const b=point(z+s*.049,.516)
+        const b=point(z+s*.036,.516)
         const motif=[foot,a,tip,b]
         if(s<0)motif.reverse()
-        quad('metal',rim,...motif)
-        quad('metal',rail,...motif.reverse())
+        quad('matte',rim,...motif)
+        quad('matte',rail,...motif.reverse())
       }
     }
+  }
+  // A dwarf citrus in the sheltered downhill corner, clear of the door.
+  // The crown grows above the rail. Broad leaves read from the street.
+  const stem=(h,d=.31,z=-.922)=>point(z,h,d)
+  turned('matte',0x934928,...stem(.232),.174,.123,.354,8)
+  turned('matte',0xbf7045,...stem(.395),.188,.188,.074,8)
+  turned('matte',0x483527,...stem(.434),.164,.164,.011,8)
+  turned('wood',0x574032,...stem(.97),.018,.028,1.071,6)
+  for(let i=0;i<47;i++){
+    const a=i*2.4,k=i/46,span=.112+.169*Math.sin(k*Math.PI)
+    const y=.823+k*.672,h=.198*Math.sin(i*4.1)+k*.136
+    const leaf=(t,w,dy)=>stem(y+dy,.31+span*t*Math.cos(a)-w*Math.sin(a),
+      -.922+span*t*Math.sin(a)+w*Math.cos(a))
+    const blade=[leaf(0,0,0),leaf(.56,.066,h*.64+.036),leaf(1,0,h),leaf(.59,-.065,h*.64)]
+    const dye=[0x718137,0x46652f,0x2e5c31,0x698947][i%4]
+    quad('matte',dye,...blade,[.26,.81,1,.62])
+    quad('matte',dye,blade[0],blade[3],blade[2],blade[1],[.24,.59,1,.75])
+    if(i%11===4)turned('matte',0xe3ae3d,...leaf(.88,0,h*.9-.026),.039,.028,.076,5)
   }
   // Uneven drops and scalloped hems on the canvas roller shades. The
   // three rails line up with the windows on the top storey.
   for(const [z,drop] of [[-3.247,.58],[-.36,.76],[1.677,.45]]){
-    const head=rise+2.2
+    const head=rise+2.69-deck
     bar(z,head,.142,1.52,.122,.304)
     bar(z,head-drop,.511,1.484,.036,.047,bronze)
     for(const s of sides){

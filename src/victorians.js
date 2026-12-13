@@ -128,7 +128,11 @@ export function victorian(index,material) {
       // First-floor keys fit in five bits. On these panes the high bit
       // marks leaded glass, bits 5 and 6 select a single sill arrangement.
       // The low bits still identify the room around the whole bay.
-      const fan=carved && y<base+rise
+      // On the broad bays only the front lights carry stained glass. The
+      // narrow bay at 858 wraps its band around the cants instead. Side
+      // walls get one small leaded light above a potted plant.
+      const fan=carved && y<base+rise &&
+        (stillLife===1 || (interior.key<=2 && (index===3 || dx>.99)))
       sheet(shell,l,y,r,top,.042,white,room(interior.variant),clarity,interior.key+(fan?128+32*stillLife:0))
       if(fan){
         const rail=y+.775*h
@@ -310,7 +314,9 @@ export function victorian(index,material) {
         side.beam(close,0,y-.033,span,y+.058,.178,trim)
       }
       for(const [slot,fraction] of returns.entries()) {
+        const balconyDoor=index===1 && sideIndex===1 && level===1 && slot===2
         const finish=slot===1 && sideIndex===2 ? 5
+          : balconyDoor ? 1
           : [rooms[level],(level+index+sideIndex+2)%6,(rooms[level]+3)%6][slot]
         side.sash(fraction*span,y+sill,light,rise*.53,false,glazing(level,12+3*sideIndex+slot,finish),slot===1 ? 1 : 0)
       }
@@ -388,13 +394,18 @@ export function victorian(index,material) {
         const finish=index===5 && level===1 && slot===1 ? 3 : rooms[level]
         const interior=glazing(level,slot,finish)
         // Side lights look along the room, away from the main lamp.
-        if(f!==facets[1])interior.variant=[4,0,3,4,3,2][finish]
+        if(f!==facets[1]){
+          // Keep tiebacks on the salmon parlour. On the adjoining cream
+          // and rose houses the same light meets a pull shade or linen.
+          interior.variant=[4,0,4,4,1,2][finish]
+          if(index===1 && level===1 && f===facets[0])interior.variant=3
+        }
         const bottom=y+sill
         const height=rise-sill-1.01
         if(span>2.35) {
           f.sash(span*.25,bottom,span/2-.34,height,true,interior,2)
           f.sash(span*.75,bottom,span/2-.34,height,true,
-            {...interior,variant:[3,4,2,3,0,5][finish]})
+            {...interior,variant:[3,4,2,1,0,5][finish]})
         } else {
           f.sash(span/2,bottom,span-.43,height,true,interior,f===facets[1]?2:0)
         }
@@ -425,7 +436,8 @@ export function victorian(index,material) {
         if(display)displayShade(edge+.16,a-.16,y+3.024)
         for(let k=0;k<count;k++) {
           const u=edge+span*(k+.5)/count
-          const interior=glazing(level,slot++,display ? [1,0,4][k] : k===1 ? 3 : (level===0 ? 4 : rooms[level]))
+          const second=(index+level+4)%6
+          const interior=glazing(level,slot++,display ? [1,0,4][k] : k===1 ? second : (level===0 ? 4 : rooms[level]))
           if(display) {
             sash(u,y+.315,span/count-.303,2.403,true,interior)
             windowBox(face,u,y+.213,1.792,k%2?2:1)
