@@ -11,8 +11,8 @@ const titles = { ...cameraTitles, drive:'Hill drive', corner:'Corner loop', whar
   loops:'Wharf memory check · 10 loops', startup:'Startup and first input' }
 
 for (const [name,p] of Object.entries(profiles)) {
-  $(name).querySelector('span').textContent = p.width+' × '+p.height
-  $(name).querySelector('p').textContent = p.fps+' callbacks/s · p95 ≤ '+p.p95ms+' ms · p99 ≤ '+p.p99ms+' ms'
+  $(name).querySelector('span').textContent = p.width+' × '+p.height+' · '+p.fps+' fps target'
+  $(name).querySelector('p').textContent = 'Frame intervals · p95 ≤ '+p.p95ms+' ms · p99 ≤ '+p.p99ms+' ms'
 }
 
 function text(tag, value) {

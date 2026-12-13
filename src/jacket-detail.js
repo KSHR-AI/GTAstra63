@@ -26,46 +26,26 @@ function strip(rows,reverse=false){
   return g
 }
 
-// The original hood is a soft, closed loft. Draw the front down into the
-// opening and the inner cap under the lining. Preserve the folds lower down
-// and the topological correspondence with the tailor's surface attributes.
-function openHood(hood){
-  const p=hood.attributes.position
-  for(let i=0;i<p.count;i++){
-    const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
-    const front=1-smoothstep(z,-.04,.06)
-    // Spread the compression over the full roll so the folded surface
-    // keeps climbing toward the neck, including at the back of the hood.
-    const depth=lerp(.052,.072,front)
-    const edge=smoothstep(y,lerp(.503,.48,front),.642)
-    // The sling lifts the lower fold where it crosses the right shoulder.
-    const sling=smoothstep(x,.072,.142)*smoothstep(z,.044,.117)*
-      smoothstep(y,.421,.497)*(1-smoothstep(y,.54,.584))
-    p.setXYZ(i,x+.01*sling,y-depth*edge,z+.013*front*edge+.022*sling)
-  }
-  hood.computeVertexNormals()
-}
-
 // Three rails run from the zip stop around one shoulder to the centre back.
 // The outer rail is buried under the shell. The second turns over the crown
 // and the third describes where the recessed lining meets the neck.
 const outer=[
   [.005,.478,-.154],[.034,.496,-.156],[.067,.514,-.139],
   [.104,.501,-.136],[.139,.514,-.112],[.16,.542,-.066],
-  [.154,.548,-.011],[.155,.532,.067],[.128,.531,.15],
-  [.074,.533,.188],[0,.532,.198]
+  [.154,.528,-.011],[.164,.477,.068],[.139,.443,.119],
+  [.075,.377,.145],[0,.35,.126]
 ]
 const rim=[
   [.004,.495,-.166],[.022,.522,-.157],[.048,.551,-.144],
   [.071,.577,-.125],[.097,.598,-.102],[.118,.607,-.067],
-  [.121,.613,-.009],[.122,.626,.061],[.101,.645,.112],
-  [.069,.655,.127],[0,.661,.131]
+  [.125,.626,-.009],[.136,.636,.069],[.134,.596,.13],
+  [.079,.528,.19],[0,.501,.221]
 ]
 const inside=[
   [0,.492,-.158],[.006,.519,-.144],[.02,.547,-.113],
   [.035,.565,-.087],[.045,.575,-.06],[.058,.581,-.038],
-  [.063,.584,-.006],[.056,.597,.028],[.039,.601,.048],
-  [.021,.609,.056],[0,.612,.058]
+  [.062,.578,-.006],[.059,.582,.031],[.048,.591,.046],
+  [.026,.599,.051],[0,.602,.054]
 ]
 const curve=points=>new T.CatmullRomCurve3(points.map(p=>new T.Vector3(...p)))
 // Interpolate along the folded edge itself so each short length of thread
@@ -84,49 +64,64 @@ function topstitch(edge,reverse){
   return strip(rows,reverse)
 }
 
-function collar(chest,coat,{add,shade,finish}){
+function hood(chest,coat,{add,shade,finish}){
   const rails=[outer,rim,inside].map(curve)
   for(const s of [-1,1]){
     const rows=[],lining=[],thread=[]
-    for(let i=0;i<=26;i++){
-      const t=i/26
+    for(let i=0;i<=32;i++){
+      const t=i/32
       const [base,lip,neck]=rails.map(c=>c.getPoint(t))
       const drift=Math.sin(t*Math.PI)
-      // Leave a high shoulder on the strap side. The unsupported rim
-      // hangs lower at the nape, its fold skewed across the centre seam.
-      const back=smoothstep(t,.62,1)
-      lip.y+=drift*(.007*Math.sin(17*t+2*s)+s*.009)-.012*back
+      // Pull the hanging point away from the buckle. The sling lifts
+      // the right panel and compresses the cloth against the shoulder.
+      const back=smoothstep(t,.53,.85)
+      const load=s*Math.sin(Math.PI*smoothstep(t,.59,1))
+      const seam=smoothstep(t,.91,1)
+      base.y+=load*.046+.012*seam
+      lip.y+=drift*(.009*Math.sin(17*t+2*s)+s*.014)+.019*load+.009*seam
       const nx=Math.sin(t*Math.PI),nz=-Math.cos(t*Math.PI)
-      const ease=.23+.77*smoothstep(t,0,.28)
-      const wrinkle=.003*drift*Math.sin(35*t+3*s)
-      const tuck=drift*.014*Math.sin(13*t+s*1.7)+s*.013*Math.sin(Math.PI*back)
+      const ease=.14+.42*smoothstep(t,0,.28)+.44*back
+      const wrinkle=.004*drift*Math.sin(35*t+3*s)
+      const tuck=drift*.021*Math.sin(13*t+s*1.7)+.012*load-.014*seam
       function roll(a,b,k,offset,height,tone) {
         const d=(offset+wrinkle)*ease
-        return [s*(lerp(a.x,b.x,k)+d*nx),lerp(a.y,b.y,k)+height*ease,
-          lerp(a.z,b.z,k)+d*nz,tone*(1+wrinkle*31)]
+        const x=lerp(a.x,b.x,k)+d*nx
+        return [s*x-.025*back,lerp(a.y,b.y,k)+height*ease,
+          lerp(a.z,b.z,k)+d*nz,tone*(1+wrinkle*31-.16*seam)]
       }
       const shell=(...values)=>roll(base,lip,...values)
-      const inner=(...values)=>roll(lip,neck,...values)
+      // Turn under at the lower edge, then sweep up into the rolled hem.
+      // The lower fold lies deeper on the unsupported side.
       const fold=[
-        shell(0,-.005,0,.32),shell(.17,.008,tuck*.6,.67),
-        shell(.35,.017,tuck,1.09),shell(.48,.008,tuck,.63),
-        shell(.57,-.003,tuck*.85,.34),shell(.68,.008,tuck*.6,1.04),
-        shell(.87,.011,tuck*.17,1.02),shell(.96,.009,.001,1.19),
-        shell(1,.004,.002,1.37),shell(1,-.002,0,.84)
+        shell(0,-.009,0,.27),shell(.025,.021,-.005,.52),
+        shell(.1,.04,tuck*.25,.85),shell(.19,.044,tuck*.58,1.1),
+        shell(.26,.031,tuck*.71,.94),shell(.34,.016,tuck,.47),
+        shell(.39,.013,tuck,.32),shell(.44,.024,tuck,1.04),
+        shell(.57,.031,tuck*.76,1.17),shell(.68,.022,tuck*.6,.78),
+        shell(.76,.011,tuck*.51,.61),shell(.84,.014,tuck*.32,.98),
+        shell(.93,.015,.001,1.19),shell(1,.008,.002,1.31),
+        shell(1,-.002,0,.84)
       ]
       rows.push(fold)
-      thread.push([shell(.77,.011,tuck*.4,.64),shell(.8,.012,tuck*.33,1.08)])
+      thread.push([shell(.85,.015,tuck*.29,.64),shell(.87,.016,tuck*.22,1.08)])
+      // Double the fabric back into the hood before it meets the neck.
+      const inner=(k,depth,rise,tone)=>{
+        const p=roll(lip,neck,k,depth*back,rise*back,tone)
+        p[0]+=.025*back*k
+        return p
+      }
       lining.push([
-        fold.at(-1),inner(.095,.001,-.003,.82),inner(.152,0,-.008,.48),
-        inner(.226,0,-.012,.86),inner(.406,0,-.008,1.23),
-        inner(.653,0,-.013,.67),inner(.936,0,-.007,.38),inner(1,0,-.008,.28)
+        fold.at(-1),inner(.065,0,-.012,.84),inner(.12,.003,-.025,.59),
+        inner(.19,.008,-.037,.81),inner(.26,.018,-.05,.59),inner(.32,.024,-.05,.28),
+        inner(.43,.037,-.024,.29),inner(.56,.036,.006,.87),inner(.71,.021,.017,.54),
+        inner(.84,.025,.027,1.36),inner(.936,.014,.029,.84),inner(1,0,.004,.3)
       ])
     }
     finish('cotton')
     add(chest,shade(coat,1.07),strip(rows,s<0))
     add(chest,shade(coat,.71),topstitch(thread,s<0))
     finish('twill')
-    add(chest,0x50403a,strip(lining,s<0))
+    add(chest,0x665652,strip(lining,s<0))
   }
 }
 
@@ -236,10 +231,9 @@ function drawstrings(chest,{finish,add,loft,piping}){
   }
 }
 
-export function jacketDetail(chest,coat,tailor,hood){
-  if(hood)openHood(hood)
+export function jacketDetail(chest,coat,tailor){
   insert(chest,tailor)
-  collar(chest,coat,tailor)
+  hood(chest,coat,tailor)
   zipper(chest,coat,tailor)
   drawstrings(chest,tailor)
   tailor.finish('cotton')

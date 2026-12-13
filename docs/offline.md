@@ -14,6 +14,28 @@ The browser rechecks the downloaded files before switching. If any are missing a
 
 ## Test a production build locally
 
+### Check camera compatibility during rollback
+
+Save on foot in first person while looking down at your shoes. Look up before choosing **Restart and update**. A release from before first person should keep your place and use its usual exterior camera. In a second tab, verify that the manual save still loads in that release. In the original tab, return to the current release within three minutes without moving or changing the view. You should be looking up again. Load the manual save to return to the original downward view.
+
+New saves keep the original angle separately when it exceeds the range accepted by older releases. Opening a save never rewrites it. If you made a steep-angle save with an early first-person build, load it and save again in the current release before rolling back. Saving manually in an older release replaces the slot with the camera information that release supports.
+
+### Check Juniper Ridge saves
+
+1. Save near Russian Hill and try the same check at Juniper Waterworks. Use the procedure under **Rehearse an update and rollback** to switch to the 83-car release (`a8e6329`). Check the live restart in the original tab and **Load save** in a second tab on the same site.
+2. The earlier game keeps shared locations and vehicle IDs. It uses a nearby sidewalk or a free curb inside its map for positions it cannot reach. If the car exists only in Juniper, you arrive on foot. No other car takes its ID.
+3. Change the weather in the older game. Return through **Restart and update** in the original tab within three minutes. Check that the location and car return with the new weather. Repeat after walking a few steps. The two Juniper vehicles keep their bodywork and return to their parking locations when those spots are clear.
+4. Load your manual save. It restores the original weather and full 85-car trip, even after closing the tab. Starting a fresh trip at Russian Hill in the older game discards the live Juniper history.
+5. Park the Juniper roadster on Hyde, step away and switch to the older game. Walk or drive into the spot where the roadster was parked and return through **Restart and update**. You should keep your position or driver's seat. The roadster moves to a nearby clear spot. Check that you can move forward.
+
+The current release writes the old and expanded trips together in one manual slot. **Save game** in the old version replaces that slot with an old-format save. Avoid saving over a Juniper trip there. If you used an earlier preview that only wrote 85 cars, load it and save once on this release before rolling back. A manual save is separate from the short-lived, single-use restart in each tab.
+
+The original game drops extra fields on restart and advances its clock in 60 Hz steps. The one-use fallback starts half a millisecond off that sequence. On return the game counts completed steps from that point and restores the original clock plus those steps. A fresh start has its own clock, so the previous trip's vehicles stay out of the new game.
+
+Loading a legacy save leaves the stored file alone. If a new wall, stoop or street fixture covers your old position, the game looks for the closest clear place with room to move. Run `node --test test/juniper-rollback.test.js` to exercise the captured 83-car browser save, the original reader, both traffic settings and the lower Hyde walking and driving checks.
+
+### Test the offline pack
+
 1. Run `npm run build` and `npm run serve`. Keep this origin separate from Vite development on port 5173. Development reports `development` and skips registration.
 2. Open `http://127.0.0.1:4173/`, wait for `ready`, and drive. Stop the server, close the tab and reopen `http://127.0.0.1:4173/?quality=air` in the same profile. Check movement, entering a car, driving, audio and changing graphics quality.
 3. Restart the server on the same port and open a second game tab. Leave both open, serve a changed build at that address and bring the first tab back into focus. Wait for `window.astraUpdateAvailable` to become true. Open **Pause**, decline the update once and verify you can resume.

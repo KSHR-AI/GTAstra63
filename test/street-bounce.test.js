@@ -14,7 +14,7 @@ const {image}=streetShade(walls,buildingDepth(walls,day,low))
 // Decode exactly at a four-metre cell centre in one of the four panels.
 function probe(x,z,evening=false,upper=false){
   const col=(x+318)/4+(upper?160:0)+(evening?320:0)
-  const row=640+(z+318)/4
+  const row=832+(z+318)/4
   const i=(row*image.width+col)*4
   const [flux,east,south,pavement]=image.data.subarray(i,i+4)
   return {flux,east:east-128,south:south-128,pavement}
@@ -22,8 +22,8 @@ function probe(x,z,evening=false,upper=false){
 
 test('both sun angles and receiver heights share the sky map without altering elevation or coverage',()=>{
   const base=streetShade(walls).image.data
-  assert.deepEqual([image.width,image.height],[640,800])
-  assert.ok(image.data.byteLength<2*1024**2)
+  assert.deepEqual([image.width,image.height],[640,1040])
+  assert.equal(image.data.byteLength,4*640*1040)
   assert.deepEqual(image.data.subarray(0,base.length),base)
 })
 

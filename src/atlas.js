@@ -1,10 +1,7 @@
 import './atlas.css'
-import {cableStops} from './cable-line.js'
-import {directions,driveLine,instruction,landmarks,sights,walkLine,waypoint} from './navigation.js'
-import {standAt} from './lookout.js'
+import {atDestination,directions,driveLine,instruction,landmarks,platforms,sights,walkLine,waypoint} from './navigation.js'
 import {parkingSpots} from './vehicle-directory.js'
 
-const platforms=cableStops.map(s=>({...s,x:-1.28}))
 const layers=['places','cable','sights','cars']
 const $=id=>document.getElementById(id)
 const distance=m=>Math.round(m)+' m'
@@ -41,8 +38,10 @@ function background(parks){
   <rect x="-900" y="-900" width="1800" height="1800" fill="url(#tide)"/>
   <path d="M-900 -246 L-412 -267 L-412 -295 L-321 -295 L-300 -300H300L362 -269H410V-242H900V880H-900Z" fill="#20333f"/>
   <rect x="-900" y="-900" width="1800" height="1800" fill="url(#sheet)"/>
-  <path d="M-300 -300H-7V-370H7V-300H300V300H-300Z" fill="#5b7382" stroke="#091a24" stroke-width="3"/>
+  <path d="M-300 -300H-7V-370H7V-300H300V300H132V492H-132V300H-300Z" fill="#5b7382" stroke="#091a24" stroke-width="3"/>
   ${lots.join('')}
+  ${[330,390,450].flatMap(z=>[-90,-30,30,90].map(x=>`<rect x="${x-22}" y="${z-22}" width="44" height="44" rx="2" fill="${x===30&&z===450?'#476656':'#314451'}"/>`)).join('')}
+  <path d="M-120 300V480 M-60 300V480 M0 300V480 M60 300V480 M120 300V480 M-120 300H120 M-120 360H120 M-120 420H120 M-120 480H120" fill="none" stroke="#a4b4ba" stroke-width="1.1"/>
   <path d="${dots.join(' ')}" fill="none" stroke="#a4b4ba" stroke-width="1.1"/>
   <path d="M0 300V-290 M-300 60H300 M-300 -240H300" stroke="#c5c8bd" stroke-width="3.1"/>
   <polyline points="${line(driveLine)}" stroke="#cbb189" stroke-width="6" fill="none"/>
@@ -53,6 +52,7 @@ function background(parks){
   <text class="region" x="192" y="-27">Financial District</text>
   <text class="region" x="-61" y="102">Russian Hill</text>
   <text class="region" x="44" y="214">Nob Hill</text>
+  <text class="region" x="-110" y="472">Juniper Ridge</text>
   <text x="123" y="-338">SAN FRANCISCO BAY</text>
   <text x="24" y="-161" transform="rotate(-90 24 -161)">HYDE ST</text>
   <text x="169" y="65">LOMBARD ST</text>
@@ -113,7 +113,7 @@ function vehicleButton(item,place,p,inCar){
   item.append(label,shape)
 }
 
-export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
+export function cityMap({parks,state,pause,enabled,shortcut,service,request,label}){
   const dialog=$('atlas'),svg=$('cityChart'),button=$('openAtlas'),list=$('destinations')
   const info=$('routeInfo'),guidance=$('guidance')
   let tab,transit,places,base,selected,index,active,guide,last,route,arrivedUntil=0
@@ -201,6 +201,7 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
     const {cars,recent,ride,destination,position,inCar}=state()
     const vehicles=tab==='cars'
     list.classList.toggle('cars',vehicles)
+    list.classList.toggle('sights',tab==='sights')
     places=transit?platforms:tab==='sights'?sights:vehicles?parkingSpots(cars,recent,ride):landmarks.slice()
     const parked=cars[recent[0]]?.p
     if(parked&&tab==='places')places.push({name:'Last car',x:parked.x,z:parked.z,id:recent[0],walk:true})
@@ -211,7 +212,13 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
       badge.textContent=number(i)
       item.append(badge)
       if(vehicles)vehicleButton(item,place,position,inCar)
-      else item.append(place.name)
+      else if(place.detail){
+        const label=document.createElement('span'),detail=document.createElement('small')
+        label.textContent=place.name
+        detail.textContent=place.detail
+        label.append(detail)
+        item.append(label)
+      }else item.append(place.name)
       item.onclick=()=>select(place,i)
       list.append(item)
     }
@@ -250,32 +257,53 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request}){
       list.children[i].focus()
     }
   }
-  function tick(p,yaw,ride,time){
+  function tick(p,yaw,ride,time,{onFoot,near,speed,pad,doorsBlocked,service}){
     if(ride && active?.id!==undefined && state().cars[active.id]===ride)reset()
     if(!active){
       if(!guidance.hidden&&time>=arrivedUntil)guidance.hidden=true
       return
     }
     if(!last||last.car!==!!ride)guide=directions(active,!!ride)
-    if(!last||last.car!==!!ride||Math.hypot(p.x-last.x,p.z-last.z)>.85){
+    // Update short walking legs before the player can overshoot a jamb.
+    const interval=route?.segments[0]?.cue ? .1 : .85
+    if(!last||last.car!==!!ride||Math.hypot(p.x-last.x,p.z-last.z)>interval){
+      const previous=last?.car===!!ride?last:null
       last={x:p.x,z:p.z,car:!!ride}
-      route=guide(last)
+      route=guide(last,previous)
     }
-    const arrived=active.stand ? !ride&&standAt(p)===active.stand :
-      Math.hypot(active.x-p.x,active.z-p.z)<(ride?6.5:4.3)&&!(ride&&route.segments.some(s=>s.walk))
-    const {symbol,text,meters}=instruction(route,ride?.a??yaw)
+    const nearId=active.id!==undefined&&near?state().cars.indexOf(near):undefined
+    const blocked=doorsBlocked&&(!!ride||(nearId!==undefined&&active.id===nearId))
+    const arrived=atDestination(route,p,onFoot,nearId,blocked,service)
+    const {symbol,text,meters,angle,control,detail}=instruction(route,ride?.a??yaw,speed,blocked)
+    const key=control&&(pad?(control==='Space'?'A':'Y'):label(control))
     function showText(selector,value){
       const el=guidance.querySelector(selector)
       if(el.textContent!==value)el.textContent=value
     }
-    showText('b',arrived?'✓':symbol)
-    showText('span',arrived?active.name:text)
-    showText('small',arrived?'Arrived':distance(meters))
+    const bearing=!arrived&&angle!==undefined
+    const arrow=guidance.querySelector('b')
+    arrow.classList.toggle('pointing',bearing)
+    arrow.classList.toggle('control',!!key&&!arrived)
+    if(bearing){
+      const rotation=Math.round(angle*180/Math.PI)+'deg'
+      if(arrow.style.getPropertyValue('--turn')!==rotation)arrow.style.setProperty('--turn',rotation)
+    }
+    showText('b',arrived?'✓':bearing?'':key||symbol)
+    showText('span',arrived?active.plate||active.name:text)
+    const remaining=bearing&&meters<1?'< 1 m':distance(meters)
+    showText('small',arrived?'Arrived':detail??(bearing||key?remaining+' · '+active.name:remaining))
     guidance.hidden=false
+    // Keep checking while the toast is visible. A walker can overshoot
+    // the boarding area or lose a clear door to passing traffic.
+    if(arrived && (active.id!==undefined||active.stop&&!service.tram.riding)){
+      if(!arrivedUntil)arrivedUntil=time+3
+      if(time>=arrivedUntil)reset()
+      return
+    }
     if(arrived){
       active=route=null
       arrivedUntil=time+3
-    }
+    }else arrivedUntil=0
     return route
   }
   button.disabled=!enabled

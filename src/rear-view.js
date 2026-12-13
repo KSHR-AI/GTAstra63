@@ -24,7 +24,12 @@ export function rearView(mirror) {
       renderer.domElement.addEventListener('webglcontextrestored',reset)
     }else target.setSize(12*scale,7*scale)
     mirror.getWorldPosition(lens.position)
-    car.userData.cabin.getWorldQuaternion(lens.quaternion).multiply(angle)
+    const {cabin}=car.userData
+    cabin.getWorldQuaternion(lens.quaternion)
+    // A rotating mirror deflects the reflected ray by twice its angle.
+    const door=cabin.getObjectByName('Left door')
+    if(door?.rotation.y)lens.quaternion.multiply(door.quaternion).multiply(door.quaternion)
+    lens.quaternion.multiply(angle)
     const previous=renderer.getRenderTarget()
     const {autoUpdate,needsUpdate}=renderer.shadowMap
     const visible=car.visible

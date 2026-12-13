@@ -61,3 +61,33 @@ test('running steel and the iron cover rim glint above the darker channels',()=>
     assert.ok(data[rim+2]>data[slot+2],'metalness of '+kind)
   }
 })
+
+test('scoring follows the rail with oxidation concentrated outside wheel contact',()=>{
+  const map=ironFinish('rail')
+  const {width,height,data}=map.image
+  assert.deepEqual(data,ironFinish('rail').image.data)
+  let along=0,across=0,crown=0,lip=0,count=0
+  for(let y=0;y<height;y++){
+    for(let x=40;x<72;x++){
+      const i=4*(y*width+x)
+      const next=4*(((y+1)%height)*width+x)
+      along+=Math.abs(data[i]-data[next])
+      across+=Math.abs(data[i]-data[i+4])
+      crown+=data[i+3]
+      lip+=data[i+3-40*4]
+      count++
+    }
+  }
+  assert.ok(lip>crown*3 && lip>count*20)
+  assert.ok(across>along*3 && along>count*2)
+  // At walking height a few millimetres of steel fall into each pixel.
+  // The wheel marks still need both dark and light patches after filtering.
+  let dark=0,light=0
+  for(let y=0;y<height;y+=4)for(let x=40;x<72;x+=4){
+    let sum=0
+    for(let j=0;j<4;j++)for(let k=0;k<4;k++)sum+=data[4*((y+j)*width+x+k)]
+    if(sum<95*16)dark++
+    if(sum>130*16)light++
+  }
+  assert.ok(Math.min(dark,light)>count/16*.05)
+})

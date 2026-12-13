@@ -36,7 +36,7 @@ const sightline=`
 
 // Share this clock across the planted beds and the palm crowns. Flex the tips
 // more than the roots and let a wind front travel along the street.
-function foliage(map,palm=false) {
+function foliage(map,palm=false,softEdges=palm) {
   const material = new T.MeshLambertMaterial({
     map, alphaTest: .24, side: T.DoubleSide, alphaToCoverage: true
   })
@@ -56,8 +56,19 @@ function foliage(map,palm=false) {
     shader.uniforms.breezeTime = seconds
     shader.uniforms.leafSubject = {value:sight}
     shader.uniforms.leafOptics = {value:optics}
+    // Center sample coverage on the cutout contour. The default ramp starts
+    // at the cutoff and erodes narrow tips as their footprint grows.
+    const cutout=softEdges ? `
+      #ifdef ALPHA_TO_COVERAGE
+        float width = clamp(fwidth(diffuseColor.a)*.65, .04, .30);
+        diffuseColor.a = smoothstep(alphaTest-width*.65, alphaTest+width, diffuseColor.a);
+        if (diffuseColor.a == 0.) discard;
+      #else
+        #include <alphatest_fragment>
+      #endif
+    ` : '#include <alphatest_fragment>'
     shader.fragmentShader='uniform vec4 leafSubject, leafOptics;\n'+shader.fragmentShader.replace(
-      '#include <alphatest_fragment>','#include <alphatest_fragment>\n'+sightline)
+      '#include <alphatest_fragment>',cutout+'\n'+sightline)
     shader.vertexShader = 'uniform float breezeTime;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>', `
       #include <begin_vertex>
@@ -97,6 +108,7 @@ function foliage(map,palm=false) {
       #endif
       `)
   }
+  material.customProgramCacheKey=()=>softEdges?'canopy-coverage':'meadow-coverage'
   return material
 }
 
@@ -143,13 +155,40 @@ function treeWell(paint, random) {
     shade.addColorStop(1,'#130d08af')
     c.fillStyle=shade
     c.fillRect(0,0,256,256)
-    c.strokeStyle='#27211f'
-    c.lineWidth=13
-    c.strokeRect(0,0,256,256)
-    c.strokeStyle='#a4947e'
-    c.lineWidth=3
-    c.strokeRect(3,3,250,250)
+    c.fillStyle='#aba296'
+    c.fillRect(0,0,256,15)
   })
+}
+
+// Integral cast surround. Reuse the well instance stream and mulch map:
+// the soil has its own UVs and the bevel samples a pale stone swatch.
+function treeWellMesh(){
+  const position=[],uv=[],indices=[]
+  const corners=[[-1,1],[1,1],[1,-1],[-1,-1]]
+  function quad(a,b,c,d,stone){
+    const first=position.length/3
+    for(const [x,y,z] of [a,b,c,d]){
+      position.push(x,y,z)
+      uv.push(stone ? .5 : x+.5,stone ? .98 : z+.5)
+    }
+    indices.push(first,first+1,first+2,first,first+2,first+3)
+  }
+  const ring=(radius,y)=>corners.map(([x,z])=>[radius*x,y,radius*z])
+  const rings=[ring(.50,0),ring(.473,.056),ring(.415,.056),ring(.39,.004)]
+  for(let n=1;n<rings.length;n++){
+    const outer=rings[n-1],inner=rings[n]
+    for(let i=0;i<4;i++){
+      const next=(i+1)%4
+      quad(outer[i],outer[next],inner[next],inner[i],true)
+    }
+  }
+  quad(...rings.at(-1),false)
+  const geometry=new T.BufferGeometry()
+  geometry.setAttribute('position',new T.Float32BufferAttribute(position,3))
+  geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
 }
 
 // Retain a spiral from every tier in distant blocks. The layout shares
@@ -168,7 +207,7 @@ export function planting({batch,paint,random,height,contact,onSlope}) {
   const fronds=foliage(leaflets(paint,random),true)
   const leaves=batch(frondMesh(),fronds)
   const spear=batch(frondMesh(true),fronds,true,154)
-  const branch=batch(sprayMesh(),foliage(broadleaf(paint,random)))
+  const branch=batch(sprayMesh(),foliage(broadleaf(paint,random),false,true))
   const poppies=batch(...meadow(paint,random))
   const palmMap=palmBark(paint,random)
   const trunk=batch(palmMesh(),new T.MeshLambertMaterial({
@@ -177,7 +216,7 @@ export function planting({batch,paint,random,height,contact,onSlope}) {
   const wood=bark(paint,random)
   const limb=batch(new T.CylinderGeometry(.315,.5,1,6,1,true),
     new T.MeshLambertMaterial({map:wood,bumpMap:wood,bumpScale:.017}))
-  const well=batch(new T.PlaneGeometry(1,1).rotateX(-PI/2),
+  const well=batch(treeWellMesh(),
     new T.MeshLambertMaterial({map:treeWell(paint,random)}),false,118)
 
   function shrub(x,y,z,r,color,outer=false) {
@@ -252,8 +291,8 @@ export function planting({batch,paint,random,height,contact,onSlope}) {
     limb(x+dx*.5,y+dy*.5,z+dz*.5,w,Math.hypot(dx,dy,dz)+w*.39,w,0xf2e5d3,
       Math.atan2(dx,dz),Math.atan2(Math.hypot(dx,dz),dy),0,detail)
   }
-  function shadeTree(x,y,z,size) {
-    const h=(4.27+random()*.62)*size
+  function shadeTree(x,y,z,size,spread,stature) {
+    const h=(4.27+random()*.62)*size*stature
     const lean=(random()-.5)*size*.56
     const phase=x*.54+z*.83
     const fork=[x+lean,y+(.53+.04*Math.sin(phase))*h,z+(random()-.5)*size*.36]
@@ -267,7 +306,7 @@ export function planting({batch,paint,random,height,contact,onSlope}) {
     const color=[0xd5dcb5,0xeee2a1,0xdfe6c4,0xc2d8ae][Math.floor(random()*4)]
     for(let i=0;i<5;i++){
       const a=i*2.4+h+.32*Math.sin(phase+i)
-      const radius=(1.26+random()*.58)*size
+      const radius=(1.26+random()*.58)*size*spread
       const dx=radius*Math.sin(a), dz=radius*Math.cos(a)
       // Stagger scaffold branches up the trunk. A slight sideways bend
       // opens each fork and prevents a straight radial fan of limbs.
@@ -294,13 +333,13 @@ export function planting({batch,paint,random,height,contact,onSlope}) {
     }
     shrub(tip[0]+lean,tip[1]+size*.87,tip[2],1.34*size,color)
   }
-  function tree(x,z,palm,size=1,park=false,crownHeight) {
-    record(x,z,(palm ? .36 : .28)*size)
+  function tree(x,z,palm,size=1,park=false,crownHeight,omit=false,spread=1,stature=1) {
+    if(!omit)record(x,z,(palm ? .36 : .28)*size)
     const y=height(x,z)+.15
     contact(x,z,park?3.4:2.65,park ? .018 : 0)
     if(!park)onSlope(well,x,z,1.32,.012)
     if(palm)palmTree(x,y,z,size,crownHeight??(7.23+random()*1.96)*size)
-    else shadeTree(x,y,z,size)
+    else shadeTree(x,y,z,size,spread,stature)
   }
 
   function border(x,z,count) {

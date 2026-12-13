@@ -1,6 +1,7 @@
 import { Vector3, Quaternion, MathUtils } from 'three'
 import { ground, height, wall } from './world.js'
 
+import { walkRadius, walkCarGap } from './on-foot.js'
 import { blocksTram } from './cable-line.js'
 import { track, axle } from './car-model.js'
 const {clamp,smoothstep,lerp}=MathUtils
@@ -52,18 +53,62 @@ function beside(car,side,distance,z){
   return point
 }
 
+function doorway(car,side){
+  const atDoor=beside(car,side,1.384,.79)
+  const outside=beside(car,side,2.18,.94)
+  const front=beside(car,side,2.18,-.32)
+  // Only the landing must fit a standing walker. Keep the door sweep unchanged.
+  if(wall(outside.x,outside.z,walkRadius)||wall(atDoor.x,atDoor.z,.34)||wall(front.x,front.z,.34))return null
+  return {side,atDoor,outside,front}
+}
+
+function landing(points,car,cars,clearance,tram){
+  if(!points)return null
+  const clear=(pt,radius,gap)=>!blocksTram(tram,pt,radius) &&
+    !cars.some(c=>c!==car && clearance(pt,c)<gap)
+  const {atDoor,front,outside,side}=points
+  if(!clear(atDoor,.34,1.24)||!clear(front,.34,1.24))return null
+  // Along the tracks the open door can fit while the walker's shoulder
+  // clips the coach. Keep the original sweep and take a shorter last step.
+  if(blocksTram(tram,outside,walkRadius)){
+    if(!clear(outside,.34,walkCarGap))return null
+    const closer=beside(car,side,2.12,.94)
+    return !wall(closer.x,closer.z,walkRadius)&&clear(closer,walkRadius,walkCarGap)?closer:null
+  }
+  return clear(outside,walkRadius,walkCarGap)?outside:null
+}
+
 export function passage(car,from,cars,clearance,tram){
   const right=(from.x-car.p.x)*Math.cos(car.a)+(from.z-car.p.z)*Math.sin(car.a)
   const preferred=right>0?1:-1
   for(const side of [preferred,-preferred]){
-    const atDoor=beside(car,side,1.384,.79)
-    const outside=beside(car,side,2.18,.94)
-    const swing=beside(car,side,2.18,-.32)
-    const blocked=[atDoor,outside,swing].some(pt=>wall(pt.x,pt.z,.34) || blocksTram(tram,pt,.34) ||
-      cars.some(c=>c!==car && clearance(pt,c)<1.24))
-    if(!blocked)return {side,atDoor,outside}
+    const points=doorway(car,side)
+    const outside=landing(points,car,cars,clearance,tram)
+    if(outside)return {side,atDoor:points.atDoor,outside}
   }
   return null
+}
+
+// Preview the same two doors as passage. Only the static probes depend
+// solely on pose. Traffic and the cable car can move while we stand still.
+export function createDoorCheck(cars,clearance,tram){
+  const position=new Vector3(),rotation=new Quaternion(),nearby=[]
+  let target,left,right
+  return car=>{
+    if(car!==target||!position.equals(car.p)||!rotation.equals(car.obj.quaternion)){
+      target=car
+      position.copy(car.p)
+      rotation.copy(car.obj.quaternion)
+      left=doorway(car,-1)
+      right=doorway(car,1)
+    }
+    // Furthest probe (2.38 m) + car half-spine (1.25) + walking gap (1.28).
+    nearby.length=0
+    for(const other of cars){
+      if(other!==car && Math.abs(other.p.x-position.x)<5 && Math.abs(other.p.z-position.z)<5)nearby.push(other)
+    }
+    return !!(landing(left,car,nearby,clearance,tram)||landing(right,car,nearby,clearance,tram))
+  }
 }
 
 const yAxis=new Vector3(0,1,0)
@@ -111,7 +156,7 @@ export function beginTransfer(car,player,route,enter,from=player.position){
   const cabin=car.obj.userData.cabin
   const panel=cabin.getObjectByName(side<0?'Left door':'Right door')
   const contact={cabin,panel,ground,progress:0}
-  return {car,side,enter,atDoor,walk,approach,segments,shuffle,dist,contact,elapsed:0,duration:walk+1.35}
+  return {car,side,enter,atDoor,landing:enter?null:start,walk,approach,segments,shuffle,dist,contact,elapsed:0,duration:walk+1.35}
 }
 
 export function stepTransfer(action,player,dt,time){

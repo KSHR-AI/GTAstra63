@@ -10,7 +10,8 @@ function download(report) {
   const weather = report.weather === 'clear' ? '' : '-'+report.weather
   const light = ['night','noon','sunset','cycle'].includes(report.light) ? '-'+report.light : ''
   const run = report.loopCount ? '-x'+report.loopCount : report.startup ? '-startup-'+report.startup.cache : ''
-  link.download = `astra-${report.route}-${report.quality}${weather}${light}${run}-${report.started.replace(/[:.]/g, '-')}.json`
+  const revision = report.handlingRevision ? '-v'+report.handlingRevision : ''
+  link.download = `astra-${report.route}${revision}-${report.quality}${weather}${light}${run}-${report.started.replace(/[:.]/g, '-')}.json`
   document.body.append(link)
   link.click()
   link.remove()
@@ -37,6 +38,7 @@ export function createPanel(route, seconds, loopCount) {
           #astra-report p{margin:10px 0}
           #astra-report output{display:block;color:var(--accent)}
           #astra-report fieldset{display:grid;gap:10px;border:none;margin:16px 0;padding:0;grid-template-columns:1fr 1fr;min-width:0}
+          #astra-report legend{padding:0 0 6px;font-weight:700}
           @media(max-width:420px){#astra-report fieldset{grid-template-columns:1fr}#astra-report button{display:block;margin:0 0 12px;width:100%;text-align:center}}
           #astra-report label{font-size:13px;color:#d5e0ec;min-width:0}
           #astra-report input{display:block;user-select:text;color:white;padding:8px;background:#ffffff0d;border:1px solid #ffffff55;border-radius:4px;width:100%;margin-top:3px}
@@ -47,13 +49,15 @@ export function createPanel(route, seconds, loopCount) {
         </style>
         <h2 id="astra-title"></h2><p></p><output></output>
         <fieldset>
-          <label>Chip and memory<input name="machine" placeholder="Model and GB"></label>
-          <label>Display<input name="display" placeholder="Resolution and Hz"></label>
-          <label>Power<input name="power" placeholder="Battery or adapter"></label>
-          <label>System and browser<input name="software" placeholder="Versions"></label>
-          <label style="grid-column:1/-1">Run notes<input name="notes" placeholder="Cache state, defects, power mode…"></label>
+          <legend>Device details</legend>
+          <label>Model, chip and RAM<input name="machine" placeholder="MacBook Air M5 32 GB" autocomplete="off"></label>
+          <label>Display and refresh rate<input name="display" placeholder="Built-in, 60 Hz" autocomplete="off"></label>
+          <label>Power source and mode<input name="power" placeholder="AC adapter, normal mode" autocomplete="off"></label>
+          <label>macOS and browser versions<input name="software" placeholder="Exact versions" autocomplete="off"></label>
+          <label style="grid-column:1/-1">Run notes (optional)<input name="notes" placeholder="Launch conditions or defects" autocomplete="off"></label>
         </fieldset>
-        <p>Details are optional. The report stays on this device.</p>
+        <p>Fill all four device fields for reference grading. You can download diagnostic runs with blank fields.</p>
+        <p>JSON downloads locally. It includes your text as entered, browser and graphics device details, run timestamps, timing and gameplay traces. Avoid names, serial numbers or other private details. Review the file before sharing.</p>
         <button id="astra-export">Download JSON</button><a href="">Repeat</a><a id="astra-roam">Free roam</a>`
       const { quality, width, height, medianFps, p95ms, p99ms, smoke, accelerated, warnings, sustained } = report
       dialog.querySelector('h2').textContent = `${title} · ${seconds} s`
@@ -62,7 +66,9 @@ export function createPanel(route, seconds, loopCount) {
         `Median ${medianFps.toFixed(1)} callbacks/s · p95 ${p95ms.toFixed(1)} ms · p99 ${p99ms.toFixed(1)} ms`
       const summary = dialog.querySelector('p')
       const { weather, light } = report
+      if (quality === 'max') dialog.querySelector('[name="machine"]').placeholder = 'MacBook Pro M5 Max 32 GB'
       summary.append(`${quality.toUpperCase()} · ${width} × ${height} · ${weather} · ${light}`, document.createElement('br'), timing)
+      if (report.handlingRevision) summary.append(' · Handling v'+report.handlingRevision)
       if (report.type === 'camera') {
         summary.append(document.createElement('br'), 'Camera comparison · Diagnostic only')
       } else if (route === 'slide') {

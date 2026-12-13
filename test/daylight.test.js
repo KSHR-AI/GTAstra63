@@ -74,7 +74,7 @@ test('the obstruction map follows the grade, clears the rooftops and fades acros
   const wall=new Box3(new Vector3(10,50,65),new Vector3(18,top,82))
   const {image:{data,width,height:h}}=streetShade([wall])
   const sample=(x,z)=>{
-    const i=4*((z+h/2)*width+x+width/2)
+    const i=4*((z+320)*width+x+width/2)
     return data.slice(i,i+4)
   }
   const [low,balcony,roof,street]=sample(9,74)
@@ -83,5 +83,6 @@ test('the obstruction map follows the grade, clears the rooftops and fades acros
   assert.ok(Math.abs(street*72/255-height(9.5,74.5))<.15)
   assert.ok(sample(1,74)[0]<low && sample(1,74)[0]>0)
   assert.equal(sample(-11,74)[0],0)
-  assert.ok(data.byteLength<=2*1024*1024)
+  assert.equal(h,832)
+  assert.equal(data.byteLength,4*640*832)
 })

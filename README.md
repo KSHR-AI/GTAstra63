@@ -10,15 +10,21 @@ For a copy you can open from disk, run `npm run portable`. Copy `dist/Grand Thef
 
 ## Free roam
 
+Press **C** on foot or choose **Esc → Walking view → First person** to [walk down Hyde at sunset](http://127.0.0.1:4173/?camera=first&light=cycle&hour=17.45&rate=1). Swipe with two fingers on the trackpad or drag with the right mouse button to look around. Look down at the cable rails while you sidestep or back up. Press **E** beside the coupe to follow your hand through the door and settle into the driver's seat. You can swipe to look out of the side windows too.
+
+Choosing the first-person walking view also selects the cockpit for your next drive. In a car, **C** changes only the driving view. Save game remembers both choices. **Reduced camera motion** keeps the walking view steady and shows the door sequence from outside. **P** still frames the whole character for a photo.
+
 For the Russian Hill descent, [start above Lombard in afternoon light](http://127.0.0.1:4173/?light=afternoon&weather=clear). Hold **Q + W** for a few strides beside the gold coupe, tap **E** and wait for the door to close. Follow Hyde downhill past the gardens toward the pier. The opening camera widens over the first four metres on foot. Turning the view releases the opening angle immediately. Reduced camera motion also skips the sweep around the door.
 
-Move or drive with WASD or the arrows. Hold **Q** to walk, release it to jog or hold **Shift** to sprint. Space jumps on foot and brakes while driving. E takes the nearest car or gets out. Once seated, press C to switch between the chase camera and the driver’s seat. Drag the right mouse button to look around, or use Z and X to turn. Left click or F fires, R reloads. H hides or restores the HUD.
+Move or drive with WASD or the arrows. Hold **Q** to walk, release it to jog or hold **Shift** to sprint. Space jumps on foot and brakes while driving. E takes the nearest car. To get out, brake to a stop and press E. Once seated, press C to switch between the chase camera and the driver’s seat. Drag the right mouse button to look around, or use Z and X to turn. Left click or F fires, R reloads. H hides or restores the HUD.
 
 Walk along the [wet cable car tracks](http://127.0.0.1:4173/?weather=rain) or cross to the sidewalk. Listen for changes in the footfalls on rails, stone, grass and the timber pier. On wet pavement, each planted shoe leaves a brief print and throws spray. Reduced camera motion disables the spray and keeps the camera closer to street level while jumping.
 
 [Start beside the Cabrillo Roadster](http://127.0.0.1:4173/?view=roadster&light=afternoon) outside Paloma Cinema on Russian Hill. Press **E** to climb in, steer left around the parked coupe, then head straight down Hyde toward the pier. Use **C** for the cockpit. Listen for the rising six-cylinder engine note and wind over the open cabin.
 
 In any car, press **L** to turn 97.3 FM on or off and **K** for the next track. The two radio buttons also work with a mouse. Use D-pad up and right on a controller. **Headlands**, **Glass Arcade** and **After Hours** play in order. Pause or step out to hold your place in the song. Adjust **Car radio** in the pause menu to balance music with the engine. The main volume controls both.
+
+Lift off the accelerator on Hyde to coast. Each car carries more speed downhill than uphill, including in reverse. **Space** (controller **A**) overrides the accelerator and holds the car still. If you try to get out while moving, the game shows the brake control. Press **E** (controller **Y**) again after stopping. A door still needs room to open.
 
 While driving, hold **Shift** as you steer to pull the handbrake. Release it and steer back toward the road to regain grip. Space remains the foot brake. The rear tires leave tracks on the street. Reduced camera motion also turns off tire smoke.
 
@@ -30,7 +36,9 @@ Press **M** or click the minimap to pause and plan a route. Choose a destination
 
 Some drivers signal and turn right, slowing for people in the crosswalk and traffic in the next street. You can watch one turn from Hyde onto Lombard near the starting point. When you take a car in traffic, its driver gets out and heads for the sidewalk. If only one door can open, your character waits by the fender for the driver to step clear. If both sides are blocked, try again when there's space.
 
-On **Cars**, choose a model by paint, plate and route distance. The list includes the gold coupe, a sedan, the wharf wagon and the turquoise roadster when parked. Vehicles you leave behind appear first, most recent first. The marker follows the parking spot, even when you change cars. Taking that vehicle clears its waypoint. A save keeps the car list and your camera choice. Older saves with 55, 59, 60 or 78 cars keep the existing vehicles and add the new ones in free bays.
+On **Cars**, choose a model by paint, plate and route distance. The list includes the gold coupe, a sedan, the wharf wagon and the turquoise roadster when parked. Vehicles you leave behind appear first, most recent first. The marker follows the parking spot, even when you change cars. Taking that vehicle clears its waypoint. A save keeps the car list and your camera choice. Older saves with 55, 59, 60, 78, 79 or 83 cars keep the existing vehicle IDs and add the new ones in free bays.
+
+Take Hyde Street south across Ridge Street to reach Juniper Ridge, or start nearby with `?view=south`. Choose **Juniper Waterworks** in **M → Places** and walk the final stretch across the forecourt. The [save compatibility guide](docs/offline.md#check-juniper-ridge-saves) covers returning to a version without this district.
 
 For a return trip, start [beside the wood-paneled Marina Estate](http://127.0.0.1:4173/?view=wagon) or walk back through the market from the pier. Drive uphill and switch to the cockpit to see the signed road grade. The estate has slower steering, longer coasting and a different engine sound from the Alta Coupe and Pacific Sedan. Add `&camera=driver` to the wagon link to start in the driver's view after entry. Use `?view=traffic` to see a passing driver near Hyde.
 

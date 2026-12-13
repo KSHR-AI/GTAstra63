@@ -15,7 +15,7 @@ const day=solarDirection(17,new V()),low=solarDirection(18.75,new V())
 const texture=streetShade(walls,buildingDepth(walls,day,low))
 const [mask,roofs,faces]=texture.mipmaps
 
-// The field occupies the first 640 metres in both dimensions of each mip.
+// The field occupies the first 832 rows at full resolution, with a fixed (-320,-320) origin.
 function read({width,data},x,z){
   const i=Math.floor(width*(x/640+.5)),j=Math.floor(width*(z/640+.5))
   const offset=4*(j*width+i)
@@ -26,9 +26,9 @@ test('moving shadows and bounce share a single filtered sampler with the fixed s
   assert.equal(mask,texture.image)
   assert.equal(texture.generateMipmaps,false)
   assert.equal(texture.minFilter,T.LinearMipmapNearestFilter)
-  assert.deepEqual(texture.mipmaps.map(m=>[m.width,m.height]),[[640,800],[320,400],[160,200]])
-  assert.equal(roofs.data.byteLength+faces.data.byteLength,625*1024)
-  assert.deepEqual(mask.data.subarray(0,640*640*4),streetShade(walls).image.data)
+  assert.deepEqual(texture.mipmaps.map(m=>[m.width,m.height]),[[640,1040],[320,520],[160,260]])
+  assert.equal(roofs.data.byteLength+faces.data.byteLength,832000)
+  assert.deepEqual(mask.data.subarray(0,640*832*4),streetShade(walls).image.data)
 })
 
 test('the moving shadow field preserves half-cell coverage and softens longer rays',()=>{

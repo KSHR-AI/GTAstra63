@@ -9,7 +9,7 @@ export function createSlideDrive(){
       keys.add('KeyE')
       interact()
     }
-    if(step>=162 && step<stopTurn)keys.add('KeyW')
+    if(step>=176 && step<stopTurn)keys.add('KeyW')
     if(step>=startTurn && step<releaseTurn){
       keys.add('KeyD')
       keys.add('ShiftLeft')

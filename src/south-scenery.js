@@ -1,0 +1,223 @@
+import * as T from 'three'
+import {mergeGeometries,mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js'
+import {juniperTree} from './juniper-trees.js'
+import {bakeryBeds,waterworksBeds,planter} from './juniper-planters.js'
+import {juniperShadows} from './juniper-shadows.js'
+import {displayLighting} from './juniper-light.js'
+import {height} from './street-surface.js'
+import {streetGeometry} from './street-mesh.js'
+import {cullStreets,staticView} from './visibility.js'
+import {record} from './obstacles.js'
+import {pumpHouse,southEnd,southWidth} from './south-ridge.js'
+import {frontage,frontageLot} from './juniper-frontages.js'
+import {terraces,sideBanks} from './juniper-terraces.js'
+import {frontagePaint} from './juniper-paint.js'
+import {waterworks} from './waterworks.js'
+
+const stone=0xd5c1a0
+
+export function southScenery(scene,materials){
+  const streets=streetGeometry(new Set(),true)
+  cullStreets(scene,streets.values())
+  for(const [kind,geometry] of streets){
+    const mesh=new T.Mesh(geometry,materials[kind])
+    mesh.receiveShadow=true
+    mesh.name='Juniper '+kind
+    scene.add(mesh)
+  }
+  const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.86})
+  material.onBeforeCompile=shader=>{
+    shader.vertexShader='varying vec3 juniperPosition;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>','#include <begin_vertex>\njuniperPosition = position;')
+    shader.fragmentShader='varying vec3 juniperPosition;\n'+shader.fragmentShader.replace(
+      '#include <color_fragment>',`#include <color_fragment>
+        vec3 p = juniperPosition;
+        float grain = fract(sin(dot(floor(p*94.),vec3(12.71,41.17,62.21)))*43758.5);
+        float stain = sin(p.x*1.13+p.z*.67)*sin(p.y*.79+p.z*.23);
+        float course = abs(fract(p.y/.31)-.5);
+        float joint = (1.-smoothstep(.013,.052+fwidth(p.y/.31),course));
+        float masonry = 1.-abs(transformNormalByInverseViewMatrix(vNormal,viewMatrix).y);
+        diffuseColor.rgb *= 1. + (grain-.5)*.18 + .073*stain - .13*joint*masonry;
+      `)
+  }
+  frontagePaint(material)
+  const plotView=staticView(scene)
+  const shadows=juniperShadows(plotView)
+  const display=displayLighting(materials.sidewalk)
+  const chunks=[],geometryParts=[]
+  let parts=[]
+  function shape(geometry,color,x,y,z){
+    if(!geometry.hasAttribute('color')){
+      const tint=new T.Color(color)
+      const data=new Float32Array(geometry.attributes.position.count*3)
+      for(let i=0;i<data.length;i+=3)tint.toArray(data,i)
+      geometry.setAttribute('color',new T.BufferAttribute(data,3))
+    }
+    if(!geometry.index)geometry.setIndex(Array.from({length:geometry.attributes.position.count},(_,i)=>i))
+    geometry.deleteAttribute('uv')
+    parts.push(geometry.translate(x,y,z))
+  }
+  // The coping overhangs the wall and overlaps its top by 25 mm. Strip
+  // the enclosed face and its four vertices once, before batching.
+  const unitBox=new T.BoxGeometry()
+  const openBox=unitBox.clone()
+  openBox.setIndex(Array.from(unitBox.index.array).filter(i=>unitBox.attributes.normal.getY(i)!==1))
+  const wallBox=mergeVertices(openBox)
+  function box(color,x,y,z,w,h,d,base=unitBox){
+    const boxPositions=base.attributes.position.array
+    const position=new Float32Array(boxPositions.length)
+    for(let i=0;i<position.length;i+=3){
+      position[i]=boxPositions[i]*w
+      position[i+1]=boxPositions[i+1]*h
+      position[i+2]=boxPositions[i+2]*d
+    }
+    const geometry=new T.BufferGeometry()
+    geometry.setAttribute('position',new T.BufferAttribute(position,3))
+    geometry.setAttribute('normal',base.attributes.normal)
+    geometry.setIndex(base.index)
+    shape(geometry,color,x,y,z)
+  }
+  const cylinder=(color,x,y,z,top,bottom,h,n=8)=>shape(new T.CylinderGeometry(top,bottom,h,n),color,x,y,z)
+  function queueChunk(near=false){
+    chunks.push({near,parts:parts.length})
+    geometryParts.push(...parts)
+    parts=[]
+  }
+  function landscape(left,right,front,back,base,nx=Math.ceil((right-left)/12),nz=Math.ceil((back-front)/9)){
+    const terrain=new T.PlaneGeometry(right-left,back-front,nx,nz).rotateX(-Math.PI/2)
+    const positions=terrain.attributes.position,colors=[]
+    for(let i=0;i<positions.count;i++){
+      const x=positions.getX(i)+(left+right)/2,z=positions.getZ(i)+(front+back)/2
+      positions.setXYZ(i,x,base(x,z),z)
+      const tint=new T.Color(0x847b55).lerp(new T.Color(0x535d43),
+        .5+.22*Math.cos(x*.037+z*.03)+.22*Math.sin(z*.13+x*.055))
+      colors.push(tint.r,tint.g,tint.b)
+    }
+    terrain.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+    terrain.deleteAttribute('uv')
+    terrain.computeVertexNormals()
+    parts.push(terrain)
+  }
+  // Inside the loop every cell is paved. Keep a coarse backing below
+  // the seams and spend the saved vertices on the two street corners.
+  landscape(-southWidth,southWidth,300,492,(x,z)=>height(x,z)-1.4,4,6)
+  sideBanks(g=>parts.push(g))
+  queueChunk()
+
+  function tree(x,z,scale){
+    const y=height(x,z)+.15
+    record(x,z,.27,0,y+scale*3.6)
+    const spread=.75+.23*Math.sin(x*.43+z*.11)
+    const lean=.55*Math.sin(x*.31-z*.17)
+    const narrow=Math.cos(x*.42+z*.27)<-.3
+    shadows.tree(x,z,y,scale,narrow,spread,lean)
+    parts.push(juniperTree(x,y,z,scale,narrow,spread,lean))
+  }
+  for(const [row,z] of [330,390,450].entries()){
+    for(const [lot,x] of [-90,-30,30,90].entries()){
+      if(x===30&&z===450)continue
+      const trim=[]
+      for(const sx of [-1,1])for(const sz of [-1,1]){
+        const layout=frontageLot(row,lot,sx,sz)
+        const {shell,detail}=frontage(layout,display)
+        shadows.building(layout.x,layout.z,layout.y,layout.width,layout.width,layout.shellHeight)
+        parts.push(shell)
+        trim.push(detail)
+      }
+      queueChunk()
+      parts.push(...trim)
+      for(const side of [-1,1])tree(x+side*18.4,z+(lot%2?12:-12)*side,1.04)
+      queueChunk(true)
+    }
+  }
+
+  // The pump hall faces a forecourt on Juniper Street. Its copper tank
+  // and banded brick tower are visible across the saddle from Hyde.
+  const {left,right,front,back}=pumpHouse
+  const x=(left+right)/2,z=(front+back)/2,y=height(x,z)
+  waterworks(scene)
+  for(const u of [12,48])for(const v of [435,470])tree(u,v,1.13)
+  queueChunk(true)
+  for(const beds of [bakeryBeds,waterworksBeds]){
+    for(const bed of beds)parts.push(planter(shadows,...bed))
+    queueChunk(true)
+  }
+
+  // The Waterworks already casts into the near map. Only bake its distant silhouette.
+  shadows.wall(x,z,y,right-left,back-front,7.8)
+  shadows.wall(x,z+3,y,8.3,8.3,24.65)
+  shadows.finish(scene)
+
+  // Low masonry at the loop edge sits against planted slopes. The
+  // terminal avenue can turn into any of five northbound streets.
+  function coping(x,z,w,d){
+    const y=height(x,z)
+    box(0x8d7b63,x,y+.27,z,w,.83,d,wallBox)
+    box(stone,x,y+.73,z,w+.08,.14,d+.08)
+  }
+  for(let z=297;z<492;z+=6)for(const side of [-1,1])coping(side*southWidth,z,.64,6.05)
+  for(let x=-129;x<132;x+=6)coping(x,southEnd,6.05,.64)
+  queueChunk()
+
+  terraces(geometry=>{
+    parts.push(geometry)
+    queueChunk()
+  })
+  for(const part of geometryParts)if(!part.hasAttribute('uv')){
+    part.setAttribute('uv',new T.BufferAttribute(new Uint16Array(part.attributes.position.count*2),2,true))
+  }
+  const geometry=mergeGeometries(geometryParts)
+  const index=geometry.index
+  const original=index.array.slice()
+  const vertex=new T.Vector3()
+  let part=0,offset=0
+  for(const chunk of chunks){
+    chunk.bounds=new T.Box3()
+    const start=offset
+    for(let end=part+chunk.parts;part<end;part++){
+      const source=geometryParts[part]
+      const points=source.attributes.position
+      for(let i=0;i<points.count;i++)chunk.bounds.expandByPoint(vertex.fromBufferAttribute(points,i))
+      offset+=source.index.count
+      source.dispose()
+    }
+    chunk.indices=original.subarray(start,offset)
+  }
+  index.setUsage(T.DynamicDrawUsage)
+  const mesh=new T.Mesh(geometry,material)
+  mesh.name='Juniper scenery'
+  mesh.receiveShadow=true
+  mesh.frustumCulled=false
+  scene.add(mesh)
+
+  // Use the same detail distance for every pass. Only upload indices
+  // when a chunk crosses a visibility boundary, never rebuild vertices.
+  const previous=scene.onBeforeRender
+  scene.onBeforeRender=function(renderer,world,camera,...rest){
+    previous.call(this,renderer,world,camera,...rest)
+    if(!camera.layers.test(mesh.layers))return
+    let changed=false
+    for(const chunk of chunks){
+      const visible=(!chunk.near||chunk.bounds.distanceToPoint(camera.position)<116)
+        && plotView.intersectsBox(chunk.bounds)
+      if(visible!==chunk.visible){
+        chunk.visible=visible
+        changed=true
+      }
+    }
+    if(!changed)return
+    let count=0
+    for(const chunk of chunks){
+      if(!chunk.visible)continue
+      index.array.set(chunk.indices,count)
+      count+=chunk.indices.length
+    }
+    mesh.visible=count>0
+    geometry.setDrawRange(0,count)
+    if(count){
+      index.clearUpdateRanges()
+      index.addUpdateRange(0,count)
+      index.needsUpdate=true
+    }
+  }
+}

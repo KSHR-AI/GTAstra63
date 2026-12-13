@@ -4,6 +4,61 @@ import * as T from 'three'
 import {car} from '../src/car.js'
 import {createCockpit} from '../src/cockpit.js'
 
+test('each door carries its upper trim through entry and exit without moving the dash',()=>{
+  const {object,update}=createCockpit()
+  const panel=object.getObjectByName('Instrument panel')
+  for(const variant of [0,2,1,3,0]){
+    const {cabin,door}=car(0xf0a222,variant).userData
+    cabin.add(object)
+    const refresh=()=>update(0,0,variant,0)
+    refresh()
+    const {position,normal}=panel.geometry.attributes
+    const rest=position.array.slice(),normals=normal.array.slice()
+    const sides=[-1,1].map(s=>{
+      const hinge=cabin.getObjectByName(s<0?'Left door':'Right door')
+      const probes=[]
+      for(let i=0;i<position.count;i++){
+        const p=new T.Vector3().fromBufferAttribute(position,i)
+        // Rear ends of the padded return, belt line and estate veneer.
+        if(p.x*s>.73 && p.z>.09 && p.y>.7)probes.push({i,p,n:new T.Vector3().fromBufferAttribute(normal,i)})
+      }
+      if(variant!==3)assert.ok(probes.length)
+      return {hinge,probes}
+    })
+    for(const side of [-1,1]){
+      for(const open of [.35,1,.8,.2,0]){
+        door(side,open)
+        refresh()
+        for(let i=0;i<rest.length;i+=3){
+          if(Math.abs(rest[i])>=.7)continue
+          if(position.array[i]!==rest[i]||position.array[i+1]!==rest[i+1]||position.array[i+2]!==rest[i+2])
+            assert.fail('the dashboard moved with the door')
+        }
+        for(const {hinge,probes} of sides)for(const {i,p,n} of probes){
+          const expected=p.clone().sub(hinge.position).applyQuaternion(hinge.quaternion).add(hinge.position)
+          const actual=new T.Vector3().fromBufferAttribute(position,i)
+          assert.ok(actual.distanceTo(expected)<1e-6,`variant ${variant}, side ${side}, opening ${open}`)
+          assert.ok(new T.Vector3().fromBufferAttribute(normal,i).distanceTo(n.clone().applyQuaternion(hinge.quaternion))<1e-6)
+        }
+        const version=position.version
+        refresh()
+        assert.equal(position.version,version)
+      }
+      assert.deepEqual(position.array,rest)
+      assert.deepEqual(normal.array,normals)
+    }
+    // Leave the car mid-swing. The next closed cabin must reset its cached
+    // panel, even if the two variants share one set of instruments.
+    door(-1,1)
+    refresh()
+    const next=variant<2?1-variant:variant
+    car(0xf0a222,next).userData.cabin.add(object)
+    update(0,0,next,0)
+    assert.equal(panel.geometry.attributes.position,position)
+    assert.deepEqual(position.array,rest)
+  }
+})
+
 test('speed display and needles track absolute mph while the selector reports direction',()=>{
   const {object,update}=createCockpit()
   const panel=object.getObjectByName('Instrument panel')

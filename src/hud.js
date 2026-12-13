@@ -1,5 +1,7 @@
+import {southCrossings,southEnd,southWidth} from './south-ridge.js'
 import {isChinatown} from './jade-layout.js'
 import {roads,cross,walkLine} from './navigation.js'
+import {stoppedForExit} from './vehicle-motion.js'
 import {vehicleName} from './vehicle-directory.js'
 const $=s=>document.querySelector(s)
 const ctx=$('#map').getContext('2d')
@@ -7,11 +9,12 @@ let hintKey,previous,streetMap
 
 function bakeMap(parks,windingCenter){
   const sheet=document.createElement('canvas')
-  sheet.width=sheet.height=1600
+  sheet.width=1600
+  sheet.height=1840
   const c=sheet.getContext('2d')
   c.translate(800,800)
   c.scale(2,2)
-  c.fillStyle='#406474';c.fillRect(-400,-400,800,800)
+  c.fillStyle='#406474';c.fillRect(-400,-400,800,920)
   c.fillStyle='#b8bdbd';c.fillRect(-300,-300,600,600);c.fillRect(-7,-370,14,70)
   for(let x=-270;x<=270;x+=60)for(let z=-270;z<=270;z+=60){
     const park=parks.has(x+','+z)
@@ -23,6 +26,11 @@ function bakeMap(parks,windingCenter){
       c.fillStyle='#35404c'
       for(let i=-18;i<16;i+=13)for(let j=-18;j<16;j+=13)c.fillRect(x+i,z+j,11,11)
     }
+  }
+  c.fillStyle='#b8bdbd';c.fillRect(-southWidth,300,2*southWidth,southEnd-300)
+  for(const x of [-90,-30,30,90])for(const z of [330,390,450]){
+    c.fillStyle=x===30&&z===450?'#516a59':'#3d4b56'
+    c.fillRect(x-22,z-22,44,44)
   }
   c.strokeStyle='#e9cf99';c.lineWidth=6
   c.beginPath();c.moveTo(-30,0)
@@ -48,7 +56,7 @@ function drawMap(p,yaw,ride,cars,parks,windingCenter,route,tram){
   c.translate(180,180);c.rotate(-yaw)
   c.scale(ride?1.6:2.3,ride?1.6:2.3)
   c.translate(-p.x,-p.z)
-  c.drawImage(streetMap,-400,-400,800,800)
+  c.drawImage(streetMap,-400,-400,800,920)
   for(const car of cars){
     if(car===ride||Math.abs(car.p.x-p.x)>115||Math.abs(car.p.z-p.z)>115)continue
     c.save();c.translate(car.p.x,car.p.z);c.rotate(car.a)
@@ -101,8 +109,8 @@ const put=(selector,value)=>{
   if(target.textContent!==String(value))target.textContent=value
 }
 
-export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCenter,label,pad,route,journey,stand,transfer,blocked,handbrake,walking,watch){
-  const {tram,waiting,leaving,stop,crossing,warning}=journey
+export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCenter,label,pad,route,journey,stand,transfer,doorHint,handbrake,walking,watch){
+  const {tram,waiting,leaving,stop,obstruction,crossing,warning}=journey
   const aboard=tram.riding
   const service=pad?'RB':label('KeyT')
   const cue=leaving?'Cancel stop':tram.stopped?'Get off':'Request stop'
@@ -114,7 +122,7 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
     [[pad?'R':'RMB','Look'],[pad?'X':label('KeyC'),'Camera'],[service,cue]]:ride?
     [[pad?'RT / LT':move,'Drive'],[jump,'Brake'],[pad?'B':label('ShiftLeft'),'Handbrake'],[action,'Exit']]:
     [[move,'Move'],[pad?'LB':label('KeyQ'),'Walk'],[pad?'B':label('ShiftLeft'),'Sprint'],[jump,'Jump'],[pad?'R':'RMB','Look']]
-  if(ride&&!transfer)hints.push([pad?'X':label('KeyC'),'Camera'])
+  if(!aboard&&!transfer)hints.push([pad?'X':label('KeyC'),'Camera'])
   const token=hints.flat().join()+(ride?.obj.userData.plate??'')
   if(token!==hintKey){
     hintKey=token
@@ -132,14 +140,17 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
   put('#ammo',ride||aboard?Math.round(Math.abs(speed)*2.237):reload?'···':ammo)
   $('#cross').style.display=aim?'block':'none'
   let prompt=ride||aboard||waiting?'':reload?'Reloading':near?'<kbd>'+action+'</kbd> Take '+vehicleName(near):''
-  if(stop&&!aboard&&!waiting){
+  if(doorHint==='blocked'&&!aboard&&!waiting)prompt='No room to open the door'
+  if(obstruction&&!prompt)prompt=obstruction
+  if(stop&&!obstruction&&!aboard&&!waiting){
     const action='<kbd>'+service+'</kbd> '+(available?'Board cable car':'Wait for cable car')
     prompt=available?action:prompt+(prompt?'<i class="divider"></i>':'')+action
   }
   if(stand)prompt='<kbd>'+action+'</kbd> Use binoculars'
-  if(blocked&&!stand&&!aboard)prompt='No room to open the door'
+  if(doorHint==='brake'&&ride)prompt=stoppedForExit(speed)?
+    '<kbd>'+action+'</kbd> Exit':'<kbd>'+jump+'</kbd> Brake to exit'
   if(transfer)prompt=transfer.staging&&transfer.driver.seated?'Waiting for the driver':''
-  if(warning)prompt=warning
+  if(warning&&!transfer&&!ride&&(!stop||obstruction))prompt=warning
   if(watch)prompt='<kbd>'+action+'</kbd> Watch Last Ferry'
   const line=$('#line')
   line.hidden=!aboard&&!waiting
@@ -150,11 +161,11 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
     put('#line b',waiting?.name||(tram.stopped?tram.current:tram.next))
   }
   if(previous!==prompt){$('#prompt').innerHTML=prompt;previous=prompt}
-  put('#location',watch?'Paloma Cinema':isChinatown(p.x,p.z)?'Chinatown':p.z<-300?'Hyde Street Pier':p.z<-205?'Fisherman’s Wharf':p.x>125?'Financial District':p.x<-105?'Pacific Heights':p.z>125?'Nob Hill':'Russian Hill')
+  put('#location',watch?'Paloma Cinema':isChinatown(p.x,p.z)?'Chinatown':p.z<-300?'Hyde Street Pier':p.z<-205?'Fisherman’s Wharf':p.z>=300?'Juniper Ridge':p.x>125?'Financial District':p.x<-105?'Pacific Heights':p.z>125?'Nob Hill':'Russian Hill')
   const x=Math.round(p.x/60),z=Math.round(p.z/60)
   const alongX=Math.abs(p.z-z*60)<Math.abs(p.x-x*60)
   const bends=p.z>-120 && p.z<0 && Math.abs(p.x+30)<14
   const gardens=p.z>-120 && p.z<0 && Math.abs(p.x-30)<14
-  put('#street',watch?'Now playing · Last Ferry':p.z<-286?'The waterfront':bends?'Lombard turns':gardens?'Terrace gardens':(alongX?cross[z+4]:roads[x+4])||'San Francisco')
+  put('#street',watch?'Now playing · Last Ferry':p.z<-286?'The waterfront':bends?'Lombard turns':gardens?'Terrace gardens':(alongX?(z>=5?southCrossings[z-5]?.[1]:cross[z+4]):roads[x+4])||'San Francisco')
   drawMap(p,yaw,ride,cars,parks,windingCenter,route,tram)
 }

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Scene, Vector3 } from 'three'
 import { createCornerDrive, cornerSpawn } from '../src/corner-drive.js'
+import { vehicleMotion } from '../src/vehicle-motion.js'
 import { createOnFoot } from '../src/on-foot.js'
 import { seedDistrict } from '../src/district.js'
 import { createTraffic, clearance } from '../src/traffic.js'
@@ -96,11 +97,11 @@ function trip(stress) {
       if (stepTransfer(transfer,player,dt,time)) transfer = null
     } else if (ride) {
       const before = speed
-      speed += dt*f*(speed*f<0 ? 26 : 12)
-      speed = clamp(speed*Math.exp(-dt*(keys.has('Space') ? 5 : f ? .21 : 1.3)),-12,39)
+      const motion = vehicleMotion(ride,speed,steering,f,r,keys.has('Space'),dt)
+      speed = motion.speed
+      steering = motion.steering
+      ride.a = motion.heading
       peakSpeed = Math.max(peakSpeed,speed)
-      steering += (r-steering)*(1-Math.exp(-dt*9))
-      ride.a += dt*steering*clamp(speed/5,-1,1)*(2.1-Math.abs(speed)*.024)
       if (!keys.has('KeyZ') && !keys.has('KeyX') && !keys.has('Aim')) {
         yaw += Math.atan2(Math.sin(ride.a-yaw),Math.cos(ride.a-yaw))*(1-Math.exp(-dt*6))
       }

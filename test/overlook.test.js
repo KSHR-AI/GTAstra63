@@ -4,6 +4,7 @@ import * as T from 'three'
 import {overlook} from '../src/overlook.js'
 import {ground,wall} from '../src/world.js'
 import {night} from '../src/daylight.js'
+import {southWidth} from '../src/south-ridge.js'
 
 test('stone lips track the three outer collision planes up to the promenade rail',()=>{
   const scene=new T.Scene()
@@ -23,7 +24,7 @@ test('stone lips track the three outer collision planes up to the promenade rail
     }
   }
   for(let u=-294;u<=294;u+=3){
-    assert.ok(lip.has([u,29400].join()))
+    assert.equal(lip.has([u,29400].join()),Math.abs(u)>=southWidth)
     for(const x of [-294,294])assert.ok(lip.has([x,u*100].join()))
   }
   for(const x of [-294,294]){

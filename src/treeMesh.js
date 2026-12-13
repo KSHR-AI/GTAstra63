@@ -4,7 +4,7 @@ import * as T from 'three'
 // with only its fine tip bending outwards. Older leaves have a broad arch
 // and drooping ends. A twist exposes both sides of the folded leaflets.
 export function frondMesh(shoot=false) {
-  const sections=shoot?6:7
+  const sections=shoot?6:8
   const length=shoot?5.15:6.42
   const pitch=t=>shoot?1.42-1.97*t**2.1:1.05-2.79*t**1.15
   const g=new T.BufferGeometry()
@@ -26,8 +26,8 @@ export function frondMesh(shoot=false) {
     }
     const x=t*(.23*Math.sin(4.1*t)-.18*t)*(shoot?-.74:1)
     const width=(shoot ? .46 : .705)*Math.sin(Math.PI*t**.91)**.52+.065-.038*t
-    const twist=shoot ? .45*Math.cos(5.5*t) : .38*Math.sin(6.15*t-.73)
-    const curl=shoot ? -.45+.87*t : .33+.72*t
+    const twist=shoot ? .33*Math.cos(5.5*t) : .43*Math.sin(5.75*t-.73)
+    const curl=shoot ? -.32+.8*t : .23+.90*t*t
     rib.push({x,y,z,width,angle:pitch(t),twist,curl})
   }
   for(let i=sections;i>=0;i--){
@@ -40,23 +40,8 @@ export function frondMesh(shoot=false) {
       }
     }
   }
-  // A second rank of pinnae grows up and out of the arch. Split the
-  // normals at the rib so the sun can catch this rank independently.
-  // Taper both ends into the rib, where the split is hidden by the stalk.
-  function fan(first,side,count){
-    const start=vertices.length/3
-    for(let k=0;k<=count;k++){
-      const j=vertices.length/3
-      // Sample just outside the painted midrib to avoid a second vein.
-      blade(first+k,.04*side,0,0)
-      if(k&&k<count)blade(first+k,side,.95-.17*k,.64)
-      if(k===1)indices.push(start,j,j+1)
-      else if(k===count)indices.push(j-2,j,j-1)
-      else if(k>1)indices.push(j-2,j,j-1,j-1,j,j+1)
-    }
-  }
-  fan(1,shoot?-1:1,3)
-  if(!shoot)fan(3,-1,2)
+  // A single folded surface leaves room for more samples along the arch
+  // and avoids drawing the same leaflet twice where two ranks overlap.
   g.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
   g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
   g.setIndex(indices)

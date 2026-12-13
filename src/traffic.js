@@ -1,4 +1,5 @@
 import {ground,wall,clamp,freePosition} from './world.js'
+import {walkCarGap,walkRadius} from './on-foot.js'
 import {obstaclesNear} from './obstacles.js'
 import {poseWalker} from './walker-pose.js'
 import {displayAhead,routeCenter} from './strolls.js'
@@ -47,6 +48,37 @@ function vehicleGap(p,a,other) {
 
 export function clearance(point,c) {
   return gap(point.x,point.z,c)
+}
+
+// Reserve legal positions before finding alternatives. On return from a
+// smaller roster an unseen car may now share a spot with the player or a
+// shared car. The driver's seat takes precedence regardless of vehicle ID.
+export function restorePositions({cars,player,ride,yaw}) {
+  const vehicles = cars.map(p=>({p,a:p.a}))
+  const driver = vehicles[ride]
+  const placed = [], displaced = []
+  function occupied(p,a) {
+    if (!driver && clearance(player,{p,a})<walkCarGap) return true
+    return placed.some(c=>distance2(p,c.p)<4.46**2 && vehicleGap(p,a,c)<1.96)
+  }
+  function reserve(car) {
+    const {p,a} = car
+    if (wall(p.x,p.z,2.2,a) || occupied(p,a)) displaced.push(car)
+    else placed.push(car)
+  }
+  if (driver) reserve(driver)
+  for (const c of vehicles) if (c!==driver) reserve(c)
+  // Only relocated cars need to clear the next steps. Use the same 2.5 m
+  // segment as a vehicle spine, starting at the walker and extending ahead.
+  const path = {x:player.x+1.25*Math.sin(yaw),z:player.z-1.25*Math.cos(yaw)}
+  for (const c of displaced) {
+    c.p = freePosition(c.p,2.2,c.a,(x,z)=>occupied({x,z},c.a) ||
+      !driver && vehicleGap(path,yaw,{p:{x,z},a:c.a})<walkCarGap)
+    placed.push(c)
+  }
+  const start = driver?.p ?? freePosition(player,walkRadius,0,
+    (x,z)=>placed.some(c=>gap(x,z,c)<walkCarGap))
+  return {player:start,cars:vehicles.map(c=>c.p)}
 }
 
 // One bucket per 16 m square, reusing storage and the query buffer. The
@@ -229,7 +261,7 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
       n.walkSpeed = n.clearAfter = n.stepUntil = n.stepAside = undefined
       n.evade = n.look = 0
       n.obj.userData.ground = ground
-      if (n.p.z>278) n.p.z -= 556
+      if (!n.route && n.p.z>278) n.p.z -= 556
       if (!n.route && grid.near(n.p.x,n.p.z,4).some(c=>clearance(n.p,c)<1.32)) {
         const axis = n.alongX ? 'x' : 'z'
         n.p[axis] = street(n.p[axis])-n.dir*8.7
@@ -284,7 +316,11 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
     rolling.set(c,{speed,dx:-nx,dz:-nz,turn:clamp(torque*.13,-.22,.22)})
   }
 
-  function settle(c,dt,person) {
+  function blocksLanding(landing,angle) {
+    return landing && spineGap(landing.x-next.x,landing.z-next.z,Math.sin(angle),Math.cos(angle))<walkCarGap
+  }
+
+  function settle(c,dt,person,landing) {
     const motion = rolling.get(c)
     const {dx,dz,speed,turn} = motion
     const after = Math.max(0,speed-8.8*dt)
@@ -293,6 +329,7 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
     next.x = c.p.x+dx*distance
     next.z = c.p.z+dz*distance
     if (wall(next.x,next.z,2.2,angle)||blocked(next,c,undefined,angle)||
+        blocksLanding(landing,angle) ||
         (person&&spineGap(person.x-next.x,person.z-next.z,Math.sin(angle),Math.cos(angle))<1.5)) {
       rolling.delete(c)
       return
@@ -305,7 +342,13 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
     else rolling.delete(c)
   }
 
-  function straight(c,time,ride,person) {
+  function pedestrianRoom(point,x,z,dx,dz) {
+    const px = point.x-x, pz = point.z-z
+    const ahead = px*dx+pz*dz
+    return ahead>0 && Math.abs(px*dz-pz*dx)<1.6 ? ahead-3.8 : Infinity
+  }
+
+  function straight(c,time,ride,person,landing) {
     // Ambient cars run along cardinal streets. Resolve obstacles into
     // distances ahead of the bumper and across the lane.
     const heading = Math.round(c.a/(Math.PI/2))*(Math.PI/2)
@@ -325,11 +368,8 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
         room = Math.min(room,crossing-4.6)
       }
     }
-    if (person) {
-      const px = person.x-x, pz = person.z-z
-      const ahead = px*dx+pz*dz
-      if (ahead>0 && Math.abs(px*dz-pz*dx)<1.6) room = Math.min(room,ahead-3.8)
-    }
+    if (person) room = Math.min(room,pedestrianRoom(person,x,z,dx,dz))
+    if (landing) room = Math.min(room,pedestrianRoom(landing,x,z,dx,dz))
     for (const other of nearby) {
       if (other===c || other===lane.obstacle) continue
       const ox = other.p.x-x, oz = other.p.z-z
@@ -405,10 +445,10 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
     return bar>=-.2 && room<Infinity ? Math.min(room,bar) : room
   }
 
-  function drive(c,id,dt,time,ride,person) {
+  function drive(c,id,dt,time,ride,person,landing) {
     const {x,z} = c.p
     let corner = localTurn(id,c)
-    const lane = corner?.s>0 ? null : straight(c,time,ride,person)
+    const lane = corner?.s>0 ? null : straight(c,time,ride,person,landing)
     if (lane?.passing) corner = null
     let limit = lane?.limit ?? c.auto
     if (corner) {
@@ -428,12 +468,14 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
       next.z = z-Math.cos(c.a)*dt*velocity
     }
     const turn = c.a-yaw
-    const wrap = Math.abs(next.x)>285 || Math.abs(next.z)>285
+    const wrap = !c.ridge && (Math.abs(next.x)>285 || Math.abs(next.z)>285)
     if (wrap) {
       next.x -= Math.round(Math.sin(c.a))*570
       next.z += Math.round(Math.cos(c.a))*570
     }
-    if (blocked(next,c) || person && approachingPerson(next,c,person)) velocity = 0
+    if (c.ridge && wall(next.x,next.z,2.2,c.a) || blocked(next,c) ||
+        person && approachingPerson(next,c,person) ||
+        blocksLanding(landing,c.a)) velocity = 0
     if (velocity>0) {
       c.p.x = next.x
       c.p.z = next.z
@@ -721,6 +763,8 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
     if (carCount!==cars.length || walkerCount!==crowd.length) index()
     const eye = replay ? camera.position : p
     const person = replay || tram?.riding ? null : transfer?.atDoor ?? (ride ? null : p)
+    // A lane can be clear at the sill but cross the final step during an exit.
+    const landing = transfer?.landing
     vx = ride && ride===lastRide ? (ride.p.x-lastX)/dt : 0
     vz = ride && ride===lastRide ? (ride.p.z-lastZ)/dt : 0
     lastRide = ride
@@ -728,15 +772,15 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
       lastX = ride.p.x
       lastZ = ride.p.z
     }
-    if (tram) stepCableLine(tram,dt,time,grid.near(tram.p.x,tram.p.z,7,21),person,ride,signalPhase)
+    if (tram) stepCableLine(tram,dt,time,grid.near(tram.p.x,tram.p.z,7,21),person,ride,signalPhase,landing)
     for (let id=0;id<cars.length;id++) {
       const c = cars[id]
       if (c===ride||transfer?.car===c) rolling.delete(c)
       if (c===ride) continue
-      if (c.auto) drive(c,id,dt,time,ride,person)
+      if (c.auto) drive(c,id,dt,time,ride,person,landing)
       else {
         c.velocity = 0
-        if (rolling.has(c)) settle(c,dt,person)
+        if (rolling.has(c)) settle(c,dt,person,landing)
         if (distance2(c.p,eye)<900) c.obj.userData.drive(dt,0,0,0)
       }
     }

@@ -1,3 +1,4 @@
+import {hydeTrees} from './hyde-frontages.js'
 import * as T from 'three'
 import {staticView} from './visibility.js'
 import {planting} from './planting.js'
@@ -256,7 +257,26 @@ export function props(scene,height) {
     stamp?.(x,z,size)
     onSlope(shade,x,z,size,.009+rise)
   }
-  const {tree,border}=planting({batch,paint,random,height,contact,onSlope})
+  let omitPlant=false
+  const plantBatch=(...args)=>{
+    const place=batch(...args)
+    return (...pose)=>{if(!omitPlant)place(...pose)}
+  }
+  const plants=planting({batch:plantBatch,paint,random,height,
+    contact:(...args)=>{if(!omitPlant)contact(...args)},onSlope})
+  const onLowerHyde=(x,z)=>Math.abs(x)<10 && z> -240 && z< -120
+  function tree(x,z,palm,size,park,crownHeight){
+    // Consume the same seed for suppressed crowns so adjacent blocks,
+    // wire sag and other fixtures retain their authored positions.
+    omitPlant=onLowerHyde(x,z)
+    plants.tree(x,z,palm,size,park,crownHeight,omitPlant)
+    omitPlant=false
+  }
+  function border(x,z,count){
+    omitPlant=onLowerHyde(x,z)
+    plants.border(x,z,count)
+    omitPlant=false
+  }
   garden({batch,paint,height,contact,onSlope})
   marketGate({batch,paint,post,cone,wire,fine,box,contact,height})
   gateFootprints(contact)
@@ -444,5 +464,6 @@ export function props(scene,height) {
       }
     }
   }
+  for(const [x,z,size,spread,stature] of hydeTrees)plants.tree(x,z,false,size,false,undefined,false,spread,stature)
   install(signs.install(signalPhase))
 }

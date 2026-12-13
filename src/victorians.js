@@ -18,6 +18,17 @@ export const houses = [
     rise:3.76, door:2.62, bays:[[-2.42,4.29,1.94,1],[2.42,4.29,1.94,1]], gables:[[0,4.79,2.68]]}
 ]
 
+// Each elevation keeps a consistent window vocabulary. Parlours, bedrooms
+// and service rooms differ in how much privacy they need.
+const elevations = [
+  {returns:[.17,.48,.79], sill:.81, light:1.06, rooms:[3,4,0], dress:'carved'},
+  {returns:[.21,.55,.79], sill:.72, light:1.02, rooms:[1,2,5], dress:'carved'},
+  {returns:[.24,.69], sill:.89, light:1.25, rooms:[2,4,5], dress:'pediment'},
+  {returns:[.16,.45,.78], sill:.77, light:.92, rooms:[0,3,4], dress:'carved'},
+  {returns:[.25,.76], sill:.91, light:1.14, rooms:[1,5,4], dress:'plain'},
+  {returns:[.18,.55,.81], sill:.95, light:1.11, rooms:[3,2,0], dress:'pediment'}
+]
+
 const white='#ffffff', iron='#2c2b2d', slate='#666873', oak='#dbb878'
 const w=4.99, back=-5.03, front=3.46, bay=4.86, base=1.12
 const siding=(span,offset=0)=>[16+offset,8,Math.min(1880,span*176),490]
@@ -25,13 +36,14 @@ const leftReturn=[.23,.81,.81,.23],rightReturn=[.81,.23,.23,.81]
 const soffit=[.19,.19,.56,.56],cap=[1,1,.49,.49]
 
 function geometry() {
-  const pos=[],rgb=[],uv=[],idx=[],color=new T.Color()
-  function quad(a,b,c,d,tint,tile=boards,value=1) {
+  const pos=[],rgb=[],uv=[],idx=[],rooms=[],color=new T.Color()
+  function quad(a,b,c,d,tint,tile=boards,value=1,roomKey=0) {
     const start=pos.length/3
     pos.push(...a,...b,...c,...d)
     idx.push(start,start+1,start+2,start,start+2,start+3)
     color.set(tint)
     for(let i=0;i<4;i++) {
+      rooms.push(roomKey)
       const ao=Array.isArray(value)?value[i]:value
       rgb.push(color.r*ao,color.g*ao,color.b*ao)
     }
@@ -46,7 +58,10 @@ function geometry() {
     pos.push(...a,...b,...c)
     idx.push(start,start+1,start+2)
     color.set(tint)
-    for(let i=0;i<3;i++) rgb.push(color.r,color.g,color.b)
+    for(let i=0;i<3;i++) {
+      rgb.push(color.r,color.g,color.b)
+      rooms.push(0)
+    }
     const [x,y,width,height]=tile, bottom=1-(y+height)/2048
     uv.push(x/2048,bottom,(x+width)/2048,bottom,(x+width/2)/2048,1-y/2048)
   }
@@ -55,6 +70,7 @@ function geometry() {
     g.setAttribute('position',new T.Float32BufferAttribute(pos,3))
     g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
     g.setAttribute('color',new T.Float32BufferAttribute(rgb,3))
+    g.setAttribute('houseRoom',new T.Uint8BufferAttribute(rooms,1))
     g.setIndex(idx)
     g.computeVertexNormals()
     g.computeBoundingBox()
@@ -68,13 +84,13 @@ export function victorian(index,material) {
   const {wall,trim,accent,rise,door,bays,gables}=houses[index]
   const shell=geometry(), close=geometry()
   const roof=base+3*rise
-  let serial=index*103+419
-  // Vary rooms independently of the plot sequence. Keep lit rooms sparse
-  // at golden hour, with complementary curtain types on facing windows.
-  function nextRoom() {
-    serial=(Math.imul(serial,1664525)+1013904223)>>>0
-    const variant=serial>>>27
-    return variant>=30?variant-24:variant%6
+  const elevation=elevations[index]
+  const {returns,sill,light,rooms,dress}=elevation
+  const carved=dress==='carved'
+  // A room identifier belongs to the glazing quad, so it stays constant
+  // across the sill, lintel and angled lights of the same bay.
+  function glazing(level,slot,variant) {
+    return {variant,key:1+level*32+slot}
   }
 
   // Every bay facet and return has its own local wall coordinates. Positive
@@ -82,8 +98,8 @@ export function victorian(index,material) {
   function plane(x,z,X,Z) {
     const length=Math.hypot(X-x,Z-z), dx=(X-x)/length, dz=(Z-z)/length
     const p=(u,v,d)=>[x+dx*u-dz*d,v,z+dz*u+dx*d]
-    function sheet(g,l,b,r,t,d,tint,tile,shade) {
-      g.quad(p(l,b,d),p(r,b,d),p(r,t,d),p(l,t,d),tint,tile,shade)
+    function sheet(g,l,b,r,t,d,tint,tile,shade,roomKey) {
+      g.quad(p(l,b,d),p(r,b,d),p(r,t,d),p(l,t,d),tint,tile,shade,roomKey)
     }
     function beam(g,l,b,r,t,d,tint,depth=0,tile=boards,closed=false,openEnds=false) {
       // Taper the bounced light under horizontal mouldings. Long jambs
@@ -98,16 +114,17 @@ export function victorian(index,material) {
       g.quad(p(l,b,depth),p(r,b,depth),p(r,b,d),p(l,b,d),tint,boards,soffit)
       if(closed) sheet(g,r,b,l,t,depth,tint)
     }
-    function sash(u,y,width,h,ornate=false,curtain) {
+    function sash(u,y,width,h,ornate,interior) {
       const l=u-width/2,r=u+width/2,top=y+h
-      const variant=curtain ?? nextRoom()
+      const carvedSash=ornate && carved
+      const pediment=ornate && dress==='pediment'
       // Coarse casing, pane and sill remain visible across the intersection.
       sheet(shell,l-.12,y-.1,r+.12,top+.13,.021,trim,boards,[.82,.82,.64,.64])
       // Adjacent lights in one room share their curtains and night lighting,
       // but different sheets of glass let through different amounts of light.
       const [x,,z]=p(u,y,0)
       const clarity=.85+.15*Math.sin(2.1*x+3.4*z+2.56*y)
-      sheet(shell,l,y,r,top,.042,white,room(variant),clarity)
+      sheet(shell,l,y,r,top,.042,white,room(interior.variant),clarity,interior.key)
       sheet(shell,l-.16,y-.12,r+.16,y-.04,.075,trim)
       // A narrow band of reflected shade below each projecting stool.
       // On the bays the apron is proud of the siding, so keep the
@@ -126,7 +143,7 @@ export function victorian(index,material) {
       beam(close,l-.148,top,r+.148,top+.111,.194,trim,.016)
       const rail=y+h*.55
       beam(close,l,rail-.024,r,rail+.029,.105,trim,.042)
-      if(ornate) {
+      if(carvedSash || pediment) {
         // A separate bevel below the sill catches reflected light, with a
         // narrow drip groove between the lower cap and the apron.
         close.quad(p(l-.105,y-.154,.108),p(r+.105,y-.154,.108),
@@ -134,7 +151,9 @@ export function victorian(index,material) {
         sheet(close,l,rail-.05,r,rail-.024,.091,accent,boards,.6)
         beam(close,l-.166,top+.111,r+.166,top+.165,.247,trim,.017)
         sheet(close,l-.086,top+.019,r+.086,top+.053,.201,accent)
-        if(index!==2)for(const k of [l+.045,r-.045]){
+        if(pediment) close.triangle(p(l-.16,top+.16,.231),p(r+.16,top+.16,.231),
+          p(u,top+.325,.231),trim,boards)
+        if(carvedSash)for(const k of [l+.045,r-.045]){
           // The haunch is a sloping wedge beneath the lip of the cornice.
           close.quad(p(k-.058,top-.108,.185),p(k+.058,top-.108,.185),
             p(k+.081,top+.102,.242),p(k-.081,top+.102,.242),trim,carving,[.57,.57,1,1])
@@ -264,7 +283,7 @@ export function victorian(index,material) {
   // Retaining walls carry the level floor all the way around the footprint.
   // The vents and basement lights become visible on the downhill return.
   const right=plane(w,front,w,back)
-  for(const side of [right,plane(-w,back,-w,front),plane(w,back,-w,back)]) {
+  for(const [sideIndex,side] of [right,plane(-w,back,-w,front),plane(w,back,-w,back)].entries()) {
     const span=side.length
     foundation(side,0,span)
     for(const u of [1.73,span-1.65]) {
@@ -276,13 +295,15 @@ export function victorian(index,material) {
     for(let level=0;level<3;level++) {
       const y=base+level*rise
       side.sheet(shell,0,y,span,y+rise,0,wall,siding(span,117*level),[.94,.94,.83,.83])
-      const places=index%2===0?[.17,.48,.79]:[.23,.57,.755]
-      for(const fraction of places) side.sash(fraction*span,y+.89,1.03,rise*.54)
-      if(side===right && index===0 && level===0) {
-        windowBox(side,span*places[0],y+.792,2.062)
-        windowBox(side,span*places[1],y+.764,1.394,0)
+      for(const [slot,fraction] of returns.entries()) {
+        const finish=slot===1 && sideIndex===2 ? 5 : rooms[level]
+        side.sash(fraction*span,y+sill,light,rise*.53,false,glazing(level,12+3*sideIndex+slot,finish))
       }
-      if(side!==right && index===1 && level===0) windowBox(side,span*places[2],y+.81,1.61,1)
+      if(side===right && index===0 && level===0) {
+        windowBox(side,span*returns[0],y+.792,2.062)
+        windowBox(side,span*returns[1],y+.764,1.394,0)
+      }
+      if(side!==right && index===1 && level===0) windowBox(side,span*returns.at(-1),y+.81,1.61,1)
     }
     for(const u of [.026,span-.195]) side.beam(close,u,base,u+.17,roof,.1,trim)
     // Sewer stack, collars and downspout straps.
@@ -333,28 +354,29 @@ export function victorian(index,material) {
       for(const f of facets) {
         const span=f.length
         f.sheet(shell,0,y,span,y+rise,0,wall,siding(span,level*94),[1,1,.81,.81])
-        f.sheet(shell,0,y+.105,span,y+.683,.021,index===5?trim:wall,panel,[1,1,.67,.67])
-        f.sheet(shell,0,y+rise-.515,span,y+rise-.13,.023,trim,carving,[1.18,1.18,.51,.51])
+        f.sheet(shell,0,y+.105,span,y+.683,.021,dress==='plain'?accent:wall,carved?panel:boards,[1,1,.67,.67])
+        f.sheet(shell,0,y+rise-.515,span,y+rise-.13,.023,carved?trim:wall,carved?carving:boards,[1.18,1.18,.51,.51])
         // At a mitred corner the mouldings overlap slightly at their tips.
         f.beam(shell,-.05,y-.128,span+.05,y+.051,.18,trim)
         f.beam(close,-.047,y+.051,span+.047,y+.11,.122,accent)
         f.beam(close,-.056,y+.664,span+.056,y+.733,.19,trim)
         f.beam(close,-.064,y+rise-.203,span+.064,y+rise-.139,.212,accent)
-        if(f===facets[1]) cartouche(f,y)
+        if(carved && f===facets[1]) cartouche(f,y)
+        const slot=cx<0 ? 0 : 1
+        const finish=index===5 && level===1 && slot===1 ? 3 : rooms[level]
+        const interior=glazing(level,slot,finish)
+        const bottom=y+sill
+        const height=rise-sill-1.01
         if(span>2.35) {
-          const curtains=index===1 ? (level===0?3:2) : undefined
-          for(const off of [.25,.75]) f.sash(span*off,y+.813,span/2-.34,rise-1.46,true,curtains)
+          for(const off of [.25,.75]) f.sash(span*off,bottom,span/2-.34,height,true,interior)
         } else {
-          // The cream double bay has a pair of lace-draped parlours and
-          // a darker attic study. The curtains continue round the jambs.
-          const curtain=index===5 ? (level===1 ? (cx<0 ? 2 : 3) : 0) : undefined
-          f.sash(span/2,y+.813,span-.43,rise-1.46,true,curtain)
+          f.sash(span/2,bottom,span-.43,height,true,interior)
         }
       }
       if(index===1 && level===1) windowBox(facets[1],outer/2,y+.695,outer-.37,2)
       if(index===0 && !level) windowBox(facets[1],outer/2,y+.694,outer-.33,1)
       if(index===3 && level===1 && cx>0) windowBox(facets[1],outer/2,y+.679,outer-.323,1)
-      for(const x of [b,c]) {
+      if(dress!=='plain') for(const x of [b,c]) {
         beam(close,x-.092,y+.09,x+.092,y+rise-.207,1.52,trim,1.28)
         beam(close,x-.136,y+.11,x+.136,y+.305,1.558,accent,1.23)
         beam(close,x-.141,y+rise-.482,x+.141,y+rise-.258,1.573,trim,1.26,carving)
@@ -364,7 +386,7 @@ export function victorian(index,material) {
     const intervals=bays.filter(v=>v[3]<=level).map(([cx,width])=>[cx-width/2,cx+width/2])
     if(!level) intervals.push([door-1.59,door+1.59])
     intervals.sort((a,b)=>a[0]-b[0])
-    let edge=-w
+    let edge=-w, slot=2
     for(const [a,b] of [...intervals,[w,w]]) {
       const span=a-edge
       if(span>1.65) {
@@ -373,12 +395,13 @@ export function victorian(index,material) {
         if(display)displayShade(edge+.16,a-.16,y+3.024)
         for(let k=0;k<count;k++) {
           const u=edge+span*(k+.5)/count
+          const interior=glazing(level,slot++,display ? 1 : (level===0 ? 4 : rooms[level]))
           if(display) {
-            sash(u,y+.315,span/count-.303,2.403,true,1+k)
+            sash(u,y+.315,span/count-.303,2.403,true,interior)
             windowBox(face,u,y+.213,1.792,k%2?2:1)
             continue
           }
-          sash(u,y+.763,Math.min(1.28,span/count-.65),rise*.57,true)
+          sash(u,y+sill,Math.min(light+.18,span/count-.65),rise*.55,true,interior)
           if(index===4 && level===1) windowBox(face,u,y+.65,1.59,2)
           if(index===5 && !level && k===0) windowBox(face,u,y+.656,1.82,1)
         }

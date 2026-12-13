@@ -14,10 +14,13 @@ const turn = (a, b) => Math.atan2(Math.sin(b-a), Math.cos(b-a))
 // gameplay state so the opening composition can't steer a recorded walk.
 export function followCamera(camera) {
   const focus = new Vector3(), back = new Vector3(), test = new Vector3()
+  const face = {depth:0}
+  let lastX, lastZ, sideX, sideZ, edge, tracking, alongside = false
   let initialized = false, opening, offset, grade, distance, boom, fov, elevation
-  let shoulder, eye, view, prevYaw, atEye=false
+  let shoulder, tuck, eye, view, prevYaw, atEye=false
   let post, orbit = 0, walkOut = 0
   function reset(atCrest = false) {
+    alongside = false
     initialized = false
     atEye = false
     prevYaw = undefined
@@ -49,6 +52,121 @@ export function followCamera(camera) {
     post = next
     return target
   }
+  // Start at a side wall beside the walker. A corner behind the lens
+  // alone should still retract the boom when strafing across a street.
+  // When backing up, the lens leads. Follow that face until both ends clear.
+  function wallInset(x,z,s,c,reach,tram) {
+    const reverse = initialized && (z-lastZ)*c-(x-lastX)*s > .001
+    const count = reverse || !initialized || alongside ? 5 : 3
+    const probe = shoulder+.33 // Leave room beyond the .22 m collision radius.
+    let inset = 0
+    for (let i=0;i<count;i++) {
+      const d = i<3 ? (i-1)*1.8 : reach+(i-3)*2
+      const px = x+c*probe-s*d, pz = z+s*probe+c*d
+      face.depth = 0
+      if (!wall(px,pz,0,0,0,face) || !face.depth) continue
+      const across = -face.nx*c-face.nz*s
+      if (across < .94) continue // within 20 degrees of parallel
+      // Project the face penetration back to the shoulder, then take
+      // whichever end of the camera path lies closer to the wall.
+      const slope = face.nx*s-face.nz*c
+      const depth = face.depth-d*slope+Math.max(0,reach*slope)
+      if (depth/across > inset) {
+        inset = depth/across
+        sideX = face.nx
+        sideZ = face.nz
+        edge = sideX*px+sideZ*pz+face.depth
+      }
+    }
+    // The next face at an outside corner may point down the street. Keep
+    // our offset until the whole unshifted path can pass that corner.
+    if (!inset && alongside && tuck && boomLimit(x,tram) < distance) inset = tuck
+    alongside = inset > 0 || alongside && tuck > 0
+    return Math.min(shoulder,inset)
+  }
+  // The walker can clear a post while the offset shoulder passes through it.
+  // Slide both ends of the boom inboard, keeping the same heading and pitch.
+  function shoulderInset(x,z,heading,angle,tram) {
+    const s = Math.sin(heading), c = Math.cos(heading)
+    const start = .24*Math.cos(angle), reach = distance*Math.cos(angle)
+    // Leave a little more than the .22 m probe radius for the trunk silhouette.
+    const clearance = .42
+    let inset = wallInset(x,z,s,c,reach,tram)
+    for (const prop of obstaclesNear(x,z,reach+2)) {
+      if (prop.halfZ || prop.radius > .4 || prop.z <= -285) continue
+      const dx = prop.x-x, dz = prop.z-z
+      const along = dz*c-dx*s, gap = dx*c+dz*s-prop.radius
+      if (gap <= .22 || gap >= shoulder+clearance) continue
+      if (prop.top < focus.y+clamp(along,0,reach)*Math.tan(angle)-.08) continue
+      // Ease in before either end reaches the post, even in reverse.
+      const end = Math.max(start-along,along-reach)-prop.radius
+      const weight = (1-smoothstep(end,.22,1.1))*smoothstep(gap,.22,.4)
+      inset = Math.max(inset,weight*Math.min(shoulder,shoulder+clearance-gap))
+    }
+    return inset
+  }
+  function blocked(x,tram) {
+    // Once the walker is outside, the closing leaf occupies the aperture
+    // behind them. Keep the boom on the sidewalk through the entire swing.
+    const doorway=x<cafeX && test.x>cafeX-.27 && Math.abs(test.z-cafeZ)<1.22 || palomaThreshold(test.x,test.z)
+    return test.z > -285 && (doorway||wall(test.x,test.z,.22,0,test.y-.08)||blocksTram(tram,test,.18))
+  }
+  function sweep(x,tram,range) {
+    for (let d = .24; d <= range + .18; d += .18) {
+      test.copy(focus).addScaledVector(back, Math.min(range,d))
+      if (blocked(x,tram)) return d-.2
+    }
+    return range
+  }
+  function boomLimit(x,tram) {
+    return Math.max(.22,sweep(x,tram,distance))
+  }
+  // Check the shifted pivot and the sightline to the player in addition
+  // to the regular shoulder sweep. A second obstacle can split these rays.
+  function wallLimit(x,z,tram,range=distance) {
+    test.copy(focus)
+    if (blocked(x,tram) || sweep(x,tram,range)<range) return 0
+    if (focus.x!==x || focus.z!==z) {
+      for (let d=0;d<range;d+=.18) {
+        test.set(lerp(x,focus.x,d/range),focus.y,lerp(z,focus.z,d/range)).addScaledVector(back,d)
+        if (blocked(x,tram)) return 0
+      }
+    }
+    return range
+  }
+  // Only continue an established shot when the centered sweep's failed
+  // sample is on the same face. Leave posts and second walls alone.
+  function slideLimit(x,z,heading,tram,dt) {
+    // A lens that already rounded the corner mustn't cut back across it.
+    if (camera.position.x*sideX+camera.position.z*sideZ < edge+.22) return 0
+    face.depth = 0
+    if (!wall(test.x,test.z,.22,0,test.y-.08,face) || !face.depth ||
+        face.nx!==sideX || face.nz!==sideZ) return 0
+    const s = Math.sin(heading), c = Math.cos(heading)
+    const across = -sideX*c-sideZ*s, into = -sideX*back.x-sideZ*back.z
+    if (into<=0 || Math.abs(test.x*sideX+test.z*sideZ+face.depth-.22-edge)>.001) return 0
+    // Project onto the clearance plane with 1 cm to spare. Weight lateral
+    // motion six times as heavily as shortening the boom.
+    const gap = x*sideX+z*sideZ-edge-.23
+    const excess = distance*into-gap
+    const shift = excess/(across*across+6*into*into)
+    let lateral = -shift*across, range = Math.max(.22,distance-6*shift*into)
+    // Blend back to the ordinary short boom as the wall comes directly
+    // behind us, keeping the lens outside the face even at minimum range.
+    if (across<.5) {
+      const weight = smoothstep(across,0,.5)
+      focus.x = x+c*shoulder
+      focus.z = z+s*shoulder
+      lateral = lerp(shoulder,lateral,weight)
+      range = lerp(boomLimit(x,tram),range,weight)
+    }
+    const push = Math.max(0,range*into+lateral*across-gap)
+    focus.x = x+c*lateral+sideX*push
+    focus.z = z+s*lateral+sideZ*push
+    // On release the eased lens has its own sightline to the player.
+    if (range>boom && !wallLimit(x,z,tram,damp(boom,range,6,dt))) return 0
+    return wallLimit(x,z,tram,range)
+  }
   function follow({dt, player, ride, transfer, tram, yaw, pitch, speed, aiming, reduced, turning}) {
     const car = transfer?.car || ride
     const progress = transfer ? transfer.elapsed / transfer.duration : 0
@@ -58,6 +176,7 @@ export function followCamera(camera) {
     const seated = transfer ? Math.max(exchange,smoothstep(transfer.enter ? progress : 1-progress, .04, .94)) : ride ? 1 : 0
     if (transfer) focus.copy(player.position).lerp(car.p, seated)
     else focus.copy(ride ? ride.p : player.position)
+    if (!car) focus.y+=player.userData?.curbLift??0
     // Let the player's leap rise through the composition without
     // carrying the camera through the entire ballistic arc.
     if(!car&&player.userData?.flight)
@@ -70,7 +189,8 @@ export function followCamera(camera) {
     const motion = reduced ? 0 : 1
     const aspect = clamp(camera.aspect / (16 / 9), .48, 1)
     const follow = (value, target, rate = 6) => initialized ? damp(value,target,rate,dt) : target
-    const look = turning || aiming || Math.abs(turn(prevYaw ?? yaw, yaw)) > .002
+    const yawStep = Math.abs(turn(prevYaw ?? yaw, yaw))
+    const look = turning || aiming || yawStep > .002
     // Keep the coupe in frame for the first few strides. Release the
     // composition by the distance walked, independent of walking speed.
     if (opening) walkOut += Math.abs(footSpeed)*dt
@@ -125,19 +245,41 @@ export function followCamera(camera) {
       camera.fov = lens
       camera.updateProjectionMatrix()
     }
-    // Retraction is immediate on obstruction. Ease back out when a wall
-    // clears, and raise the lens over the roof if backed up to a building.
-    let limit = distance
-    for (let d = .24; d <= distance + .18; d += .18) {
-      test.copy(focus).addScaledVector(back, Math.min(distance,d))
-      // Once the walker is outside, the closing leaf occupies the aperture
-      // behind them. Keep the boom on the sidewalk through the entire swing.
-      const doorway=x<cafeX && test.x>cafeX-.27 && Math.abs(test.z-cafeZ)<1.22 || palomaThreshold(test.x,test.z)
-      if (test.z > -285 && (doorway||wall(test.x,test.z,.22,0,test.y-.08)||blocksTram(tram,test,.18))) {
-        limit = Math.max(.22,d-.2)
-        break
-      }
+    // Limit sideways motion during a quick turn. The full boom still has
+    // to pass the same wall, doorway and tram checks as the normal view.
+    // A new view must not inherit the previous wall's offset.
+    if (alongside && (car || indoor || aiming || yawStep > .35)) {
+      alongside = false
+      tuck = 0
     }
+    const canSlide = alongside && tracking
+    tracking = false
+    const inset = !car && !indoor && !aiming ? shoulderInset(x,z,heading,angle,tram) : 0
+    lastX = x
+    lastZ = z
+    const release = alongside ? 2.4 : 8
+    tuck = initialized && !car && !indoor ? clamp(inset,tuck-release*dt,tuck+8*dt) : inset
+    let limit
+    if (tuck) {
+      const sx = focus.x, sz = focus.z
+      focus.x -= Math.cos(heading)*tuck
+      focus.z -= Math.sin(heading)*tuck
+      limit = alongside ? wallLimit(x,z,tram) : boomLimit(x,tram)
+      if (limit < distance && alongside && tuck < shoulder) {
+        focus.x = x
+        focus.z = z
+        limit = wallLimit(x,z,tram)
+        if (limit === distance) tuck = shoulder
+      }
+      if (!limit && canSlide) limit = slideLimit(x,z,heading,tram,dt)
+      tracking = alongside && limit>0
+      if (!tracking && limit < distance) {
+        focus.x = sx
+        focus.z = sz
+        limit = boomLimit(x,tram)
+      }
+    } else limit = boomLimit(x,tram)
+    // Retract immediately and ease back out when a wall clears.
     boom = Math.min(limit,follow(boom,limit,6))
     const position = camera.position.copy(focus).addScaledVector(back, Math.max(.22,boom))
     position.y = Math.max(position.y, ground(position.x,position.z)+.41)

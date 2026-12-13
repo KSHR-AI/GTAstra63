@@ -36,7 +36,7 @@ test('all lamp heads and signal lenses coincide with the generated street hardwa
   for(let i=0;i<plates.count;i++){
     plates.getMatrixAt(i,matrix)
     point.setFromMatrixPosition(matrix)
-    expectedHeads.set(position(point),point.y)
+    expectedHeads.set(position(point),point.y-.0275)
   }
   const {position:p,color}=signs.geometry.attributes
   let passive=0
@@ -67,7 +67,7 @@ test('all lamp heads and signal lenses coincide with the generated street hardwa
     lamps.update(camera,0)
     for(let i=0;i<brackets.count;i++){
       brackets.getMatrixAt(i,matrix)
-      point.set(Math.SQRT2*1.38,6.63,0).applyMatrix4(matrix)
+      point.set(Math.SQRT2*1.38,6.57,0).applyMatrix4(matrix)
       expectedHeads.set(position(point),point.y)
     }
   }

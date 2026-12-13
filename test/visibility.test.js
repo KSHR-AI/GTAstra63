@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {Box3,Vector3,DirectionalLight,Scene,PerspectiveCamera} from 'three'
+import {Box3,Vector3,DirectionalLight,Scene,PerspectiveCamera,BufferGeometry,Float32BufferAttribute} from 'three'
 import {parks} from '../src/world.js'
 import {streetGeometry} from '../src/street-mesh.js'
 import {tileIndices,wallOcclusion} from '../src/visibility.js'
@@ -30,6 +30,25 @@ test('street culling preserves all visible triangles across an orbit and a retur
  assert.deepEqual([...street.index.array].sort((a,b)=>a-b),all.sort((a,b)=>a-b))
  cull(frustum)
  assert.deepEqual(Array.from(street.index.array.slice(0,street.drawRange.count)),first)
+})
+
+test('tile culling keeps pending index edits across cameras and skips a stable prefix',()=>{
+ const geometry=new BufferGeometry()
+ geometry.setAttribute('position',new Float32BufferAttribute(
+  [0,40,80,120].flatMap(x=>[x,0,0,x+1,0,0,x,0,1]),3))
+ geometry.setIndex([0,1,2,3,4,5,6,7,8,9,10,11])
+ const cull=tileIndices(geometry)
+ const select=(...tiles)=>cull({intersectsBox:box=>tiles.includes(Math.round(box.min.x/40))})
+ select(0,1,2,3)
+ geometry.index.clearUpdateRanges()
+ select(0,2,3)
+ assert.deepEqual(geometry.index.updateRanges,[{start:3,count:6}])
+ select(0)
+ assert.equal(geometry.drawRange.count,3)
+ assert.deepEqual(geometry.index.updateRanges,[{start:3,count:6}])
+ select(0,1)
+ assert.deepEqual(geometry.index.updateRanges,[{start:3,count:6}])
+ assert.deepEqual(Array.from(geometry.index.array.slice(0,6)),[0,1,2,3,4,5])
 })
 
 test('only fully covered boxes disappear behind opaque walls in every direction',()=>{

@@ -8,6 +8,8 @@ export const threshold=1.65
 export const cafeAddress=(x,z)=>Math.abs(x-19.6)<.01 && z===cafeZ
 export const atCafe=(x,z)=>x>=cafeX && x<=cafeX+8.7 && Math.abs(z-cafeZ)<=4.82
 
+export const atCounter=(x,z)=>x>=17.1 && x<19.3 && Math.abs(z-cafeZ)<2.1
+
 export function cafeInterior(x,z){
   return x<cafeX+8.7 && Math.abs(z-cafeZ)<4.82 ? MathUtils.smoothstep(x,14.1,15.45) : 0
 }

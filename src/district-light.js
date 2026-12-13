@@ -25,7 +25,9 @@ export function buildingDepth(walls,sun,low){
 }
 
 function projectWalls(walls,sun,data,width,height){
-  const wide=896,high=wide*height/width,center=44
+  // At noon the projection runs down the grade. Include Reservoir Avenue
+  // while retaining the north waterfront in the same 896 m square.
+  const wide=896,high=wide*height/width,center=sun.y>.6?-12:44
   const step=wide/width
   const u=new Vector3().crossVectors(new Vector3(0,1,0),sun).normalize()
   const v=new Vector3().crossVectors(sun,u)
@@ -184,7 +186,8 @@ export function districtLight(scene){
   const {sunDirection,weather,cloudField}=scene.userData
   const lamps=streetLamps(scene)
   scene.userData.updateLamps=lamps.update
-  const {walls}=staticView(scene)
+  const view=staticView(scene)
+  const walls=view.walls.concat(view.lightWalls)
   const [day,low]=scene.userData.sunPath??[sunDirection]
   const atlas=buildingDepth(walls,day,low)
   const {texture,matrix,evening,rows}=atlas

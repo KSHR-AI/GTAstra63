@@ -1,4 +1,5 @@
 import { MathUtils } from 'three'
+import {southGrade,southWidth} from './south-ridge.js'
 
 // Height along Hyde, then the fraction of that height on each parallel street.
 const hill = [
@@ -28,7 +29,7 @@ function profile(keys) {
 
 const longitudinal = profile(hill), lateral = profile(ridge)
 export function height(x,z) {
-  return z <= -285 ? 0 : longitudinal(z)*lateral(MathUtils.clamp(x,-300,300))
+  return z <= -285 ? 0 : (z>300&&(Math.abs(x)<=southWidth||z>315)?southGrade(z):longitudinal(z))*lateral(MathUtils.clamp(x,-300,300))
 }
 
 // Hyde meets the seawall at street level. The six-metre opening rises

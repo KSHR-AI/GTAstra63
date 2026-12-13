@@ -3,6 +3,7 @@ import {height,promenadeRise} from './street-surface.js'
 import {weathering} from './street-grit.js'
 import {night} from './daylight.js'
 import {staticView} from './visibility.js'
+import {southWidth} from './south-ridge.js'
 
 // One tile across the width of a railing bay. Keep the different finishes
 // in horizontal strips so courses can run through the sloping corners.
@@ -132,6 +133,7 @@ export function overlook(scene){
     const stations=side?[shore,-297]:[]
     for(let u=-294;u<=294;u+=3)stations.push(u)
     if(side)stations.splice(stations.indexOf(-285),0,-286)
+    const opening=u=>!side&&Math.abs(u)<southWidth
     function corner(u,d){
       return u===limit?u+d:!side && u===-limit?u-d:u
     }
@@ -141,6 +143,7 @@ export function overlook(scene){
         const at=(u,d,y)=>point(corner(u,d),d,grade(u)+y)
         for(let i=1;i<stations.length;i++){
           const a=stations[i-1],b=stations[i]
+          if(opening((a+b)/2))continue
           face(at(a,da,ya),at(b,da,ya),at(a,db,yb),at(b,db,yb),
             color,[sa,sa,sb,sb],a/3,b/3,va,vb,n<=keep)
         }
@@ -158,7 +161,7 @@ export function overlook(scene){
       [.371,1.153,270,1.1],[.392,1.132,277,1],[.392,1.064,296,.61],[.288,1.064,312,.44]],2)
 
     for(const u of stations){
-      if(u===-286||(!side&&Math.abs(u)===limit))continue
+      if(opening(u)||u===-286||(!side&&Math.abs(u)===limit))continue
       const lane=Math.abs(u-60*Math.round(u/60))
       const pillar=lane===6||lane===30||u===shore
       const center=u===shore?u+.222:corner(u,.34)
@@ -208,7 +211,9 @@ export function overlook(scene){
     }
     const palette=[0x757038,0xa39b53,0x897b65,0x645b52]
     for(let i=1;i<stations.length;i++){
-      const a=stations[i-1],b=stations[i],left=bank(a),right=bank(b)
+      const a=stations[i-1],b=stations[i]
+      if(opening((a+b)/2))continue
+      const left=bank(a),right=bank(b)
       for(let j=0;j<4;j++){
         const light=.83+.17*Math.sin(i*5+j)
         face(left[j],right[j],left[j+1],right[j+1],palette[j],

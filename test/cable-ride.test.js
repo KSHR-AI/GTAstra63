@@ -7,9 +7,10 @@ import {person} from '../src/person.js'
 import {snapshot,validSave} from '../src/saves.js'
 import {signalPhase} from '../src/traffic.js'
 import {ground} from '../src/world.js'
+import {atDestination,directions,instruction,platforms} from '../src/navigation.js'
 
 const dt=1/60
-function setup(x=-1.28,z=74.8,arriving=false){
+function setup(x=-1.28,z=74.8,arriving=false,onBoard){
   const tram=createCableLine(),camera=new PerspectiveCamera(),player=person()
   const model={object:new Group(),update(){}},cars=[],crowd=[]
   player.userData.ground=ground
@@ -19,7 +20,7 @@ function setup(x=-1.28,z=74.8,arriving=false){
     tram.riding=false
     tram.dwell=8.5
   }
-  const journey=cableRide(tram,model,player,cars,crowd,camera,{reset(){}})
+  const journey=cableRide(tram,model,player,cars,crowd,camera,{reset(){}},onBoard)
   journey.reset()
   let time=0
   function run(seconds){
@@ -33,6 +34,21 @@ function setup(x=-1.28,z=74.8,arriving=false){
   return {journey,tram,player,cars,crowd,model,camera,run,
     use:()=>journey.interact(time),status:()=>journey.status(time,true)}
 }
+
+test('leave the walking view once at boarding, whether waiting for a car or already at its steps',()=>{
+  for(const arriving of [false,true]){
+    let boards=0
+    const {use,run,tram}=setup(-1.6,74,arriving,()=>boards++)
+    use()
+    assert.equal(boards,arriving?0:1)
+    run(arriving?15:2)
+    assert.ok(tram.riding)
+    assert.equal(boards,1)
+    use()
+    run(2)
+    assert.equal(boards,1)
+  }
+})
 
 for(const side of [1,-1]){
   test('boarding from side '+side+' plants the rider on the deck and keeps the brass grip on a grade',()=>{
@@ -90,6 +106,50 @@ test('the queue cancels away from the stop, on the rails and on a second press',
   use()
   run(15)
   assert.ok(tram.riding&&!status().crossing)
+})
+
+test('Hyde waypoints follow the live T boundary even with a cached route and a nearby car',()=>{
+  const {player,use,status}=setup(0,78,true)
+  const p=player.position
+  for(const place of platforms){
+    const route=directions(place,false)(place)
+    const drive=directions(place,true)(place)
+    assert.equal(instruction(drive,0).control,'KeyE')
+    assert.equal(instruction(drive,0,5).control,'Space')
+    assert.equal(instruction(drive,0,0,true).text,'Reposition car')
+    for(const [x,dz,ready] of [[2,0,false],[1.601,0,false],[1.6,0,true],[-9.9,0,true],
+      [-9.901,0,false],[-1.609,0,true],[-1.611,0,false],[-3,0,false],[-4.391,0,true],
+      [0,4.599,true],[0,4.601,false],[0,-4.599,true],[0,-4.601,false]]){
+      p.set(x,0,place.z+dz)
+      assert.equal(atDestination(route,p,true,0,false,status()),ready,place.name+' '+x+','+dz)
+      assert.equal(atDestination(route,p,false,0,false,status()),false)
+      assert.equal(atDestination(drive,p,false,0,false,status()),false)
+      use()
+      assert.equal(!!status().waiting,ready)
+      if(ready)use()
+    }
+  }
+})
+
+test('a blocked approach stays pending until boarding is possible and succeeds as the rider leaves the street',()=>{
+  const {player,tram,crowd,use,status,run}=setup(-9.5,79.5)
+  const p=player.position,place=platforms[4],route=directions(place,false)(p)
+  const arrived=()=>atDestination(route,p,!tram.riding,undefined,false,status())
+  for(const x of [-4.72,-7]){
+    crowd.push({p:{x,z:80.52}})
+    assert.ok(status().obstruction)
+    assert.equal(arrived(),false)
+    use()
+    assert.equal(tram.riding,false)
+    crowd.pop()
+  }
+  assert.equal(arrived(),true)
+  use()
+  assert.ok(tram.riding&&status().crossing.enter)
+  assert.equal(arrived(),true)
+  run(3)
+  assert.equal(arrived(),true)
+  assert.equal(atDestination(directions(platforms[5],false)(p),p,false,undefined,false,status()),false)
 })
 
 test('a requested stop survives a save and is honored only at that platform',()=>{

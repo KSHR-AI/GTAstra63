@@ -7,7 +7,7 @@ import { pose, passage, beginTransfer, stepTransfer, sitInCar } from '../src/dri
 import { ground } from '../src/world.js'
 import { clearance } from '../src/traffic.js'
 
-const hand=(actor,side)=>actor.getObjectByName('fore'+side).localToWorld(new Vector3(0,-.337,0))
+const wrist=(actor,side)=>actor.getObjectByName('fore'+side).localToWorld(new Vector3(0,-.337,0))
 
 test('hero surfaces share a material and stay within one draw per visible joint',()=>{
   const actor=person()
@@ -40,7 +40,7 @@ test('driver fits the coupe with hands on the wheel and feet above the floor',()
   for(const side of [-1,1]){
     const sole=new Box3().setFromObject(actor.getObjectByName('foot'+side),true)
     assert.ok(sole.min.y>.219 && sole.min.y<.245)
-    assert.ok(hand(actor,side).distanceTo(new Vector3(-.4+.169*side,.765,-.305))<.015)
+    assert.ok(wrist(actor,side).distanceTo(new Vector3(-.4+.169*side,.765,-.305))<.015)
   }
 })
 
@@ -50,7 +50,7 @@ test('both entry poses align the latch and lift the inside heel first',()=>{
     actor.position.set(side*1.384,.02,.79)
     actor.rotation.y=side*Math.PI/2
     actor.userData.animate(1,0,false,false,0,0,1,side)
-    assert.ok(hand(actor,side).distanceTo(new Vector3(side*.949,.77,.58))<.01)
+    assert.ok(wrist(actor,side).distanceTo(new Vector3(side*.949,.77,.58))<.01)
     actor.userData.animate(1.1,0,false,false,0,.2,.8,side)
     actor.updateMatrixWorld()
     const sole=s=>new Box3().setFromObject(actor.getObjectByName('foot'+s),true).min.y
@@ -211,13 +211,13 @@ test('door pulls and sill clearance hold on both sides uphill, downhill and acro
         const t=((enter?action.elapsed:action.duration-action.elapsed)-action.walk)/1.35
         if(t<0)assert.equal(Math.abs(door.rotation.y),0)
         if(t>.12 && t<.239){
-          const handle=door.localToWorld(point.set(side*.071,.766,1.38))
-          assert.ok(hand(actor,side).distanceTo(handle)<.01)
+          const position=door.localToWorld(point.set(side*.122,.766,1.38))
+          assert.ok(wrist(actor,side).distanceTo(position)<.01)
           pulls++
         }
         if(t>.72 && Math.abs(door.rotation.y)>.38 && Math.abs(door.rotation.y)<.64){
-          const handle=door.localToWorld(point.set(-side*.156,.746,.51))
-          assert.ok(hand(actor,side).distanceTo(handle)<.017)
+          const position=door.localToWorld(point.set(-side*.186,.746,.51))
+          assert.ok(wrist(actor,side).distanceTo(position)<.017)
           closes++
         }
         if(t>.33 && t<.8){
@@ -248,8 +248,8 @@ test('steering moves the grip along the rim and resetting clears the driver pose
     vehicle.obj.userData.drive(.25,8,steer)
     actor.userData.animate(11+steer,0,false,false,0,1)
     for(const side of [-1,1]){
-      const p=wheel.worldToLocal(hand(actor,side))
-      assert.ok(Math.abs(p.length()-.169)<.005 && Math.abs(p.z)<.01)
+      const p=wheel.worldToLocal(wrist(actor,side))
+      assert.ok(Math.abs(Math.hypot(p.x,p.y)-.167)<.005 && Math.abs(p.z-.035)<.005)
     }
   }
   scene.add(actor)
@@ -261,7 +261,7 @@ test('steering moves the grip along the rim and resetting clears the driver pose
   fresh.position.copy(actor.position)
   fresh.userData.animate(0,0)
   for(const side of [-1,1]){
-    assert.ok(hand(actor,side).distanceTo(hand(fresh,side))<.001)
+    assert.ok(wrist(actor,side).distanceTo(wrist(fresh,side))<.001)
     const name='foot'+side
     assert.ok(actor.getObjectByName(name).quaternion.angleTo(fresh.getObjectByName(name).quaternion)<.001)
   }

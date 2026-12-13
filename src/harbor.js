@@ -286,6 +286,10 @@ export function harbor(scene,random,waves) {
     const x=random()*610-305,z=i<21?-320-random()*75:330+random()*76
     if(Math.abs(x)>35 && moorings.every(([a,b])=>Math.hypot(a-x,b-z)>34))moorings.push([x,z])
   }
+  // Move the launch under Juniper's west lane into the inlet. Do this
+  // after spacing the seeded moorings so later boats keep their slots.
+  const westLane=moorings.findIndex(([x,z])=>x< -132 && x>=-146 && z>=370)
+  if(westLane>=0)moorings[westLane]=[-228,341]
   moorings.push([-52,-517,.61],[-22,-574,.67],[-36,-509,.56],[36,-524,.55],[82,-514,.71])
   const boats=moorings.map(([x,z,size],i)=>({
     x,z,size:size??.72+random()*.51,heading:random()*2-1,phase:random()*6.28,

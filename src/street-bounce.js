@@ -1,7 +1,9 @@
+import {width as extent,depth,offset as origin} from './light-grid.js'
+
 // One diffuse bounce from the sunlit sides of the blocks. Two heights
-// follow the local street grade. Four 160-square panels fit in a strip
+// follow the local street grade. Four 160 × 208 panels fit in a strip
 // under the existing sky visibility map, sharing its linear sampler.
-const cells=160, spacing=4, extent=cells*spacing
+const spacing=4,cells=extent/spacing,rows=depth/spacing
 
 // Look up a source in the same solar projection as the distant shadows.
 // The third row of the projection is the direction towards the sun.
@@ -23,16 +25,16 @@ function sunField(atlas,low){
 // light. A normal facing a sunlit block then receives a different return
 // to one on the shaded side of the same car. Alpha holds pavement light.
 export function bakeReturn(pixels,walls,atlas){
-  const grade=(x,z)=>pixels[4*(Math.floor(z+extent/2)*extent+Math.floor(x+extent/2))+3]*(72/255)
-  const count=cells*cells
+  const grade=(x,z)=>pixels[4*(Math.floor(z+origin)*extent+Math.floor(x+origin))+3]*(72/255)
+  const count=cells*rows
   const heights=new Float32Array(count),roof=new Float32Array(count)
-  const center=i=>(i+.5)*spacing-extent/2
-  const cell=x=>Math.floor((x+extent/2)/spacing)
-  for(let j=0;j<cells;j++)for(let i=0;i<cells;i++)
+  const center=i=>(i+.5)*spacing-origin
+  const cell=x=>Math.floor((x+origin)/spacing)
+  for(let j=0;j<rows;j++)for(let i=0;i<cells;i++)
     heights[j*cells+i]=grade(center(i),center(j))
   for(const {min,max} of walls){
     for(let j=cell(min.z);j<=cell(max.z);j++)for(let i=cell(min.x);i<=cell(max.x);i++){
-      if(i<0||j<0||i>=cells||j>=cells)continue
+      if(i<0||j<0||i>=cells||j>=rows)continue
       if(center(i)<min.x||center(i)>max.x||center(j)<min.z||center(j)>max.z)continue
       const index=j*cells+i
       roof[index]=Math.max(roof[index],max.y)
@@ -42,7 +44,7 @@ export function bakeReturn(pixels,walls,atlas){
   const layers=new Float32Array(2*count*3)
   function patch(x,y,z,nx,nz,area,power){
     const col=cell(x),row=cell(z)
-    for(let j=Math.max(row-7,0);j<=Math.min(row+7,cells-1);j++){
+    for(let j=Math.max(row-7,0);j<=Math.min(row+7,rows-1);j++){
       const dz=z-center(j)
       for(let i=Math.max(col-7,0);i<=Math.min(col+7,cells-1);i++){
         const dx=x-center(i),front=-nx*dx-nz*dz
@@ -83,7 +85,7 @@ export function bakeReturn(pixels,walls,atlas){
         if(cosine<=.01)continue
         const x=side?(nx>0?max.x:min.x):(min.x+max.x)*.5
         const z=side?(min.z+max.z)*.5:(nz>0?max.z:min.z)
-        if(Math.max(Math.abs(x),Math.abs(z))>=extent/2)continue
+        if(x< -origin||x>=extent-origin||z< -origin||z>=depth-origin)continue
         const wide=side?max.z-min.z:max.x-min.x
         const bottom=Math.max(min.y,grade(x,z))
         const rise=Math.min(24,max.y-bottom)
@@ -98,13 +100,13 @@ export function bakeReturn(pixels,walls,atlas){
         }
       }
     }
-    for(let j=0;j<cells;j++)for(let i=0;i<cells;i++){
+    for(let j=0;j<rows;j++)for(let i=0;i<cells;i++){
       const index=j*cells+i,x=center(i),z=center(j),y=heights[index]
       // The upward-facing pavement is a much darker, broader source.
       const floor=roof[index]>y?0:(sun.lit(x,y,z)*2+sun.lit(x+2,y,z)+
         sun.lit(x-2,y,z)+sun.lit(x,y,z-2)+sun.lit(x,y,z+2))*sun.y/6
       for(let layer=0;layer<2;layer++){
-        const pos=4*((j+extent)*extent+i+(bank*2+layer)*cells)
+        const pos=4*((j+depth)*extent+i+(bank*2+layer)*cells)
         const k=3*(layer*count+index)
         pixels[pos]=Math.round(255*Math.min(1,layers[k]))
         pixels[pos+1]=128+Math.round(127*Math.max(-1,Math.min(1,layers[k+1])))
@@ -123,20 +125,20 @@ export function wallReturn(walls,mask){
   const data=new Uint8Array(4*width*height)
   const radius=24
   for(const {min,max} of walls){
-    const left=Math.max(0,Math.floor((min.x+extent/2-radius)/spacing))
-    const right=Math.min(cells,Math.ceil((max.x+extent/2+radius)/spacing))
-    const bottom=Math.max(0,Math.floor((min.z+extent/2-radius)/spacing))
-    const top=Math.min(cells,Math.ceil((max.z+extent/2+radius)/spacing))
+    const left=Math.max(0,Math.floor((min.x+origin-radius)/spacing))
+    const right=Math.min(cells,Math.ceil((max.x+origin+radius)/spacing))
+    const bottom=Math.max(0,Math.floor((min.z+origin-radius)/spacing))
+    const top=Math.min(rows,Math.ceil((max.z+origin+radius)/spacing))
     const frontage=Math.max(max.x-min.x,max.z-min.z)
     for(let j=bottom;j<top;j++){
-      const z=(j+.5)*spacing-extent/2
+      const z=(j+.5)*spacing-origin
       const dz=z-Math.max(min.z,Math.min(max.z,z))
       for(let i=left;i<right;i++){
-        const x=(i+.5)*spacing-extent/2
+        const x=(i+.5)*spacing-origin
         const dx=x-Math.max(min.x,Math.min(max.x,x))
         const r2=dx*dx+dz*dz
         if(r2===0||r2>=radius*radius)continue
-        const index=(z+extent/2)*extent+x+extent/2
+        const index=(z+origin)*extent+x+origin
         const rise=max.y-mask.data[4*index+3]*(72/255)
         if(rise<=0)continue
         const span=frontage/(frontage+1.52*Math.sqrt(r2))

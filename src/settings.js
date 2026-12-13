@@ -51,6 +51,7 @@ export function setupSettings({workshop,onPause,save,load,reset,hasSave,graphics
   function updateBindings(){
     $('openPhoto').querySelector('kbd').textContent=label('KeyP')
     $('recordClip').querySelector('kbd').textContent=label('KeyB')
+    $('perspective').querySelector('kbd').textContent=label('KeyC')
     $('lighting').querySelector('kbd').textContent=label('KeyN')
     $('conditions').querySelector('kbd').textContent=label('KeyV')
     for(const button of $('bindings').querySelectorAll('button')){

@@ -1,3 +1,6 @@
+import {hydeFrontages,hydeGround,hydePlots,isHydeFrontageBlock} from '../src/hyde-frontages.js'
+import {Raycaster,Scene,Vector3} from 'three'
+import {pavementRise} from '../src/street-surface.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { height, ground, wall, parks, windingCenter, pathCenter, block } from '../src/world.js'
@@ -45,7 +48,9 @@ test('park paths are accessible, houses and outer edges remain solid',()=>{
   assert.ok(!wall(-30,-30,.4))
   assert.ok(wall(-30,30,.4))
   assert.ok(wall(-300,0,.4))
-  assert.ok(wall(0,300,.4))
+  assert.ok(!wall(0,300,.4))
+  assert.ok(wall(0,492,.4))
+  assert.ok(wall(150,300,.4))
 })
 
 test('grade transitions stay smooth under both axles in both directions',()=>{
@@ -118,6 +123,9 @@ test('rendered triangles agree with sampled ground on streets and sidewalks',()=
       // The concrete continues under both shops. The café and Paloma layout
       // checks compare their exposed ramps and floors with the walking height.
       if(kind==='sidewalk' && (cafeGround(x,z,y)!==y || palomaGround(x,z,y)!==y))continue
+      // Retaining walls and stair treads sit on top of the original paving.
+      if(kind==='sidewalk' && isHydeFrontageBlock(block(x),block(z)) &&
+        hydeGround(x,z,block(z))!==undefined)continue
       if(kind==='sidewalk' && parks.has(block(x)+','+block(z))){
         // Exclude the concrete substrate underneath the gardens.
         if(Math.max(Math.abs(x-block(x)),Math.abs(z-block(z)))<=18) continue
@@ -128,4 +136,32 @@ test('rendered triangles agree with sampled ground on streets and sidewalks',()=
     const tolerance=kind==='asphalt'||kind==='brick' ? .007 : .018
     assert.ok(worst<tolerance,kind+' maximum centroid error '+worst+' m')
   }
+})
+
+test('Hyde frontage treads meet the walking surface and leave the through sidewalks clear',()=>{
+  const scene=new Scene()
+  hydeFrontages(scene)
+  const ray=new Raycaster(new Vector3(),new Vector3(0,-1,0))
+  let count=0
+  for(const blockZ of [-210,-150])for(const side of [-1,1]){
+    for(const lot of hydePlots(side*30,blockZ).filter(Boolean)){
+      count++
+      for(const {from,to,top} of lot.treads){
+        const x=side*(from+to)/2, z=lot.door
+        ray.ray.origin.set(x,top+3,z)
+        const [hit]=ray.intersectObjects(scene.children)
+        assert.ok(hit && Math.abs(hit.point.y-ground(x,z))<.00001)
+        assert.ok(!wall(x,z,.4),'clear entry stairs')
+      }
+      const wing=lot.wings[0]
+      assert.ok(wall(side*(wing.from+wing.to)/2,(wing.front+wing.back)/2,.4))
+    }
+    for(let z=blockZ-26;z<=blockZ+26;z+=.25){
+      const x=side*11.4
+      assert.ok(!wall(x,z,.4), 'clear through sidewalk')
+      const curb=Math.abs(z-blockZ)<=22 ? pavementRise(x,z,block(x),blockZ) : 0
+      assert.ok(Math.abs(ground(x,z)-height(x,z)-curb)<.00001)
+    }
+  }
+  assert.equal(count,10)
 })

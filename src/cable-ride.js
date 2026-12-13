@@ -1,5 +1,5 @@
 import {Euler,MathUtils,Vector3} from 'three'
-import {blocksTram,cableStops} from './cable-line.js'
+import {blocksTram,cableStops,onRails,platformSide} from './cable-line.js'
 import {ground,wall} from './world.js'
 import {clearance} from './traffic.js'
 
@@ -25,8 +25,6 @@ export function boardingStop(p){
   return cableStops.find(s=>Math.abs(s.z-p.z)<=4.6)
 }
 
-const onRails=p=>blocksTram({p:{x:-3,z:p.z}},p)
-const sideOf=p=>p.x < -3 ? -1 : 1
 function streetPoint(tram,side,distance=1.72){
   const x=tram.p.x+side*distance,z=tram.p.z-2.52*side
   return new Vector3(x,ground(x,z)+.02,z)
@@ -38,7 +36,7 @@ function platform(object,side,p,eye=false){
 
 // The player stays in world coordinates while the vehicle moves. This
 // keeps positioning, saves, the minimap and the positional mixer in sync.
-export function cableRide(tram,model,player,cars,crowd,camera,tracking){
+export function cableRide(tram,model,player,cars,crowd,camera,tracking,onBoard){
   const object=model.object, head=player.getObjectByName('head')
   const coat=player.getObjectByName('chest').children.find(c=>c.isMesh)
   const hand=new Vector3()
@@ -64,21 +62,30 @@ export function cableRide(tram,model,player,cars,crowd,camera,tracking){
       !cars.some(c=>Math.abs(c.p.z-p.z)<4&&clearance(p,c)<1.38)&&
       !crowd.some(n=>Math.hypot(n.p.x-p.x,n.p.z-p.z)<.75)
   }
+  // Preview the very same path used on T, including passing obstructions.
+  function boardingBlock(edge){
+    const end=player.position
+    if(!clear(edge)||!clear(end))return 'Platform obstructed'
+    const dist=edge.distanceTo(end),probe=new Vector3()
+    for(let d=.2;d<dist;d+=.3){
+      if(!clear(probe.lerpVectors(end,edge,d/dist)))return 'Move closer to the steps'
+    }
+  }
   function start(enter,time){
-    if(enter)side=sideOf(player.position)
+    if(enter)side=platformSide(player.position)
     const edge=streetPoint(tram,side)
     const end=enter?player.position.clone():streetPoint(tram,side,2.26)
-    if(!clear(edge)||!clear(end)){
-      if(!enter && clear(edge))end.copy(edge)
-      else return hint('Platform obstructed',time)
+    if(enter){
+      const reason=boardingBlock(edge)
+      if(reason)return hint(reason,time)
+    }else{
+      if(!clear(edge))return hint('Platform obstructed',time)
+      if(!clear(end))end.copy(edge)
     }
     const dist=edge.distanceTo(end)
-    if(enter){
-      const probe=new Vector3()
-      for(let d=.2;d<dist;d+=.3){
-        if(!clear(probe.lerpVectors(end,edge,d/dist)))return hint('Move closer to the steps',time)
-      }
-    }
+    // Both an immediate boarding and a queued arrival leave the street
+    // camera before the first exterior frame on the running board.
+    if(enter)onBoard?.()
     tram.riding=true
     leaving=false
     inside=true
@@ -202,8 +209,14 @@ export function cableRide(tram,model,player,cars,crowd,camera,tracking){
     }
   }
   function status(time,eligible){
-    const stop=eligible&&boardingStop(player.position)
-    return {tram,waiting,leaving,stop,crossing,warning:time<expires?warning:'',inside}
+    const p=player.position
+    const stop=eligible&&!tram.riding&&boardingStop(p)
+    let obstruction
+    if(stop){
+      if(onRails(p))obstruction='Step beside the tracks'
+      else if(tram.stopped&&tram.current===stop.name)obstruction=boardingBlock(streetPoint(tram,platformSide(p)))
+    }
+    return {tram,waiting,leaving,stop,obstruction,crossing,warning:time<expires?warning:'',inside}
   }
   return {tick,follow,interact,status,reset,
     request(stop){

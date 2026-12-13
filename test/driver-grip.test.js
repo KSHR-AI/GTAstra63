@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Matrix4,Scene,Vector3 } from 'three'
 import { person } from '../src/person.js'
+import {fingerCount,fingerRings,fingerSides,palmRings,palmSides} from '../src/hand-profile.js'
 import { car } from '../src/car.js'
 import { ground } from '../src/world.js'
 import { clearance } from '../src/traffic.js'
@@ -63,8 +64,8 @@ test('exterior and interior grips follow both door handles through each body sty
         if(pull||shut){
           scene.updateMatrixWorld()
           const matrix=local(fore,panel)
-          const expected=pull?new Vector3(side*(variant===2?.0896:.071),variant===2?.783:.766,1.38):
-            new Vector3(-side*.156,.746,.51)
+          const expected=pull?new Vector3(side*(variant===2?.1406:.122),variant===2?.783:.766,1.38):
+            new Vector3(-side*.186,.746,.51)
           assert.ok(new Vector3(0,-.337,0).applyMatrix4(matrix).distanceTo(expected)<.002)
           const g=mesh(fore).geometry
           assert.notEqual(g,rest)
@@ -72,7 +73,7 @@ test('exterior and interior grips follow both door handles through each body sty
           const p=new Vector3()
           for(let j=first;j<last;j++){
             p.fromBufferAttribute(g.attributes.position,j).applyMatrix4(matrix)
-            if(j-first>=48 && j-first<72)continue // rings under the sleeve
+            if(j-first>=4*palmSides && j-first<palmRings*palmSides)continue // rings under the sleeve
             assert.ok(pull?side*p.x>.04:side*p.x<-.129)
           }
           if(pull)pulls++
@@ -108,11 +109,12 @@ test('all fingers wrap the inclined cockpit rim and both heels rest on the carpe
       assert.ok(bottom>=.2195&&bottom<.222)
       const fore=actor.getObjectByName('fore'+side),g=mesh(fore).geometry
       const matrix=local(fore,wheel)
-      const [[start]]=g.userData.hand
-      // Four digits, each six seven-sided rings following a 72-vertex palm.
-      for(let i=start+72;i<start+72+4*42;i+=42){
+      const [[start],[end]]=g.userData.hand
+      const digits=start+palmRings*palmSides
+      const sections=fingerRings*fingerSides
+      for(let i=digits;i<digits+fingerCount*sections;i+=sections){
         let near=Infinity,front=-Infinity,back=Infinity
-        for(let j=i;j<i+42;j++){
+        for(let j=i;j<i+sections;j++){
           point.fromBufferAttribute(g.attributes.position,j).applyMatrix4(matrix)
           near=Math.min(near,Math.hypot(Math.hypot(point.x,point.y)-.167,point.z))
           front=Math.max(front,point.z)
@@ -120,6 +122,13 @@ test('all fingers wrap the inclined cockpit rim and both heels rest on the carpe
         }
         assert.ok(near>.02&&near<.025&&front>.01&&back<-.025)
       }
+      let thumbGap=Infinity
+      for(let i=digits+fingerCount*sections;i<end;i++){
+        point.fromBufferAttribute(g.attributes.position,i).applyMatrix4(matrix)
+        const tubeDistance=Math.hypot(Math.hypot(point.x,point.y)-.167,point.z)
+        thumbGap=Math.min(thumbGap,tubeDistance-.0232)
+      }
+      assert.ok(thumbGap>=0 && thumbGap<.003)
     }
   }
 })

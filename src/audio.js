@@ -16,6 +16,7 @@ import { night } from './daylight.js'
 import { createFootAudio, surfaceAt } from './foot-audio.js'
 
 let context, output, master, exterior, cabin, vehicle, impacts, footsteps
+let refreshMix
 let city, wind, surf, level=1, surface='asphalt', pace=0
 let nextTraffic=0, trafficWave, bay, bayGain, street=1
 let fieldTime=-1, launch, cableAudio, waterfront, rainAudio, cafeAudio, cinemaAudio, jadeAudio, nightAudio, morningAudio
@@ -96,6 +97,15 @@ function lowpass(bus,hz) {
   return node
 }
 
+// Refresh from current game state, even if the next draw is delayed.
+export function onAudioChange(refresh){
+  refreshMix=refresh
+}
+
+export function audioSuspended(){
+  return context?.state==='suspended'||context?.state==='interrupted'
+}
+
 function start(Context) {
   context = new Context()
   master=gain(context.destination,level)
@@ -152,10 +162,19 @@ function start(Context) {
   }
   cableAudio=createCableAudio(context,cabin,{pan,gain,lowpass,noise,target,play,ring})
   waterfront=createWaterfrontAudio(context,bay,{pan,gain,lowpass,target})
+  let suspendTimer
+  context.onstatechange=()=>{
+    if(document.hidden)return
+    refreshMix?.()
+    if(audioSuspended())context.resume().catch(()=>{})
+  }
   // Hidden tabs can stop receiving animation frames before the next mix.
   document.addEventListener('visibilitychange',()=>{
+    clearTimeout(suspendTimer)
     if(document.hidden){
-      master.gain.setValueAtTime(0,context.currentTime)
+      // Let the master and the radio's 45 ms release finish on the audio
+      // clock. A quick return cancels the pending suspend.
+      master.gain.setTargetAtTime(0,context.currentTime,.004)
       targets.set(master.gain,0)
       vehicle.silence()
       impacts.silence()
@@ -168,8 +187,11 @@ function start(Context) {
       morningAudio?.()
       cableAudio()
       waterfront()
-      context.suspend().catch(()=>{})
-    }else context.resume().catch(()=>{})
+      suspendTimer=setTimeout(()=>context.suspend().catch(()=>{}),50)
+    }else{
+      context.resume().catch(()=>{})
+      refreshMix?.()
+    }
   })
 }
 
@@ -447,9 +469,9 @@ function ambience(p,yaw,time,boats,weather,airflow) {
   }
 }
 
-export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,inside=false,weather,slide,baristaTime,cinema}) {
+export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,inside=false,weather,slide,baristaTime,cinema,firstPerson=false,flight}) {
   level=focus&&!globalThis.document?.hidden?unit(volume):0
-  if(!context)return
+  if(!context)return false
   if(!level||context.state!=='running'){
     target(master.gain,0,.012)
     cableAudio()
@@ -464,12 +486,13 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,ins
     nightAudio?.()
     morningAudio?.()
     fieldTime=time
-    return
+    return false
   }
   const now=context.currentTime
   target(master.gain,level,.025)
   pace=Math.abs(speed)
   const walker=ride||tram?.riding?null:p
+  footsteps.update(firstPerson&&!!walker,time,pace,flight)
   const cafe=cafeAudio(walker,yaw,time,baristaTime)
   const room=Math.max(cafe,cinemaAudio(walker,cinema))
   surface=cafe>.5?'tile':surfaceAt(p.x,p.z)
@@ -492,4 +515,5 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,ins
   ambience(p,yaw,time,boats,weather,airflow)
   rainAudio(weather,ride,inside,tram?.riding,pace,surface,street,room)
   waterfront(p,yaw,time)
+  return true
 }

@@ -81,7 +81,10 @@ test('each GLB vehicle plays independent hinged doors and a continuous pull-away
       const start=node(name).position.clone()
       mixer.update(1/60)
       metres+=start.distanceTo(node(name).position)
-      travel+=radius*previous.angleTo(wheel.quaternion)
+      // GLB rotations are float32. Even identical stationary keys slightly
+      // below unit length give a nonzero angle unless both inputs are unit.
+      assert.ok(Math.abs(wheel.quaternion.length()-1)<1e-6)
+      travel+=radius*previous.normalize().angleTo(wheel.quaternion.clone().normalize())
       maxSteer=Math.max(maxSteer,Math.abs(node('Steering_wheel').rotation.z))
     }
     assert.ok(maxSteer>.32)

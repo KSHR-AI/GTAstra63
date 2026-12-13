@@ -5,19 +5,23 @@ import {cableStops} from './cable-line.js'
 import {hitsObstacle} from './obstacles.js'
 import {rates} from './city-time.js'
 import {coastDuration} from './coastal-weather.js'
+import {southPosition} from './south-ridge.js'
 const key='astra.free-roam'
 const version=1
-const validPosition=(v,limit)=>v && Number.isFinite(v.x)&&Math.abs(v.x)<=300 &&
-  Number.isFinite(v.z)&&v.z>=limit && v.z<=300
+const validPosition=(v,limit)=>v && Number.isFinite(v.x) &&
+  Number.isFinite(v.z)&&v.z>=limit && southPosition(v.x,v.z)
 const position=({x,z})=>({x,z})
+const eyePitch=value=>Number.isFinite(value)&&value>=-1.25&&value<=1.38
+const legacyPitch=value=>Math.max(-1,Math.min(1,value))
 
-export function snapshot({cars,player,ride,yaw,pitch,time,cable,recent,inside,sky}){
+export function snapshot({cars,player,ride,yaw,pitch,time,cable,recent,inside,firstPerson,sky}){
   return {
     version, savedAt:Date.now(), time, yaw, pitch, ride:cars.indexOf(ride),
     ...(cable?{cable}:{}),
     ...(sky?{sky:{...sky}}:{}),
     ...(recent?{recent:recent.slice()}:{}),
     ...(typeof inside==='boolean'?{inside}:{}),
+    ...(typeof firstPerson==='boolean'?{firstPerson}:{}),
     player:position(ride?ride.p:player.position),
     cars:cars.map(({p,a,auto,velocity,damage})=>({...position(p),a,auto,velocity:velocity??0,
       ...(damage?.length?{damage:copyDamage(damage)}:{})}))
@@ -26,11 +30,16 @@ export function snapshot({cars,player,ride,yaw,pitch,time,cable,recent,inside,sk
 
 export function validSave(data,count){
   if(!data || data.version!==version || !Array.isArray(data.cars) || data.cars.length!==count)return false
-  if(![data.time,data.yaw,data.pitch,data.savedAt].every(Number.isFinite) || data.time<0 ||
-    Math.abs(data.pitch)>1 || !validPosition(data.player,-370))return false
+  if(![data.time,data.yaw,data.savedAt].every(Number.isFinite) || data.time<0 ||
+    !eyePitch(data.pitch) || (!data.firstPerson&&Math.abs(data.pitch)>1) ||
+    !validPosition(data.player,-370))return false
+  const exact=data.firstPersonPitch
+  if(exact!==undefined && (!data.firstPerson || !eyePitch(exact) ||
+    Math.abs(exact)<=1 || data.pitch!==legacyPitch(exact)))return false
   if(!Number.isInteger(data.ride) || data.ride < -1 || data.ride>=count)return false
   if(data.ride!==-1 && data.cars[data.ride]?.auto!==0)return false
   if(data.inside!==undefined && typeof data.inside!=='boolean')return false
+  if(data.firstPerson!==undefined && typeof data.firstPerson!=='boolean')return false
   if(data.sky!==undefined){
     const s=data.sky
     if(!s||!['day','sunset','night','cycle'].includes(s.light)||
@@ -61,6 +70,12 @@ function* availableBays(spot){
   const alongX=Math.abs(Math.sin(spot.a))>.5
   const axis=alongX?'x':'z',side=alongX?'z':'x'
   const centre=Math.round(spot[side]/60)*60
+  if(spot.z>300){
+    // Preserve the moving car's lane and direction when filling a new slot.
+    const positions=spot.auto?[439,453,461,400,392]:[323,343,349,377,386]
+    for(const z of positions)yield {...spot,z}
+    return
+  }
   const bays=[]
   for(let block=-300;block<300;block+=60){
     for(const offset of [19,26,34,41])bays.push(block+offset)
@@ -87,14 +102,77 @@ function clearCurb({x,z,a}){
   return true
 }
 
+// Juniper appends two IDs, after both the normal and double-traffic rosters.
+// Older v1 readers require an exact count and use the pre-expansion walls.
+const originalCount=count=>count===85||count===139 ? count-2 : undefined
+
+function outsideOriginal({x,z,a},car=false){
+  const rx=car ? .98+1.22*Math.abs(Math.sin(a)) : .4
+  const rz=car ? .98+1.22*Math.abs(Math.cos(a)) : .4
+  if(z>294-rz)return true
+  // The earlier Hyde blocks were solid rectangles, including today's stoops.
+  return Math.abs(Math.abs(x)-30)<16+rx &&
+    (Math.abs(z+150)<16+rz||Math.abs(z+210)<16+rz)
+}
+
+function originalBay(car,cars,player){
+  // Keep the ID, paint and bodywork. Only move the out-of-bounds vehicle.
+  const street=Math.round(car.x/60)*60
+  for(const offset of [0,-60,60,-120,120]){
+    const x=street+offset+6.6
+    if(Math.abs(x)>247)continue
+    for(const bay of availableBays({...car,x,z:Math.min(276,car.z),a:0,velocity:0})){
+      if(Math.hypot(bay.x-player.x,bay.z-player.z)<3||cars.some(c=>occupied(bay,c)))continue
+      if(clearCurb(bay))return bay
+    }
+  }
+}
+
+function originalSidewalk({x,z},cars){
+  const centre=Math.round(x/60)*60, side=x<centre?-1:1
+  for(const offset of [0,-60,60]){
+    for(const sign of [side,-side]){
+      const u=centre+offset+sign*11
+      if(Math.abs(u)>293)continue
+      for(let v=Math.max(-280,Math.min(z,286));v>=-285;v--){
+        if(!hitsObstacle(u,v,.4)&&cars.every(c=>Math.hypot(c.x-u,c.z-v)>=3))return {x:u,z:v}
+      }
+    }
+  }
+}
+
+function compatibleSave(data){
+  const count=originalCount(data.cars.length)
+  if(!count)return data
+  // The old release ignores unknown fields. Commit the fallback and the
+  // exact trip in ONE storage write so neither can outlive the other.
+  const cars=data.cars.slice(0,count)
+  for(let i=0;i<count;i++){
+    if(!outsideOriginal(cars[i],true))continue
+    cars[i]=originalBay(cars[i],cars,data.player)
+    if(!cars[i])return null
+  }
+  const ride=data.ride<count?data.ride:-1
+  const save={...data,cars,ride,juniper:data}
+  if(data.recent)save.recent=data.recent.filter(id=>id<count)
+  if(ride!==-1){
+    save.player=position(cars[ride])
+    if(cars[ride]!==data.cars[ride])save.yaw=cars[ride].a
+  }else if(data.ride!==-1||outsideOriginal(data.player)){
+    // Never substitute another model for a car unavailable in this release.
+    save.player=originalSidewalk(data.player,cars)
+  }
+  return validSave(save,count)?save:null
+}
+
 // Only append vehicles introduced after this save. Keep existing IDs,
 // positions and the original on-disk snapshot intact until the next save.
 function upgrade(data,count,initial){
   if(validSave(data,count))return data
   const size=data?.cars?.length
   // Double traffic inserts one more 54-car district before the added bays.
-  const extra=[132,133,137].includes(count)?54:0
-  const rosters=[55,59,60,78,79,83]
+  const extra=[132,133,137,139].includes(count)?54:0
+  const rosters=[55,59,60,78,79,83,85]
   if(!rosters.includes(count-extra)||!rosters.includes(size-extra)||size>=count||
     !validSave(data,size)||initial?.cars?.length!==count)return null
   for(let i=size;i<count;i++){
@@ -114,39 +192,157 @@ function upgrade(data,count,initial){
   return validSave(data,count)?data:null
 }
 
+// Early version-1 readers reject the entire game outside ±1 radian. Keep
+// that field readable, carrying any extra range only where it is needed.
+// Validate before encoding so a broken camera can't replace a good save.
+function forStorage(state){
+  const data=snapshot(state)
+  if(!validSave(data,state.cars.length))return null
+  if(Math.abs(data.pitch)>1){
+    data.firstPersonPitch=data.pitch
+    data.pitch=legacyPitch(data.pitch)
+  }
+  return compatibleSave(data)
+}
+
+function read(data,count,initial){
+  if(data?.juniper!==undefined && originalCount(count)){
+    if(!validSave(data,originalCount(count))||!validSave(data.juniper,count)||
+       data.juniper.savedAt!==data.savedAt)return null
+    data=data.juniper
+  }
+  const save=upgrade(data,count,initial)
+  if(save?.firstPersonPitch!==undefined){
+    save.pitch=save.firstPersonPitch
+    delete save.firstPersonPitch
+  }
+  return save
+}
+
 export function loadSave(count,initial){
   try{
     const data=JSON.parse(localStorage.getItem(key))
-    return upgrade(data,count,initial)
+    return read(data,count,initial)
   }catch{return null}
 }
 
 export function writeSave(state){
-  const data=snapshot(state)
-  if(!validSave(data,state.cars.length))return false
+  const data=forStorage(state)
+  if(!data)return false
   try{localStorage.setItem(key,JSON.stringify(data));return true}catch{return false}
 }
 
 // Keep a one-use, tab-local resume point for an explicitly requested update.
 // A failed installation, duplicate tab or ordinary visit must not replace a save.
 const resumeKey='astra.updating'
+const viewKey='astra.updating.view'
+const lifetime=180000
+// The original game discards unknown fields, rewrites savedAt and advances
+// time in 1/60 s steps. Offset only its one-use restart clock by 0.5 ms.
+// A new game or a separately loaded manual slot has its own tick sequence.
+// The full snapshot and manual save keep the original time.
+const restartOffset=.0005
 export function stageRestart(state,build){
-  const save=snapshot(state)
-  if(!validSave(save,state.cars.length))return false
+  const save=forStorage(state)
+  if(!save)return false
   try{
+    sessionStorage.removeItem(viewKey)
+    // The original reader consumes the restart before validating it and
+    // writes a new one without extensions on return. Retain both versions
+    // so we can identify changes made on the trip.
+    if(save.juniper){
+      save.time+=restartOffset
+      sessionStorage.setItem(viewKey,JSON.stringify(save))
+    }
     sessionStorage.setItem(resumeKey,JSON.stringify({build,save}))
-    return true
-  }catch{return false}
+  }catch{
+    try{sessionStorage.removeItem(viewKey)}catch{}
+    return false
+  }
+  // A rollback can consume the restart, then create a fresh one without
+  // first-person fields. Remember just the view for a quick return from
+  // the same spot in this tab. The manual slot is never consulted.
+  if(!save.juniper && save.firstPerson && save.ride===-1 && !save.cable){
+    const {savedAt,player,yaw}=save
+    try{sessionStorage.setItem(viewKey,JSON.stringify({savedAt,player,yaw,pitch:state.pitch}))}
+    catch{} // The trip is already safe even if there's no room for an extra view.
+  }
+  return true
+}
+
+const samePoint=(a,b)=>a.x===b.x&&a.z===b.z
+
+function rejoin(save,previous,count){
+  const size=originalCount(count),full=previous.juniper
+  if(!size||!validSave(previous,size)||!validSave(save,size)||!validSave(full,count)||
+     full.savedAt!==previous.savedAt||previous.time!==full.time+restartOffset)return save
+  const elapsed=(save.time-previous.time)*60
+  const ticks=Math.round(elapsed)
+  if(elapsed<0||ticks>lifetime*60/1000||Math.abs(ticks-elapsed)>.001)return save
+
+  // Start with the latest weather, camera and traffic. Recover only what
+  // the smaller world could not express, never a whole stale snapshot.
+  const cars=save.cars.concat(full.cars.slice(size))
+  const result={...save,cars,savedAt:full.savedAt,time:full.time+ticks/60}
+  for(let i=0;i<size;i++){
+    const current=cars[i],fallback=previous.cars[i],original=full.cars[i]
+    if(!samePoint(fallback,original)&&samePoint(current,fallback)&&current.a===fallback.a&&
+       (save.ride!==i||previous.ride===i)){
+      cars[i]={...current,...position(original),a:original.a,velocity:original.velocity}
+    }
+  }
+  if(save.ride===previous.ride&&samePoint(save.player,previous.player)&&!save.cable){
+    result.player=full.player
+    result.ride=full.ride
+    // The earlier chase camera recentres itself while parked.
+    if(save.yaw===previous.yaw||save.yaw===save.cars[save.ride]?.a)result.yaw=full.yaw
+  }
+  if(full.firstPerson!==undefined)result.firstPerson=full.firstPerson
+  if(save.pitch===previous.pitch&&full.firstPersonPitch!==undefined)
+    result.firstPersonPitch=full.firstPersonPitch
+
+  // Keep the hidden cars in their original order behind any newly parked
+  // vehicles. A shared car picked up in the old game leaves this list.
+  if(full.recent?.some(id=>id>=size)){
+    const latest=save.recent??[]
+    // Parking moves an ID to the front. The unchanged suffix stays in
+    // its previous order, including the IDs the old game couldn't list.
+    let split=latest.length,before=full.recent.length
+    while(split){
+      const at=full.recent.indexOf(latest[split-1])
+      if(at<0||at>=before)break
+      before=at
+      split--
+    }
+    result.recent=latest.slice(0,split).concat(full.recent.filter(
+      id=>id>=size||latest.includes(id,split)))
+  }
+  return validSave(result,count)?result:save
+}
+
+function restoreView(save,view,count){
+  if(!save||save.firstPerson!==undefined||save.juniper!==undefined||!view)return save
+  const previous=JSON.parse(view)
+  const {savedAt,player,yaw,pitch}=previous
+  if(!Number.isFinite(savedAt)||savedAt>save.savedAt||Date.now()-savedAt>=lifetime)return save
+  if(previous.juniper)return rejoin(save,previous,count)
+  if(save.ride!==-1||save.cable||!player||!samePoint(player,save.player)||yaw!==save.yaw||
+     !eyePitch(pitch)||legacyPitch(pitch)!==save.pitch)return save
+  return {...save,firstPerson:true,pitch}
 }
 
 export function resumeRestart(count,build,initial){
   try{
     const item=sessionStorage.getItem(resumeKey)
+    const view=sessionStorage.getItem(viewKey)
+    sessionStorage.removeItem(viewKey)
     if(!item)return null
     sessionStorage.removeItem(resumeKey)
     const entry=JSON.parse(item)
     if(entry.build===build)return null
     const age=Date.now()-entry.save.savedAt
-    return age>=0&&age<180000?upgrade(entry.save,count,initial):null
+    if(!(age>=0&&age<lifetime))return null
+    try{entry.save=restoreView(entry.save,view,count)}catch{} // A damaged receipt must not cost the trip.
+    return read(entry.save,count,initial)
   }catch{return null}
 }
