@@ -265,3 +265,64 @@ test('a post ahead cannot push an otherwise clear lens into a building corner',t
   step()
   assert.ok(camera.position.distanceTo(clear)<1e-8)
 })
+
+test('the shoulder follows a side wall through the corner without losing the street',t=>{
+  t.after(resetObstacles)
+  record(-11.6,402,.27,0,ground(-11.6,402)+3.744)
+  const dt=1/60
+  for(const [x,z,angle,f] of [
+    [-12,392,.16,1],[-12,392,.3,1],[-13.56,395,0,1],[-13.15,395,0,1],
+    [-13.56,413,0,-1],[-73.56,370,0,1]
+  ])for(const gait of ['walk','run','sprint'])for(const reduced of [false,true]){
+    const {camera,tracker,player,step}=crest()
+    const p=player.position.copy(position(x,z))
+    player.userData={}
+    player.rotation={}
+    const walker=createOnFoot(player,ground,p=>wall(p.x,p.z,walkRadius))
+    const input={yaw:Math.PI+angle,f,r:0,walk:gait==='walk',sprint:gait==='sprint'}
+    tracker.reset()
+    step({yaw:input.yaw,reduced})
+    const prev=camera.position.clone(),probe=new Vector3()
+    for(let i=0;i<22/(pace[gait]*dt);i++){
+      step({speed:walker.step(dt,input)})
+      const lens=camera.position
+      assert.ok(prev.distanceTo(lens)<.25,'lens jumped')
+      prev.copy(lens)
+      assert.ok(Math.abs(camera.getWorldDirection(probe).y)<.24)
+      assert.ok(probe.copy(p).project(camera).y>-.9)
+      assert.ok(probe.copy(p).add({x:0,y:1.83,z:0}).project(camera).y<.9)
+      for(const u of [-1,1])for(const v of [-1,1]){
+        probe.set(u,v,-1).unproject(camera)
+        assert.ok(!wall(probe.x,probe.z,.1,0,probe.y),'near plane penetrated a wall')
+      }
+      for(let j=0;j<=32;j++){
+        probe.copy(p).lerp(lens,j/32)
+        assert.ok(!wall(probe.x,probe.z,.2,0,probe.y),'blocked view to the player')
+      }
+    }
+    assert.ok(f*(p.z-z)>19)
+  }
+})
+
+test('a stationary wall correction leaves clear and genuinely blocked paths alone',t=>{
+  t.after(resetObstacles)
+  const {camera,tracker,player,step}=crest()
+  const p=player.position.copy(position(-12.9,395))
+  tracker.reset()
+  step({yaw:Math.PI})
+  assert.ok(Math.abs(camera.position.x-(p.x-.69))<1e-8)
+  p.copy(position(-13.56,395))
+  tracker.reset()
+  step()
+  const settled=camera.position.clone()
+  step({},120)
+  assert.ok(settled.distanceTo(camera.position)<1e-8 && settled.z<391.2)
+  // A quick turn places the whole facade behind the walker.
+  step({yaw:Math.PI/2,turning:true})
+  assert.ok(camera.position.distanceTo(p)<2.5 && !wall(camera.position.x,camera.position.z))
+  // A post in the narrow space next to the wall rules out the centered path.
+  record(p.x,393,.21)
+  tracker.reset()
+  step({yaw:Math.PI,turning:false})
+  assert.ok(camera.position.z>393.4)
+})
