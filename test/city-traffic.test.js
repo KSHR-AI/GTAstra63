@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Object3D} from 'three'
 import {createCity} from '../src/city.js'
+import {createPursuit} from '../src/pursuit.js'
 import {seedDistrict} from '../src/district.js'
 import {createTraffic,restorePositions} from '../src/traffic.js'
 import {advanceVehicle} from '../src/vehicle-impact.js'
@@ -64,7 +65,8 @@ test('only a substantial parked impact yields one city reaction and no charge or
       return car
     })
     const events=[]
-    const city=createCity({now:()=>1,vehicleCount:cars.length,onIncident:e=>events.push(e)})
+    const city=createCity({now:()=>1,vehicleCount:cars.length,onIncident:e=>{events.push(e);chase.incident(e)}})
+    const chase=createPursuit({cars,crowd:[],city})
     const traffic=createTraffic({cars,crowd:[],pose,onIncident:city.emit})
     const ride=cars[0],dt=1/60
     const hit=advanceVehicle(ride,{speed,heading:0,course:0},dt,traffic.blocked)
@@ -72,6 +74,8 @@ test('only a substantial parked impact yields one city reaction and no charge or
     traffic.deflect(hit,dt,ride)
     traffic.deflect(hit,dt,ride)
     assert.equal(events.length,speed===2?0:1)
+    assert.equal(chase.active,speed===20)
+    assert.equal(chase.impact(hit,speed,dt),false)
     assert.equal(city.cash,120)
     assert.equal(traffic.incidents.length,events.length)
     if(events.length)assert.equal(events[0].vehicleId,1)

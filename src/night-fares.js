@@ -183,7 +183,8 @@ function cuePanel(){
   }
 }
 
-export function nightFares(scene,cars,tram,city=null,draw=cuePanel()){
+export function nightFares(scene,cars,tram,city=null,draw=cuePanel(),responders=[]){
+  const vehicles=()=>responders.length?cars.concat(responders):cars
   const actors=new Map()
   let roster=locals(),local,actor,car,action,curb,guide,history
   let state='waiting',request=false,reduced=false,line='',until=0,elapsed=0
@@ -311,7 +312,7 @@ export function nightFares(scene,cars,tram,city=null,draw=cuePanel()){
       hint='Wait for traffic  ·  '+local.name
       return
     }
-    const route=path(ride,curb,cars,tram)
+    const route=path(ride,curb,vehicles(),tram)
     if(!route)hint='Door blocked  ·  Roll a little'
     return route
   }
@@ -332,7 +333,7 @@ export function nightFares(scene,cars,tram,city=null,draw=cuePanel()){
       const p=body.position
       const d=distance(p,curb)
       const next=p.clone().lerp(curb,Math.min(1,dt*1.95/d))
-      if(cars.some(c=>clearance(next,c)<1.27&&clearance(next,c)<clearance(p,c))){
+      if(vehicles().some(c=>clearance(next,c)<1.27&&clearance(next,c)<clearance(p,c))){
         // A newly parked car can seal the route indefinitely. Retire only
         // after the player has left the block, preserving the settled fare.
         if(distance(p,observer)>45){release();return}
@@ -346,7 +347,7 @@ export function nightFares(scene,cars,tram,city=null,draw=cuePanel()){
       if(d<.06)arrive(time)
       return
     }
-    if(!stoppedForExit(speed)||!path(car,curb,cars,tram)){
+    if(!stoppedForExit(speed)||!path(car,curb,vehicles(),tram)){
       car.obj.userData.door(1,0)
       action=null
       if(enter){

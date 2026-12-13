@@ -7,7 +7,8 @@ import {createTraffic,vehicleGap} from '../src/traffic.js'
 import {seedDistrict} from '../src/district.js'
 import {wall} from '../src/world.js'
 import {advanceVehicle} from '../src/vehicle-impact.js'
-import {snapshot,writeSave,loadSave} from '../src/saves.js'
+import {snapshot,writeAfterHours,afterHoursSave} from '../src/saves.js'
+import {createCity} from '../src/city.js'
 
 const event={kind:'vehicle-taken',x:1.1,z:-286,tick:0,intensity:1}
 function setup(options={}){
@@ -74,6 +75,59 @@ test('caught at low speed once, grace, then free roam and a new response',()=>{
   assert.equal(chase.snapshot(),null)
 })
 
+test('After Hours warns on a first burst, escalates a repeat and settles once across saves',()=>{
+  let tick=0
+  const modules={},feedback=[],events=[]
+  const city=createCity({now:()=>tick,vehicleCount:1,modules,feedback:(title)=>feedback.push(title),
+    onIncident:e=>{events.push(e);chase.incident(e)}})
+  const {chase,p,ride}=setup({city})
+  modules.pursuit={validate,snapshot:chase.snapshot}
+  function burst(){return city.emit({...event,tick,kind:'pulse-burst',intensity:.45})}
+  function run(n,busy=false){
+    for(let i=0;i<n;i++)chase.step({time:++tick/60,p,ride:null,speed:0,busy})
+  }
+  function reload(){
+    const save=city.snapshot()
+    assert.ok(city.restore(save,tick))
+    chase.restore(null)
+    assert.ok(chase.restore(city.read('pursuit')))
+    assert.deepEqual(city.snapshot(),save)
+  }
+  assert.ok(burst())
+  assert.equal(chase.pending,false)
+  assert.equal(city.reputation(p.x,p.z),0)
+  assert.match(feedback.at(-1),/no penalty/)
+  run(901)
+  assert.ok(burst())
+  assert.equal(chase.pending,false)
+  reload()
+  run(180)
+  assert.ok(burst())
+  assert.equal(burst(),false)
+  assert.equal(events.length,3)
+  assert.equal(chase.active,true)
+  run(230)
+  reload()
+  const locked=chase.snapshot().lock
+  run(90,true)
+  assert.equal(chase.snapshot().lock,locked)
+  run(330)
+  assert.equal(chase.snapshot().caught,true)
+  assert.equal(city.cash,95)
+  reload()
+  run(480)
+  assert.equal(city.cash,95)
+  assert.equal(chase.pending,false)
+  assert.equal(feedback.filter(f=>f==='Caught').length,1)
+  assert.ok(city.emit({...event,tick,vehicleId:0}))
+  assert.equal(chase.active,true)
+  chase.step({time:++tick/60,p,ride,speed:5})
+  p.z=-368
+  run(480)
+  assert.equal(feedback.at(-1),'All clear')
+  assert.equal(city.cash,95)
+})
+
 test('city receives the terminal event atomically once, even across a transfer',()=>{
   const commits=[]
   const city={commit(...args){commits.push(args);return true}}
@@ -116,14 +170,15 @@ test('manual save round trip preserves live units, catch time, and grace without
   let slot
   globalThis.localStorage={setItem(k,v){slot=v},getItem(){return slot}}
   try{
-    const game={cars:[ride],ride,time:430/60,yaw:0,pitch:.1,pursuit:data}
+    const city=createCity({now:()=>430,vehicleCount:1,modules:{pursuit:chase}})
+    const game={cars:[ride],ride,time:430/60,yaw:0,pitch:.1,city:city.snapshot()}
     assert.equal(snapshot(game).cars.length,1)
-    assert.ok(writeSave(game))
+    assert.ok(writeAfterHours(game))
     run(80)
     const outcome=chase.snapshot()
     assert.equal(outcome.caught,true)
     const resume=setup()
-    assert.ok(resume.chase.restore(loadSave(1).pursuit))
+    assert.ok(resume.chase.restore(afterHoursSave(1).data.city.modules.pursuit))
     assert.deepEqual(resume.chase.snapshot(),data)
     data.units[0].s=0
     assert.notDeepEqual(resume.chase.snapshot(),data)

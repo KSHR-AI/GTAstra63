@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {installInversion} from './hyde-inversion.js'
 import {car} from './car.js'
 import {pose} from './driving.js'
 import {radioBus} from './audio.js'
@@ -65,6 +66,7 @@ function patrol(scene,id,weather){
     const m=child.material
     if(m&&!m.isShaderMaterial)materials.set(m,{opacity:m.opacity,transparent:m.transparent})
   })
+  installInversion(scene,obj)
   scene.add(obj)
   let lastFade=1
   return {obj,update(unit,time,reduced,active,fade){
@@ -123,7 +125,7 @@ function voices(){
 
 function panel(){
   const root=document.createElement('aside')
-  root.id='tide'
+  root.id='patrolStatus'
   root.innerHTML=`<svg viewBox="-22 -22 44 44" aria-hidden="true">
     <circle r="19" fill="none" stroke="currentColor" stroke-opacity=".36"/>
     <path d="M-12 0H-7L-4 -6L0 8L4 -6L7 0H12" fill="none" stroke="currentColor" stroke-width="2"/>

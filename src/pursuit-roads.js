@@ -140,7 +140,7 @@ function room(c,unit,dx,dz,margin){
 }
 
 const probe={}
-export function advance(world,unit,{p,ride,speed,busy},level){
+export function advance(world,unit,{p,ride,speed,busy,crossing},level){
   const {lane,next,velocity}=unit
   const dx=Math.sin(unit.a),dz=-Math.cos(unit.a)
   const remaining=lane.length-unit.s
@@ -166,7 +166,7 @@ export function advance(world,unit,{p,ride,speed,busy},level){
   }else s=Math.min(lane.length,s+v/60)
   sample(probe,lane,s,next,t)
   const d=distance(probe,p)
-  if((d<(busy?6:3.2)&&d<distance(unit.p,p))||obstructed(world,probe,unit)){
+  if((d<(busy?6:3.2)&&d<distance(unit.p,p))||crossing&&distance(probe,crossing)<3||obstructed(world,probe,unit)){
     unit.velocity=0
     unit.stuck=Math.min(3300,unit.stuck+1)
     return

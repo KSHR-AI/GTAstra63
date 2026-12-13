@@ -1,4 +1,6 @@
 import './pulse.css'
+import {createPursuit} from './pursuit.js'
+import './pursuit.css'
 import {createPulse} from './pulse.js'
 import {pulsePanel,pulseKey} from './pulse-panel.js'
 import {nightFares,validate as validateFares} from './night-fares.js'
@@ -206,7 +208,7 @@ function collision(hit){
     hit.nx*lastImpact.nx+hit.nz*lastImpact.nz>.8)return
  lastImpact={time,target,force:hit.force,nx:hit.nx,nz:hit.nz}
  hit.pan=strike(ride,hit,1)
- if(hit.kind==='car'){
+ if(hit.kind==='car'&&!hit.other.patrol){
   strike(hit.other,hit,-1)
   traffic.deflect(hit,time,ride)
  }
@@ -231,18 +233,21 @@ function pedestrian(x,z,dir,alongX=false,route=null,id=crowd.length%6+1){
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 const tram=createCableLine(), coach=createCableCar()
 if(!touring)scene.add(coach.object)
-const canOpenDoor=createDoorCheck(cars,clearance,tram)
 const modules={}
 const city=scripted||recording?null:createCity({
  now:()=>Math.round(time*60),vehicleCount:cars.length,modules,
- onIncident:event=>modules.pursuit?.incident(event),
+ onIncident:event=>pursuit.incident(event),
  feedback:(label,line)=>{local.feedback(label,line);sound('chime')}
 })
-const fares=city?nightFares(scene,cars,tram,city):null
+const pursuit=city?createPursuit({scene,camera,cars,crowd,tram,weather,city}):null
+const responders=pursuit?.units??[]
+if(pursuit)modules.pursuit={snapshot:pursuit.snapshot,validate:pursuit.validate}
+const canOpenDoor=createDoorCheck(cars,clearance,tram,responders)
+const fares=city?nightFares(scene,cars,tram,city,undefined,responders):null
 if(fares)modules.fares={validate:validateFares,snapshot:fares.snapshot,restore:fares.restore}
-const traffic=createTraffic({cars,crowd,pose,seed:trafficSeed,tram,onIncident:city?.emit})
+const traffic=createTraffic({cars,crowd,pose,seed:trafficSeed,tram,onIncident:city?.emit,responders})
 const walker=createOnFoot(player,ground,p=>
- wall(p.x,p.z,walkRadius)||blocksTram(tram,p,walkRadius)||cars.some(c=>clearance(p,c)<walkCarGap))
+ wall(p.x,p.z,walkRadius)||blocksTram(tram,p,walkRadius)||pursuit?.blocks(p)||cars.some(c=>clearance(p,c)<walkCarGap))
 const soles=footfalls(player,ground)
 const waterSteps=footWater(scene,ground,weather)
 function resetWalk(){
@@ -296,7 +301,7 @@ function leaveStand(){
  keys.clear()
  tracking.reset()
 }
-const journey=cableRide(tram,coach,player,cars,crowd,camera,tracking,resetWalk)
+const journey=cableRide(tram,coach,player,cars,crowd,camera,tracking,resetWalk,pursuit?.blocks)
 journey.reset()
 const initialView=params.get('camera')
 let firstPerson=initialView==='first'&&!replay&&!touring
@@ -363,7 +368,13 @@ function restore(data,restartTrip=false){
  if(data!==initial||restartTrip)skyControls.restore(data.sky)
  if(ride)sitInCar(player,ride,time)
  else player.userData.animate(time,0)
+ pursuit?.restore(null)
  traffic.rebuild({p:player.position,ride,tramState:data.cable})
+ const response=city?.read('pursuit')
+ if(response){
+  pursuit.restore(response)
+  traffic.reindex()
+ }
  journey.reset(data.cable)
  speed=steering=aim=fire=lookDelay=reload=0
  ammo=12
@@ -496,6 +507,7 @@ function updateAudio(focus=document.hasFocus()&&!paused&&!lost&&!document.hidden
  const ready=mix({p:ride?.p??player.position,yaw:scope.active?scope.yaw:yaw,ride,inside,cars,tram,boats:scene.userData.boats,
   incidents:traffic.incidents,firstPerson:street.active,flight:player.userData.flight,
   baristaTime:scene.userData.baristaTime,cinema,speed,time,focus,weather,slide,volume:settings.volume})
+ pursuit?.present(ride?.p??player.position,time,ready,inside&&ride,settings.reduced)
  radio?.update(!!ride&&!transfer,ready,inside,!!pad)
 }
 if(!scripted){
@@ -543,7 +555,8 @@ function interact(){
   return
  }
  brakeHintUntil=0
- const route=passage(vehicle,ride?ride.p:player.position,cars,clearance,tram)
+ const parked=responders.length?cars.concat(responders):cars
+ const route=passage(vehicle,ride?ride.p:player.position,parked,clearance,tram)
  if(!route){doorBlockedUntil=time+2;return}
  if(ride){
   scene.attach(player)
@@ -556,7 +569,7 @@ function interact(){
   if(vehicle.auto){
    const alongX=Math.abs(Math.sin(vehicle.a))>.7
    const direction=alongX?Math.sign(Math.sin(vehicle.a)):-Math.sign(Math.cos(vehicle.a))
-   transfer=occupiedEntry(vehicle,player,route,cars,tram,
+   transfer=occupiedEntry(vehicle,player,route,parked,tram,
     ()=>pedestrian(vehicle.p.x,vehicle.p.z,direction,alongX,null,roadDriverId(id)),time)
    if(!transfer){doorBlockedUntil=time+2;return}
    sound('exit')
@@ -685,7 +698,7 @@ onkeydown=e=>{
  if(command==='KeyG')return graphicsButton.click()
  if(command==='KeyH')document.body.classList.toggle('clean')
  sound('unlock');keys.add(command)
- if(command==='KeyJ'&&ride&&!transfer)return fares?.press()
+ if(command==='KeyJ'&&ride&&!transfer&&!pursuit?.active)return fares?.press()
  if(command==='KeyE')return interact()
  if(scope.active){
   if(command==='Space')viewer.request()
@@ -835,7 +848,7 @@ function update(dt){
   if(pad?.up||pad?.right)radio?.tune(pad.right)
   if(padReady&&pad?.pulse&&pulse?.state.active)pulse.press()
  }
- if(padReady&&pad?.down&&ride&&!transfer)fares?.press()
+ if(padReady&&pad?.down&&ride&&!transfer&&!pursuit?.active)fares?.press()
  padReady=!!pad
  if(pad?.cable)cableAction()
  if(pad?.jump)leap()
@@ -912,7 +925,7 @@ function update(dt){
   if(awaitingPassenger)tram.dwell=2.5
  }
  traffic.update({dt,time,ride,transfer:transfer??fares?.crossing,p,camera,replay})
- fares?.step(dt,time,p,ride,transfer||tram.riding||journey.crossing,speed,slide,lastImpact,settings.reduced)
+ fares?.step(dt,time,p,ride,transfer||tram.riding||journey.crossing||pursuit.active,speed,slide,lastImpact,settings.reduced)
  const wasAboard=tram.riding
  const wasCrossing=journey.crossing
  journey.tick(dt,time,ride||transfer||walker.busy)
@@ -1032,6 +1045,13 @@ function frame(now){
    else if(pad?.pause&&!menu.locked)menu.toggle()
    if(paused){accumulator=0;break}
    update(tick)
+   if(pursuit?.pending){
+    const count=responders.length
+    pursuit.step({time,p:tram.riding?tram.p:ride?.p??player.position,ride,speed,reduced:settings.reduced,
+      busy:transfer||tram.riding||journey.crossing||scope.active||cinema.active,
+      crossing:fares.crossing?.landing})
+    if(count!==responders.length)traffic.reindex()
+   }
    accumulator-=tick
    // Draw the exact return before resetting actors, even on a slow frame.
    if(session?.atReturn)break

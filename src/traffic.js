@@ -38,7 +38,7 @@ function gap(x,z,c) {
 
 // The nearest point may be a parked bumper beside the moving car's
 // door. Test both pairs of ends, including the turn made this tick.
-function vehicleGap(p,a,other) {
+export function vehicleGap(p,a,other) {
   const x = p.x-other.p.x, z = p.z-other.p.z
   const s = Math.sin(a), k = Math.cos(a)
   const u = Math.sin(other.a), v = Math.cos(other.a)
@@ -219,7 +219,7 @@ function detour(n,axis,side,target,low,high) {
   return clamp(target,low,high)
 }
 
-export function createTraffic({cars,crowd,pose,seed=63,tram,onIncident}) {
+export function createTraffic({cars,crowd,pose,seed=63,tram,onIncident,responders=[]}) {
   const incidents=curbIncidents(cars,crowd,tram,onIncident)
   let stranded
   const grid = spatialIndex()
@@ -233,6 +233,7 @@ export function createTraffic({cars,crowd,pose,seed=63,tram,onIncident}) {
       c.trafficAngle = c.a
       grid.add(c)
     }
+    for (const c of responders) grid.add(c)
     for (const n of crowd) grid.add(n)
     carCount = cars.length
     walkerCount = crowd.length
@@ -816,5 +817,5 @@ export function createTraffic({cars,crowd,pose,seed=63,tram,onIncident}) {
     for (let i=0; i<crowd.length; i++) walk(crowd[i],i,dt,time,ride,person,eye,transfer)
     index()
   }
-  return {update,blocked,rebuild,deflect,incidents:incidents.active}
+  return {update,blocked,rebuild,deflect,incidents:incidents.active,reindex:index}
 }

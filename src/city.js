@@ -115,11 +115,13 @@ function applyEvent(state,e){
     return ['Caught','−$'+fine+'  ·  '+reputationChange(state,district,-4)]
   }
   if(kind==='pursuit-ended')return ['All clear',district]
+  if(kind==='pulse-burst'&&e.warning)return ['Pulse · no penalty','Another burst within 15s can alert patrols.']
   // Keep delivering fresh incidents, but group repeated bursts into one
   // neighborhood reaction until there has been a little quiet.
   if(previous!==undefined&&tick-previous<180)return
   const loss=kind==='vehicle-taken'?6:1+Math.round(2*e.intensity)
-  return ['Local reputation',reputationChange(state,district,-loss)]
+  return [kind==='vehicle-taken'?'Claimed car':kind==='parked-impact'?'Car alarm':'Pulse disturbance',
+    reputationChange(state,district,-loss)]
 }
 
 export const coffeeCost=5
@@ -176,6 +178,11 @@ export function createCity({now,vehicleCount,onIncident,feedback,modules={}}){
       next.last.purchase=tick
     }
     const e=event&&{...event,district:districtName(event.x,event.z)}
+    if(e?.kind==='pulse-burst'&&modules.pursuit){
+      const repeated=tick-(state.last[e.kind]??-Infinity)<=900
+      e.warning=!repeated&&!state.modules.pursuit?.level
+      if(!e.warning)e.intensity=Math.min(1,e.intensity*2)
+    }
     const message=e?applyEvent(next,e):cost?['Payment','−$'+cost+'  ·  $'+next.cash+' left']:null
     state=next
     if(message)feedback?.(...message)
