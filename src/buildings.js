@@ -611,7 +611,7 @@ export function buildings(scene, plots, height) {
     index ??= downtown && !shop ? 6 + Math.floor(random()*2) : Math.floor(random()*6)
     // Select the regular plot first to preserve the seeded placement of
     // houses elsewhere. Waterfront gables run perpendicular to the shore.
-    if((shop && cafeAddress(x,z)) || (downtown && jadeAddress(x,z)))continue
+    if(plot.vacant || (shop && cafeAddress(x,z)) || (downtown && jadeAddress(x,z)))continue
     const market = shop && !downtown ? wharfShop(x,z) : undefined
     if (market !== undefined) {
       const key = 40+market

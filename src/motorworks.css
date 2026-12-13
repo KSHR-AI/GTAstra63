@@ -1,0 +1,20 @@
+#motorCue{position:absolute;bottom:25%;left:50%;transform:translateX(-50%);padding:8px 14px;color:#fff2d6;background:#092929f5;border-left:4px solid #ffb956;font:700 14px Arial;pointer-events:none;text-align:center}
+#motorCue:empty,:is(.clean,.photographing,.viewing) #motorCue,body:has(dialog[open]) #motorCue,.motorOpen>:is(header,#status,footer,section,#prompt,#pause,#stereo,#forecast,#cross){display:none!important}
+#motorDesk{margin:auto auto auto 3vw;width:min(365px,39vw);max-height:96vh;padding:clamp(12px,2vw,24px);border:0;border-top:6px solid #ffb956;border-radius:2px;background:#092727f7;color:#fff2d6;box-shadow:0 12px 44px #0c20286b}
+#motorDesk::backdrop{background:linear-gradient(90deg,#031a21a6,transparent 54%);backdrop-filter:none}
+.motorBrand{font:900 italic 17px Arial;letter-spacing:-.6px;color:#ffb956;border-bottom:1px solid #eee5;padding-bottom:12px}
+.motorBrand b{color:#fff2d6}
+.motorTicket{display:flex;align-items:center;justify-content:space-between;margin:18px 0 9px;color:#ffcc77}
+.motorTicket b{background:#fff2d6;padding:3px 7px;color:#173d40;font:bold 16px monospace;letter-spacing:1px;border-radius:3px}
+#motorDesk h2{font:900 italic clamp(19px,2.3vw,30px) Arial;letter-spacing:-1px;text-shadow:none}
+.motorSpec{margin:5px 0 18px;color:#c9ded9}
+.motorChoices{display:grid;gap:4px}
+.motorChoices button{display:flex;align-items:center;justify-content:space-between;gap:5px;border-radius:2px;padding:12px 9px;font-size:14px}
+.motorChoices .chosen{background:#ffbd59;color:#112929;outline:none}
+.motorChoices b{font-weight:500}
+.motorChoices .adjust b:after{content:' ›';font-weight:900}
+.motorChoices button[style] b:before{content:'';display:inline-block;vertical-align:middle;margin-right:6px;width:13px;height:13px;border:1px solid #fffa;background:var(--chip)}
+#motorDesk output{display:block;margin:15px 0;color:#ffcf7f;min-height:34px;line-height:1.4}
+.motorKeys{font:600 12px/1.5 Arial;color:#d0e5df;white-space:pre-wrap}
+@media(max-height:590px),(max-width:870px){#motorDesk{width:min(330px,49vw);padding:12px}.motorChoices button{padding:6px;font-size:12px}.motorTicket,.motorSpec,#motorDesk output{margin:6px 0}}
+#destinations:not(.cars,.sights) button span small{display:block;margin-top:3px;font-size:12px;font-weight:400;color:#becfdc}
