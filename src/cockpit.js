@@ -12,7 +12,7 @@ const cluster=new T.Matrix4().makeRotationX(tilt).setPosition(origin)
 const dialScale=.752,spacing=.094
 const gaugeFrame=cluster.clone().multiply(new T.Matrix4().makeTranslation(0,-.007,0))
   .multiply(new T.Matrix4().makeScale(dialScale,dialScale,1))
-const accents=[0xffbd73,0x91e7ff,0xc3eead,0xffad49]
+const accents=[0xffae53,0x91e7ff,0xc3eead,0xffad49]
 const segments=[0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f]
 
 function finish(rgb,roughness=.5,metal=0,lamp=0) {
@@ -35,7 +35,7 @@ const amber=finish(0xf9a645,.46),bronze=finish(0xc29d76,.27,.74)
 // upholstery while preserving the original finish channels for the sedan.
 const upholstery=(mat,id)=>[...mat.slice(0,5),id]
 const standardTrim={
-  dash:upholstery(leather,-5),wheel:upholstery(hide,-7),
+  dash:upholstery(leather,-5),wheel:upholstery(hide,-7),door:upholstery(leather,-9),
   yarn:upholstery(thread,-8),hood:upholstery(leather,-6),
 }
 const estateTrim={dash:saddle,wheel:saddle,yarn:stitch,estate:true}
@@ -119,6 +119,15 @@ class Batch {
   finishes=[]
   indices=[]
   frame=null
+  // Standard kit only. Fit the coupe and sedan inserts to opposite
+  // ends of the shared index buffer, keeping both variants to one draw.
+  inserts=[[],[]]
+  insert(variant,build){
+    const common=this.indices
+    this.indices=this.inserts[variant]
+    build()
+    this.indices=common
+  }
   patch(mat,rows) {
     const width=rows[0].length
     for(let j=0;j<rows.length;j++)for(let i=0;i<width;i++){
@@ -163,7 +172,11 @@ class Batch {
     g.setAttribute('position',new T.Float32BufferAttribute(this.positions,3))
     g.setAttribute('color',new T.Float32BufferAttribute(this.colors,3))
     g.setAttribute('surface',new T.Float32BufferAttribute(this.finishes,3))
-    g.setIndex(this.indices)
+    const [coupe,sedan]=this.inserts
+    if(coupe.length||sedan.length){
+      g.setIndex(coupe.concat(this.indices,sedan))
+      g.userData.trimRanges=[[0,coupe.length+this.indices.length],[coupe.length,this.indices.length+sedan.length]]
+    }else g.setIndex(this.indices)
     g.computeVertexNormals()
     return g
   }
@@ -181,14 +194,27 @@ function interiorMaterial(lights) {
   material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,lights)
     const vary='varying vec3 vSurface; varying vec3 vLocal;\n'
-    shader.vertexShader='attribute vec3 surface; uniform float grade, spectrum[20]; uniform bool radioOn; '+vary+
+    shader.vertexShader=vary+`
+      attribute vec3 surface;
+      uniform float grade, spectrum[20];
+      uniform bool radioOn, coupeCabin;
+      uniform int digits[3], gearSegments;
+    `+
       shader.vertexShader.replace('#include <begin_vertex>',`
         #include <begin_vertex>
         vSurface = surface;
         vLocal = position;
-        // The meter shares the dashboard draw. Move only its top edge in
-        // the plane of the centre console, tilted -0.34 radians.
-        if (surface.z >= 32.) {
+        // The Alta clusters the active numerals around the centreline.
+        // Retract unused segments so they cannot cover a lit stroke.
+        if (coupeCabin && surface.z >= 10. && surface.z < 31.) {
+          int segment = int(surface.z)-10;
+          if ((digits[segment/7] & (1 << (segment%7))) == 0) transformed = vec3(0.);
+          else if (digits[0] == 0) transformed.x -= digits[1] == 0 ? .024 : .012;
+        } else if (surface.z >= 52.) {
+          if ((gearSegments & (1 << (int(surface.z)-52))) == 0) transformed = vec3(0.);
+          vSurface.z = 2.;
+        } else if (surface.z >= 32.) {
+          // Move the Cabrillo meter's upper edge in the console plane.
           int band = int(surface.z) - 32;
           if (radioOn && position.y > .719)
             transformed.yz += vec2(.94275,-.33349) * (.032 * spectrum[band]);
@@ -223,7 +249,9 @@ function interiorMaterial(lights) {
         bool pad = coupeCabin && materialId == 6;
         bool grip = coupeCabin && materialId == 7;
         bool yarn = coupeCabin && materialId == 8;
-        bool upholstery = vinyl || pad || grip;
+        bool door = coupeCabin && materialId == 9;
+        bool bolster = coupeCabin && materialId == 10;
+        bool upholstery = vinyl || pad || grip || door || bolster;
         if (materialId >= 5) circuit = materialId == 8 ? 0. : -1.;
         // Emboss the hide in part space. Project the slope of each pebble
         // into screen space and filter it out where the surface recedes.
@@ -254,35 +282,62 @@ function interiorMaterial(lights) {
           vec2 uv = upholsteryProjection(vLocal,grip)/repeatLength;
           vec2 du = upholsteryProjection(dx,grip)/repeatLength;
           vec2 dv = upholsteryProjection(dy,grip)/repeatLength;
+          if(door){
+            uv = vec2(vLocal.z,vLocal.y+abs(vLocal.x))/.094;
+            du = vec2(dx.z,dx.y+sign(vLocal.x)*dx.x)/.094;
+            dv = vec2(dy.z,dy.y+sign(vLocal.x)*dy.x)/.094;
+          }
           vec3 emboss = textureGrad(upholsteryMap,uv,du,dv).rgb;
           grain = (emboss.r-.62)*(vinyl ? .14 : pad ? .36 : .23);
           diffuseColor.rgb *= 1.+grain;
           vec2 slope = emboss.gb-vec2(128./255.);
           relief = vec2(dot(slope,du),dot(slope,dv))*(vinyl ? .045 : pad ? .19 : .115)
             /max(.0001,max(length(du),length(dv)));
-          if (vinyl) {
+          if (door || bolster) {
+            float shoulder = smoothstep(.796,.858,vLocal.y);
+            // The glovebox roll and vent returns shade the inlay at their edges.
+            float ledge = smoothstep(.69,.715,vLocal.y)*(1.-smoothstep(.744,.786,vLocal.y));
+            float rail = 1.-smoothstep(.001,.013,abs(vLocal.y-.799));
+            diffuseColor.rgb *= door ? mix(vec3(3.6,1.21,.69),vec3(2.4,.94,.61),shoulder) : vec3(3.1,1.76,1.21);
+            contact = (.62+.27*shoulder)*(1.-.29*rail);
+            if(bolster)contact *= .58+.42*ledge;
+            roughnessBias = .1;
+            sheenScale = .51;
+          } else if (vinyl) {
             float seam = -.483-.037*pow(abs(vLocal.x)/.768,4.);
             float join = 1.-smoothstep(.001,.018,abs(vLocal.z-seam));
             float windscreen = smoothstep(-.79,-.70,vLocal.z);
             float underHood = 1.-smoothstep(.255,.335,abs(vLocal.x+.4));
             contact = (.51+.49*windscreen)*(1.-.34*join)
               *(1.-.34*underHood*(1.-smoothstep(-.65,-.47,vLocal.z)));
-            diffuseColor.rgb *= vec3(.58,.62,.60);
+            // A darker crash pad above a narrow, saddle-coloured roll.
+            float roll = smoothstep(-.54,-.462,vLocal.z)*smoothstep(.766,.812,vLocal.y);
+            diffuseColor.rgb *= mix(vec3(.36,.4,.42),vec3(6.8,1.94,.76),roll);
+            float edgeShade = smoothstep(.14,.22,vLocal.x)*(1.-smoothstep(.57,.71,vLocal.x));
+            contact *= .73+.22*edgeShade;
             roughnessBias = .21;
             sheenScale = .42;
           } else if (pad) {
             float lip = smoothstep(-.492,-.392,vLocal.z);
             contact = mix(.76,1.,smoothstep(.68,.89,vLocal.y))*(1.-.25*lip);
-            diffuseColor.rgb *= mix(vec3(1.52,1.02,.75),vec3(1.19,.89,.72),lip);
-            roughnessBias = .053+.083*lip;
-            sheenScale = .77;
+            float brow = smoothstep(-.446,-.408,vLocal.z);
+            diffuseColor.rgb *= mix(vec3(.53,.54,.56),vec3(6.8,1.74,.68),brow);
+            float fold=1.-smoothstep(.001,.012,abs(vLocal.z+.398));
+            contact *= mix(.84,1.,brow)*(1.-.32*fold);
+            roughnessBias = .137-.042*brow;
+            sheenScale = .46;
           } else {
             float held = smoothstep(.41,.92,abs(vLocal.x)/.169);
             float roll = smoothstep(.155,.172,length(vLocal.xy));
             contact = mix(.58,1.,roll);
             roughnessBias = .078-.16*held*roll;
             sheenScale = .56+.48*held*roll;
-            diffuseColor.rgb *= vec3(.84,.78,.71)*(1.+.13*held*roll);
+            diffuseColor.rgb *= vec3(.62,.56,.52)*(1.+.13*held*roll);
+            // Perforations travel with the grip. Fade at sub-pixel scale.
+            vec2 cell = vLocal.xy/.005;
+            cell.x += .5*mod(floor(cell.y),2.);
+            float hole = 1.-smoothstep(.10,.31,length(fract(cell)-.5));
+            contact *= 1.-.56*hole*held*(1.-smoothstep(.001,.0027,footprint));
           }
         } else if (circuit < -.5) {
           vec3 cell = mat3(.19,.8,.6, -.8,.36,-.48, -.6,-.48,.64)*vLocal*346.;
@@ -300,6 +355,7 @@ function interiorMaterial(lights) {
           bool on = id==2 || id==driveMode;
           if (id>=10) on = (digits[(id-10)/7] & (1 << ((id-10)%7))) != 0;
           diffuseColor.rgb *= on ? accent : vec3(.018);
+          if(coupeCabin && on && id>=3)totalEmissiveRadiance += accent*(id>=10 ? .42 : .34);
           if (on) totalEmissiveRadiance += accent * (id>=10 ? mix(1.3,.56,cabNight) : mix(.74,.31,cabNight));
           else if (id<10) totalEmissiveRadiance += accent*.032*cabNight;
         } else if (yarn) {
@@ -307,7 +363,7 @@ function interiorMaterial(lights) {
           // fibres out before the stitch becomes narrower than a pixel.
           float fibre = cos(2870.*dot(vLocal,vec3(.79,.36,.49)));
           float resolve = 1.-smoothstep(.00035,.00088,footprint);
-          diffuseColor.rgb *= vec3(.64,.58,.49)*(1.+.18*fibre*resolve);
+          diffuseColor.rgb *= vec3(2.,1.59,.99)*(1.+.18*fibre*resolve);
           contact = .86;
         } else {
           totalEmissiveRadiance += diffuseColor.rgb*circuit*mix(1.,.39,cabNight);
@@ -345,6 +401,19 @@ function interiorMaterial(lights) {
             float upper=smoothstep(-.08,.14,h);
             float across=1.-smoothstep(.015,.16,abs(x-.36*roadLight.x));
             reflected+=(sky*.4+.105*sodium*across)*upper*(.13+.87*edge);
+            if(coupeCabin && vSurface.y>.2){
+              // Directional return from the rolled alloy, fixed to the
+              // upper window even when the drilled spokes turn.
+              float rimLight = smoothstep(.018,.057,rim)*(1.-smoothstep(.119,.152,rim));
+              float rimFace=1.-smoothstep(.055,.058,rim);
+              float sweep=smoothstep(-.022,.036,h+.4*x);
+              reflected += vec3(.125,.093,.061)*rimLight*(.23+.77*upper)*(.85+.4*aperture)*(1.-.86*rimFace);
+              float inset=1.-smoothstep(.001,.003,abs(rim-.041));
+              float machined=smoothstep(.039,.043,rim)*(1.-smoothstep(.054,.056,rim));
+              contact *= 1.-.47*inset;
+              contact *= 1.-machined*(.78-.41*sweep);
+              reflected+=sky*.4*sweep*rimFace;
+            }
             reflected+=accent*.023*cabNight*(1.-smoothstep(.145,.17,rim))*upper;
           }
         }else if(vLocal.x<-.235 && vLocal.x>-.565){
@@ -352,7 +421,23 @@ function interiorMaterial(lights) {
           vec2 dial=vec2(p.x-(p.x<0.?-.094:.094),dot(p.yz,vec2(.9341,-.35695))+.007);
           float radius=length(dial);
           float depth=dot(p.yz,vec2(.35695,.9341));
+          if(coupeCabin && abs(p.x)<.036 && depth>.019 && depth<.021 && circuit<.01){
+            // Amber spill on the smoked glass stays inside the bezel.
+            float pool = 1.-smoothstep(.006,.043,length(vec2(p.x,dial.y-.061)));
+            reflected += accent*(.004+.027*cabNight)*pool;
+          }
           if(radius<.060 && abs(depth)<.019){
+            if(coupeCabin){
+              // The luminous ring sits between the scale and the numerals.
+              float rehaut=smoothstep(.033,.048,radius);
+              float well=1.-smoothstep(.048,.052,radius);
+              if(circuit<.01 && vSurface.y<.1)outgoingLight*=.43+.39*rehaut;
+              reflected+=accent*(.011+.049*cabNight)*rehaut*well;
+              float ring=1.-smoothstep(.0003,.0018,abs(radius-.039));
+              reflected+=accent*(.089+.14*cabNight)*ring;
+              if(circuit>1.5)outgoingLight += vec3(.27,.23,.18)*cabNight;
+              if(circuit>.01)outgoingLight += diffuseColor.rgb*.12*cabNight;
+            }
             float bezel=1.-smoothstep(.002,.014,abs(radius-.052));
             reflected+=accent*cabNight*bezel*(.014+.074*vSurface.y);
             // The domed cover catches a curved strip of windscreen and
@@ -380,6 +465,11 @@ function interiorMaterial(lights) {
             }
           }
         }
+        if(upholstery && !grip){
+          // Damp the broad solar highlight on the matte upper panels.
+          outgoingLight -= reflectedLight.directSpecular*(pad ? .46 : .58);
+          reflected += vec3(.011,.005,.002)*cabNight*smoothstep(.78,.876,vLocal.y);
+        }
         outgoingLight=(outgoingLight+reflected)*contact;
         #include <opaque_fragment>
       `)
@@ -394,7 +484,7 @@ const glyphs={
   7:'064610',8:'13334536160513334130100113',9:'03334536160503433010',
   M:'0006234640',P:'00063645433303',H:'0006 4046 0343',R:'00063645433303 1340',
   D:'00062645413000',N:'00064046',X:'0640 0046',A:'002640 1333',S:'460603434000',
-  T:'0646 2620',E:'46060040 0333',F:'000646 0333',G:'4616050110404323',
+  L:'060040',T:'0646 2620',E:'46060040 0333',F:'000646 0333',G:'4616050110404323',
   '+':'0343 2125','-':'0343','%':'0046 0406161404 3032424030'
 }
 function label(b,mat,text,x,y,z,h){
@@ -508,7 +598,7 @@ function dashboard(b,style,doorRanges) {
     const end=doorRear-.024
     const section=(z,roll=0)=>[[s*.803,.893-.04*roll,z],[s*(.771+.021*roll),.882-.04*roll,z],
       [s*(.747+.039*roll),.852-.027*roll,z],[s*(.74+.041*roll),.756,z],[s*(.763+.018*roll),.705,z]]
-    b.patch(leather,[...steps(8,t=>section(T.MathUtils.lerp(doorFront+.017,end-.045,t))),
+    b.patch(style.door??leather,[...steps(8,t=>section(T.MathUtils.lerp(doorFront+.017,end-.045,t))),
       section(end-.016,.24),section(end-.005,.56),section(end,1)])
     const front=doorFront+.027,rear=end-.05,center=(front+rear)/2,width=rear-front
     b.box(estate?ash:satin,s*.739,.792,center,.009,.012,width)
@@ -516,6 +606,7 @@ function dashboard(b,style,doorRanges) {
       b.box(walnut,s*.741,.773,center,.009,.028,width)
       b.box(chrome,s*.739,.757,center,.009,.004,width)
     }
+    if(style===standardTrim)b.insert(0,()=>altaDoor(b,s,front,rear))
     doorRanges.push([start,b.positions.length])
     b.box(shadow,s*.758,.697,-.721,.106,.337,.102)
   }
@@ -542,14 +633,19 @@ function dashboard(b,style,doorRanges) {
   binnacle(b,style)
   if(estate)return estateDashboard(b)
   if(roadster)roadsterDashboard(b)
-  else standardDashboard(b)
+  else {
+    b.insert(0,()=>altaDashboard(b))
+    b.insert(1,()=>standardDashboard(b))
+  }
   b.frame=cluster
   b.box(face,0,-.006,-.013,.486,.203,.025)
   b.frame=gaugeFrame
   instrument(b,-spacing/dialScale,true,style)
   instrument(b,spacing/dialScale,false,style)
+  if(!roadster)b.insert(0,()=>altaDisplay(b))
   b.frame=cluster.clone().multiply(new T.Matrix4().makeTranslation(0,.026,0))
-  speedWindow(b)
+  if(roadster)speedWindow(b)
+  else b.insert(1,()=>speedWindow(b))
   b.frame=null
 }
 
@@ -633,6 +729,139 @@ function roadsterDashboard(b){
     [.019,.022,rubber],[.017,.023,bright],[0,.024,trim]],24)
   b.line(backlit,0,-.078,0,-.074,.025,.002)
   b.frame=null
+}
+
+// Rounded stamped surrounds, with a polished return down into the recess.
+const nickel=finish(0xd6c7ac,.32,.73)
+const gunmetal=finish(0x343339,.39,.45)
+const fascia=finish(0x492e22,.55,0,-10)
+const enamel=finish(0x090d12,.41,.07)
+const inlay=finish(0xffa138,.32,.37,.52)
+function surround(b,x,y,z,w,h,r){
+  const ring=(inset,d)=>{
+    const u=w/2-inset,v=h/2-inset,k=r-inset*.5
+    return [[u-k,v],[u,v-k],[u,k-v],[u-k,-v],[k-u,-v],[-u,k-v],[-u,v-k],[k-u,v],[u-k,v]]
+      .map(([a,c])=>[x+a,y+c,z+d])
+  }
+  b.patch(gunmetal,[ring(0,-.009),ring(.002,0)])
+  b.patch(nickel,[ring(.002,0),ring(.004,.001)])
+  b.patch(trim,[ring(.004,.001),ring(.007,-.007)])
+  b.line(enamel,x-w/2+.004,y,x+w/2-.004,y,z-.007,h-.008)
+}
+
+function altaDisplay(b){
+  // Stand proud of the column shroud so the shift readout clears
+  // its top edge even at the bottom of the numerals.
+  b.frame=cluster.clone().multiply(new T.Matrix4().makeTranslation(0,.0295,.012))
+  surround(b,0,.021,.015,.084,.091,.011)
+  // Segments terminate in points at the joints. The larger
+  // three places read MPH, the small fourth one follows the gearbox.
+  function digit(x,y,w,h,thickness,id){
+    const line=(a,c,u,v)=>{
+      const dx=Math.sign(u-a)*thickness,dy=Math.sign(v-c)*thickness
+      const end=(i,j,s)=>[[i+dx*s-dy,j+dy*s+dx,.012],[i,j,.012],[i+dx*s+dy,j+dy*s-dx,.012]]
+      b.patch(finish(0xffffff,.55,0,id++),[end(a,c,1),end(u,v,-1)])
+    }
+    line(x-w,y+h,x+w,y+h)
+    line(x+w,y+h,x+w,y)
+    line(x+w,y,x+w,y-h)
+    line(x+w,y-h,x-w,y-h)
+    line(x-w,y-h,x-w,y)
+    line(x-w,y,x-w,y+h)
+    line(x-w,y,x+w,y)
+  }
+  label(b,white,'MPH',0,.052,.012,.009)
+  for(let i=0;i<3;i++)digit((i-1)*.024,.024,.008,.0165,.0024,10+i*7)
+  b.line(satin,-.031,.0025,.031,.0025,.011,.0013)
+  for(let i=0;i<3;i++)label(b,finish(0xffffff,.5,0,3+i),'RND'[i],i*.018-.026,-.0055,.012,.011)
+  digit(.024,-.0055,.0037,.006,.0013,52)
+}
+
+// Wrap the stitched belt rail into both door releases. The panel kit
+// includes these parts in the existing hinged vertex ranges.
+function altaDoor(b,s,front,rear){
+  const rail=(mat,section)=>b.patch(mat,[front,rear].map(z=>section.map(([x,y])=>[s*x,y,z])))
+  rail(fascia,[[.746,.818],[.736,.811],[.735,.797],[.738,.79]])
+  rail(nickel,[[.736,.796],[.734,.794],[.735,.792]])
+  rail(welt,[[.747,.857],[.744,.852],[.744,.85]])
+  b.box(gunmetal,s*.731,.745,-.29,.019,.049,.17)
+  b.box(shadow,s*.72,.745,-.29,.004,.041,.16)
+  b.patch(nickel,[[.718,-.365],[.71,-.349],[.708,-.246],[.718,-.227]].map(([x,z])=>
+    [[s*(x+.006),.736,z],[s*x,.742,z],[s*x,.754,z],[s*(x+.01),.758,z]]))
+  b.box(oxide,s*.716,.746,-.222,.006,.013,.008)
+}
+
+function altaDashboard(b){
+  // The column return is normally in deep shadow beneath the instruments.
+  b.patch(finish(0x19181b,.96),[-.382,-.338,-.302].map(z=>[
+    [-.451,.759,z],[-.445,.798,z],[-.4,.801,z],[-.355,.798,z],[-.349,.759,z]
+  ]))
+  // The rolled lower edge continues across the glovebox and into the doors.
+  b.patch(fascia,[-.75,.75].map(x=>[[x,.789,-.454],[x,.784,-.439],
+    [x,.774,-.433],[x,.7,-.433],[x,.685,-.44],[x,.675,-.454]]))
+  b.line(nickel,-.748,.782,.748,.782,-.436,.003)
+  // A narrow shadow under the front roll, above the pair of vents.
+  b.line(welt,-.14,.788,.14,.788,-.439,.006)
+  b.line(inlay,.14,.779,.624,.779,-.435,.002)
+  b.line(nickel,.14,.695,.624,.695,-.433,.002)
+  b.line(welt,.155,.737,.605,.737,-.429,.078)
+  b.box(fascia,.38,.737,-.428,.445,.073,.005)
+  b.line(trim,.332,.763,.428,.763,-.423,.017)
+  b.box(nickel,.38,.767,-.419,.084,.007,.006)
+  label(b,nickel,'ALTA',.53,.729,-.424,.019)
+  for(let i=0;i<3;i++)b.line([inlay,oxide,chrome][i],.45+i*.009,.719,.458+i*.009,.739,-.424,.006)
+  for(const x of [-.697,-.072,.072,.674]){
+    const width=x<-.65?.092:.132
+    surround(b,x,.736,-.414,width,.084,.012)
+    for(let j=-2;j<=2;j++){
+      const y=.736+.013*j
+      b.patch(trim,[x-width/2+.009,x+width/2-.009].map(u=>[
+        [u,y-.002,-.423],[u,y-.002,-.414],[u,y+.001,-.413],[u,y+.003,-.421]
+      ]))
+    }
+    b.box(gunmetal,x,.736,-.41,.039,.012,.009)
+    b.line(nickel,x-.016,.738,x+.016,.738,-.404,.003)
+    for(let j=-2;j<=2;j++)b.line(rim,x+j*.005,.731,x+j*.005,.735,-.404,.0016)
+  }
+  // The mechanical preset stays at 97.3 FM, even when switched off.
+  b.frame=new T.Matrix4().makeRotationX(-.28).setPosition(.006,.637,-.401)
+  b.box(rubber,0,0,-.034,.305,.104,.062)
+  surround(b,0,0,.006,.301,.097,.012)
+  for(const x of [-.11,.11]){
+    b.dial(x,0,[[.033,-.003],[.033,.006,satin],[.03,.009,nickel],
+      [.029,.022,rubber],[.027,.024,bright],[.024,.024,trim],[0,.025,gunmetal]],16)
+    b.line(ivory,x-.009,.012,x-.014,.021,.026,.0025)
+    for(let i=-3;i<=3;i++){
+      const a=i*.59
+      b.line(white,x+.035*Math.sin(a),.035*Math.cos(a),x+.039*Math.sin(a),.039*Math.cos(a),.001,.0018)
+    }
+  }
+  label(b,white,'FM',-.048,.015,.001,.011)
+  label(b,ivory,'97',-.005,.015,.001,.018)
+  b.line(ivory,.012,.006,.012,.01,.001,.003)
+  label(b,ivory,'3',.026,.015,.001,.018)
+  for(let j=-10;j<=10;j++)b.line(brass,j*.006,-.024,j*.006,j%5===0?-.008:-.016,.001,.0017)
+  b.line(red,-.0042,-.029,-.0042,-.005,.002,.0025)
+  b.frame=null
+}
+
+function altaHub(b){
+  // Dished third spoke, concentric horn ring and a fired enamel summit crest.
+  b.patch(rim,[[.045,.032],[.078,.023],[.151,.018]].map(([y,w])=>
+    [[-w,-y,.004],[.005-w,-y,.017],[w-.005,-y,.017],[w,-y,.004]]))
+  b.patch(trim,[[.051,.02],[.132,.009]].map(([y,w])=>[[-w,-y,.018],[w,-y,.018]]))
+  b.dial(0,0,[[.062,.004],[.059,.019,rubber],[.057,.024,nickel],[.055,.026,gunmetal],
+    [.04,.027,gunmetal],[.038,.029,bright],[.033,.035,rubber],
+    [.031,.035,nickel],[0,.036,enamel]],32)
+  for(let i=0;i<6;i++){
+    const a=i*pi/3,x=.048*Math.sin(a),y=.048*Math.cos(a)
+    b.dial(x,y,[[.0046,.026],[.0036,.029,bright],[0,.029,trim]],6)
+  }
+  for(const s of [-1,1]){
+    b.patch(inlay,[[[0,.022,.037],[0,.011,.037]],[[s*.021,-.003,.037],[s*.013,-.003,.037]]])
+    b.line(nickel,s*.003,.003,s*.01,-.004,.037,.003)
+  }
+  label(b,finish(0xece8db,.33,.57,.22),'ALTA',0,-.014,.037,.0105)
 }
 
 function standardDashboard(b){
@@ -823,9 +1052,17 @@ function wheelCover(b,{estate,roadster,wheel,yarn}=standardTrim) {
       b.dial(s*u,0,[[r,.013],[r-.0015,.015,bright],[r-.003,.0138,trim],[0,.0135,shadow]],16)
     }
   }
-  b.dial(0,0,[[.062,.004],[.059,.023,rubber],[.055,.028,rim],[.053,.029,bright],
-    [.051,.03,trim],[.048,.032,hide],[.039,.033,hide],[0,.033,hide]],48)
-  label(b,finish(0xd6dadf,.21,.54,.21),'ASTRA',0,0,.034,.014)
+  b.insert(0,()=>{
+    // Narrow lines either side of the leather centre mark rotate with it.
+    for(const s of [-1,1])b.patch(inlay,[.013,.015].map(t=>
+      section(s*t).slice(0,9).map(([x,y,z])=>[x*1.005,y*1.005,z*1.035])))
+    altaHub(b)
+  })
+  b.insert(1,()=>{
+    b.dial(0,0,[[.062,.004],[.059,.023,rubber],[.055,.028,rim],[.053,.029,bright],
+      [.051,.03,trim],[.048,.032,hide],[.039,.033,hide],[0,.033,hide]],48)
+    label(b,finish(0xd6dadf,.21,.54,.21),'ASTRA',0,0,.034,.014)
+  })
 }
 
 function driverMirror() {
@@ -864,7 +1101,7 @@ export function createCockpit() {
   object.name='Cockpit'
   const digits=new Int32Array(3)
   const roadLight=object.userData.roadLight=new T.Vector3()
-  const lights={digits:{value:digits},accent:{value:new T.Color()},driveMode:{value:4},grade:{value:0},
+  const lights={digits:{value:digits},gearSegments:{value:0},accent:{value:new T.Color()},driveMode:{value:4},grade:{value:0},
     coupeCabin:{value:false},upholsteryMap:{value:upholsteryGrain()},
     radioOn:{value:false},spectrum:{value:new Float32Array(20)},
     cabNight:night,cabWorld:{value:object.matrixWorld},roadLight:{value:roadLight},
@@ -917,6 +1154,9 @@ export function createCockpit() {
         kits[variant]={...panelKit(style),cover:wheel.geometry(),material:surface}
       }
       const kit=kits[variant]
+      if(variant<2){
+        for(const geometry of [kit.panel,kit.cover])geometry.setDrawRange(...geometry.userData.trimRanges[variant])
+      }
       panel.geometry=kit.panel
       cover.geometry=kit.cover
       panel.material=cover.material=dials.material=speedometer.material=kit.material
@@ -944,6 +1184,7 @@ export function createCockpit() {
     const wheel=object.parent?.getObjectByName('Steering wheel')
     cover.rotation.z=wheel ? wheel.rotation.z : -steering*2.5/(1+.06*Math.abs(speed))
     gear=nextGear(variant,speed,gear)
+    lights.gearSegments.value=variant===0&&speed>=.1?segments[gear+1]:0
     const rpm=engineRPM(variant,speed,gear,time)
     dials.rotation.z=dialAngle(Math.min(1,rpm/(variant===2?5000:8000)))-pi/2
     speedometer.rotation.z=dialAngle(Math.min(1,mph/120))-pi/2
