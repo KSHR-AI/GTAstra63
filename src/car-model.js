@@ -839,13 +839,18 @@ function trunk(body,shape) {
 // and a narrow bright reflection of sky across the top. The ends wrap around
 // the rear quarters. Keep the rear lip low and taper its tips into the deck.
 function rearTrim(body) {
-  const corners=[[-.839,.071],[-.808,.029],[-.773,.008],[-.71,0],[0,0],[.71,0],
-    [.773,.008],[.808,.029],[.839,.071]]
-  body.patch(graphite,corners.map(([x,inset])=>[
+  const corners=[[-.879,.047],[-.825,.016],[-.773,.006],[-.71,0],[0,0],[.71,0],
+    [.773,.006],[.825,.016],[.879,.047]]
+  // Follow the quarter-panel edge under the bumper. Turn the apron
+  // inward here so its corner can't slice diagonally across the paint.
+  const end=s=>[[s*.78,.21,2.079],[s*.826,.205,2.093],[s*.851,.224,2.11],
+    [s*.868,.26,2.127],[s*.897,.403,2.154]]
+  const apron=corners.map(([x,inset])=>[
     [x*.89,.21,2.08],[x*.904,.201,2.153-inset],
     [x*.929,.217,2.193-inset],[x*.96,.257,2.207-inset],
     [x,.403,2.229-inset*.36]
-  ]),true)
+  ])
+  body.patch(graphite,[end(-1),...apron,end(1)],true)
   // Fold the apron under the plate with four short, tapered vanes.
   for(const x of [-.368,-.134,.134,.368]){
     const web=(dx,y,z)=>[x+dx,y,z]
@@ -1010,13 +1015,27 @@ function trafficFascia(body,shape,detail) {
 // Wrap the stamped bumper around the nose. A narrow upper return picks
 // up sky while the recess below the bright face remains in shadow.
 function coupeNose(body) {
-  const rails=[[-.889,.184],[-.859,.084],[-.834,.039],[-.794,.016],[-.68,.006],
-    [0,0],[.68,.006],[.794,.016],[.834,.039],[.859,.084],[.889,.184]]
-  const band=(mat,profile)=>body.patch(mat,rails.map(([x,t])=>profile.map(([h,d])=>
-    [x*(1-.72*d),h,-2.27+t+d])))
-  band(chrome,[[.362,.086],[.369,.018],[.378,.004],[.403,0],[.433,.003],[.445,.015],[.449,.088]])
-  band(rubber,[[.38,.002],[.393,-.001]])
-  band(trim,[[.218,.107],[.224,.009],[.239,.002],[.258,.014],[.264,.068]])
+  // Sweep the face, then turn its depth axis into the side panel.
+  // The last section rolls back over a rubber end cap instead of
+  // disappearing into the fender at a different length on every ridge.
+  const rails=[[0,0,0],[.68,.006,.03],[.79,.02,.29],[.848,.054,.77],
+    [.875,.115,1.23],[.894,.173,1.32],[.904,.213,pi/2]]
+  const [edge,depth]=rails.at(-1)
+  const band=(mat,profile,center,seal=false)=>{
+    for(const s of [-1,1]){
+      const rows=rails.map(([x,t,a])=>profile.map(([h,d])=>
+        [s*(x-d*Math.sin(a)),h,-2.27+t+d*Math.cos(a)]))
+      const end=(inset,length,scale)=>profile.map(([h,d])=>
+        [s*(edge-inset-d),center+(h-center)*scale,-2.27+depth+length])
+      const lip=end(.009,.014,.87)
+      body.patch(mat,[...rows,end(.002,.009,.97),lip],s<0)
+      if(seal)body.patch(rubber,[lip,end(.012,.022,.94),end(.063,.024,.66)],s<0)
+    }
+  }
+  band(chrome,[[.362,.086],[.369,.018],[.378,.004],[.403,0],[.433,.003],
+    [.445,.015],[.449,.088]],.405,true)
+  band(rubber,[[.38,.002],[.393,-.001]],.405)
+  band(trim,[[.218,.107],[.224,.009],[.239,.002],[.258,.014],[.264,.068]],.241,true)
   body.box(black,0,.32,-2.173,1.613,.162,.079,.014)
   // Lower cooling slot, inset from the chrome and the chin spoiler.
   for(const y of [.278,.31,.342]){
@@ -1202,7 +1221,16 @@ export function bodywork(variant,detail,hero=false) {
   const doors=new Map(),windows=new Map(),steering=new Part()
   const shape=profile(variant,hero && variant===0)
   if(detail){
-    body.box(black,0,.399,-1.469,1.366,shape.coupe ? .494 : .374,1.31)
+    if(shape.coupe){
+      // Tuck the leading edge of the undertray behind the chin.
+      const tray=x=>[[x,.646,-2.124],[x,.233,-2.124],[x,.163,-1.82],
+        [x,.152,-.814],[x,.646,-.814],[x,.646,-2.124]]
+      const left=tray(-.683),right=tray(.683)
+      body.patch(black,[right,left])
+      for(const side of [left,right]){
+        body.patch(black,[[side[0],side[1]],[side[4],side[2]],[side[4],side[3]]],side===right)
+      }
+    }else body.box(black,0,.399,-1.469,1.366,.374,1.31)
     body.box(black,0,.431,1.469,1.366,.43,1.31)
     body.box(black,0,.196,0,1.46,.074,1.92)
   }else body.box(black,0,.405,0,1.366,.5,4.23)
