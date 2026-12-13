@@ -15,7 +15,7 @@ const turn = (a, b) => Math.atan2(Math.sin(b-a), Math.cos(b-a))
 export function followCamera(camera) {
   const focus = new Vector3(), back = new Vector3(), test = new Vector3()
   let initialized = false, opening, offset, grade, distance, boom, fov, elevation
-  let shoulder, eye, view, prevYaw, atEye=false
+  let shoulder, tuck, eye, view, prevYaw, atEye=false
   let post, orbit = 0, walkOut = 0
   function reset(atCrest = false) {
     initialized = false
@@ -48,6 +48,39 @@ export function followCamera(camera) {
     }
     post = next
     return target
+  }
+  // The walker can clear a post while the offset shoulder passes through it.
+  // Slide both ends of the boom inboard, keeping the same heading and pitch.
+  function shoulderInset(x,z,heading,angle) {
+    const s = Math.sin(heading), c = Math.cos(heading)
+    const start = .24*Math.cos(angle), reach = distance*Math.cos(angle)
+    // Leave a little more than the .22 m probe radius for the trunk silhouette.
+    const clearance = .42
+    let inset = 0
+    for (const prop of obstaclesNear(x,z,reach+2)) {
+      if (prop.halfZ || prop.radius > .4 || prop.z <= -285) continue
+      const dx = prop.x-x, dz = prop.z-z
+      const along = dz*c-dx*s, gap = dx*c+dz*s-prop.radius
+      if (gap <= .22 || gap >= shoulder+clearance) continue
+      if (prop.top < focus.y+clamp(along,0,reach)*Math.tan(angle)-.08) continue
+      // Ease in before either end reaches the post, even in reverse.
+      const end = Math.max(start-along,along-reach)-prop.radius
+      const weight = (1-smoothstep(end,.22,1.1))*smoothstep(gap,.22,.4)
+      inset = Math.max(inset,weight*Math.min(shoulder,shoulder+clearance-gap))
+    }
+    return inset
+  }
+  function boomLimit(x,tram) {
+    for (let d = .24; d <= distance + .18; d += .18) {
+      test.copy(focus).addScaledVector(back, Math.min(distance,d))
+      // Once the walker is outside, the closing leaf occupies the aperture
+      // behind them. Keep the boom on the sidewalk through the entire swing.
+      const doorway=x<cafeX && test.x>cafeX-.27 && Math.abs(test.z-cafeZ)<1.22 || palomaThreshold(test.x,test.z)
+      if (test.z > -285 && (doorway||wall(test.x,test.z,.22,0,test.y-.08)||blocksTram(tram,test,.18))) {
+        return Math.max(.22,d-.2)
+      }
+    }
+    return distance
   }
   function follow({dt, player, ride, transfer, tram, yaw, pitch, speed, aiming, reduced, turning}) {
     const car = transfer?.car || ride
@@ -126,19 +159,23 @@ export function followCamera(camera) {
       camera.fov = lens
       camera.updateProjectionMatrix()
     }
-    // Retraction is immediate on obstruction. Ease back out when a wall
-    // clears, and raise the lens over the roof if backed up to a building.
-    let limit = distance
-    for (let d = .24; d <= distance + .18; d += .18) {
-      test.copy(focus).addScaledVector(back, Math.min(distance,d))
-      // Once the walker is outside, the closing leaf occupies the aperture
-      // behind them. Keep the boom on the sidewalk through the entire swing.
-      const doorway=x<cafeX && test.x>cafeX-.27 && Math.abs(test.z-cafeZ)<1.22 || palomaThreshold(test.x,test.z)
-      if (test.z > -285 && (doorway||wall(test.x,test.z,.22,0,test.y-.08)||blocksTram(tram,test,.18))) {
-        limit = Math.max(.22,d-.2)
-        break
+    // Limit sideways motion during a quick turn. The full boom still has
+    // to pass the same wall, doorway and tram checks as the normal view.
+    const inset = !car && !indoor && !aiming ? shoulderInset(x,z,heading,angle) : 0
+    tuck = initialized && !car && !indoor ? clamp(inset,tuck-8*dt,tuck+8*dt) : inset
+    let limit
+    if (tuck) {
+      const sx = focus.x, sz = focus.z
+      focus.x -= Math.cos(heading)*tuck
+      focus.z -= Math.sin(heading)*tuck
+      limit = boomLimit(x,tram)
+      if (limit < distance) {
+        focus.x = sx
+        focus.z = sz
+        limit = boomLimit(x,tram)
       }
-    }
+    } else limit = boomLimit(x,tram)
+    // Retract immediately and ease back out when a wall clears.
     boom = Math.min(limit,follow(boom,limit,6))
     const position = camera.position.copy(focus).addScaledVector(back, Math.max(.22,boom))
     position.y = Math.max(position.y, ground(position.x,position.z)+.41)

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {PerspectiveCamera,Vector3} from 'three'
 import {followCamera} from '../src/follow-camera.js'
+import {createOnFoot,pace,walkRadius} from '../src/on-foot.js'
 import {record,resetObstacles} from '../src/obstacles.js'
 import {ground,wall} from '../src/world.js'
 
@@ -195,4 +196,72 @@ test('the reverse orbit leaves clear views alone and still retracts for a cable 
   tracker.reset()
   step({speed:6,tram:null})
   assert.ok(Math.abs(camera.position.x)<1e-6 && camera.position.z<80)
+})
+
+test('walking past a trunk keeps the street and the full walker in view in either direction',t=>{
+  t.after(resetObstacles)
+  const x=-11.6,z=402,dt=1/60
+  record(x,z,.27,0,ground(x,z)+3.744)
+  for(const side of [-1,1])for(const lateral of [.68,.9,1.15])for(const gait of ['walk','run','sprint']){
+    for(const f of [1,-1])for(const reduced of [false,true]){
+      const {camera,tracker,player,step}=crest()
+      const yaw=side===1?Math.PI:0
+      const start=z+side*(f===1?-2:7)
+      const p=player.position.copy(position(x+side*lateral,start))
+      player.userData={}
+      player.rotation={}
+      const walker=createOnFoot(player,ground,p=>wall(p.x,p.z,walkRadius))
+      tracker.reset()
+      step({yaw,reduced})
+      const previous=camera.position.clone()
+      const input={yaw,f,r:0,walk:gait==='walk',sprint:gait==='sprint'}
+      for(let i=0;i<10/(pace[gait]*dt);i++){
+        step({speed:walker.step(dt,input)})
+        const lens=camera.position
+        assert.ok(previous.distanceTo(lens)<.23,'camera snapped')
+        previous.copy(lens)
+        assert.ok(!wall(lens.x,lens.z,.22),'lens entered the trunk')
+        assert.ok(Math.abs(lens.z-p.z)>3.8,'boom collapsed')
+        const feet=p.clone().project(camera)
+        const head=p.clone().add(new Vector3(0,1.83,0)).project(camera)
+        assert.ok(feet.y>-.9 && head.y<.9 && head.y-feet.y>.7)
+        assert.ok(Math.abs(camera.getWorldDirection(new Vector3()).y)<.22)
+      }
+      assert.ok(side*f*(p.z-start)>9,'walker stopped')
+    }
+  }
+})
+
+test('a stationary shoulder clears a post only when the entire shifted boom fits',t=>{
+  t.after(resetObstacles)
+  const {camera,tracker,player,step}=crest()
+  player.position.copy(position(0,50))
+  record(.69,52,.21)
+  tracker.reset()
+  step()
+  const settled=camera.position.clone()
+  assert.ok(settled.z>53.8 && settled.x<.2)
+  step({},120)
+  assert.ok(camera.position.distanceTo(settled)<1e-8)
+  // A second post blocks the inward path. The original sweep must retract.
+  record(0,53,.21)
+  step()
+  assert.ok(camera.position.z<51.6 && !wall(camera.position.x,camera.position.z,.22))
+  tracker.reset()
+  step({yaw:Math.PI})
+  assert.ok(Math.abs(camera.position.x+.69)<1e-6 && camera.position.z<46.2)
+})
+
+test('a post ahead cannot push an otherwise clear lens into a building corner',t=>{
+  t.after(resetObstacles)
+  const {camera,tracker,player,step}=crest()
+  player.position.copy(position(-14.08,373.2))
+  tracker.reset()
+  step()
+  const clear=camera.position.clone()
+  assert.ok(clear.z>377 && wall(-14.08,clear.z,.22))
+  record(-13.53,373.02,.14)
+  tracker.reset()
+  step()
+  assert.ok(camera.position.distanceTo(clear)<1e-8)
 })
