@@ -4,6 +4,7 @@ import {applyPanelDamage} from './panel-damage.js'
 import {vehicleName} from './vehicle-directory.js'
 import {stoppedForExit} from './vehicle-motion.js'
 import {motorworks,handling,inBay,lacquers,rims,motorworksPin} from './motorworks.js'
+import {deskPad} from './motorworks-pad.js'
 import {shop} from './motorworks-shop.js'
 import './motorworks.css'
 
@@ -57,7 +58,7 @@ export function serviceDesk({scene,camera,cars,city,setDamage,state,pause,intera
     <output role="status"></output><div class="motorKeys"></div>`
   document.body.append(hint,panel)
   const el=q=>panel.querySelector(q)
-  let current,row,paint,rim,repair,previewRepair,reverse,dirty,message='',until=0
+  let readPad,usingPad,current,row,paint,rim,repair,previewRepair,reverse,dirty,message='',until=0
   const flash=text=>{message=text;until=state().time+3}
   function option(s){
     if(s.blocked)return
@@ -140,8 +141,11 @@ export function serviceDesk({scene,camera,cars,city,setDamage,state,pause,intera
     })
     el('output').textContent=service?'Preview only · lacquer $45 / wheels $20':
       'Taking this car alerts patrols. Use your usual enter control for a regular ride.'
-    el('.motorKeys').textContent=state().pad?'D-pad  Select    A  Confirm    B  Back':'↑ ↓  Select    ← →  Try    Enter  Confirm    Esc  Back'
     focus()
+  }
+  function controls(pad){
+    usingPad=!!pad
+    el('.motorKeys').textContent=usingPad?'D-pad  Select    A  Confirm    B  Back':'↑ ↓  Select    ← →  Try    Enter  Confirm    Esc  Back'
   }
   function focus(){
     const list=el('.motorChoices')
@@ -151,11 +155,13 @@ export function serviceDesk({scene,camera,cars,city,setDamage,state,pause,intera
     list.children[row].scrollIntoView({block:'nearest'})
   }
   function open(){
-    const next=option(state())
+    const s=state(),next=option(s)
     if(!next||next.mode==='brake')return false
     if(!canOpenDoor(next.car)&&next.mode!=='service')return flash('Door blocked · wait for space')
     if(next.mode==='retrieve')return transfer('retrieve',next.car)
     current=next
+    controls(s.pad)
+    readPad=deskPad(usingPad)
     row=0
     ;[paint,rim]=garage.finish(next.car)
     previewRepair=repair=reverse=false
@@ -248,7 +254,11 @@ export function serviceDesk({scene,camera,cars,city,setDamage,state,pause,intera
   return {garage,open,update,close,render,complete,get active(){return !!current},
     available:()=>{const next=option(state());return next&&next.mode!=='brake'},
     key:code=>command(keys[code]),
-    pad:pad=>command(pad?.cancel||pad?.pause?'back':pad?.jump?'ok':['up','down','left','right'].find(k=>pad?.[k])),
+    pad(pad){
+      if(!current)return
+      if(!!pad!==usingPad)controls(pad)
+      command(readPad(pad))
+    },
     load(){
       garage.restore(city.read('garage'))
       message=''
