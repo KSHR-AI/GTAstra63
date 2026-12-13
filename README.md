@@ -156,7 +156,9 @@ Use `/?replay=drive&quality=max` or `/?replay=drive&quality=air` to run the same
 
 Choose [Wharf round trip](http://127.0.0.1:4173/?replay=wharf&quality=max&reference) for a two-minute automatic drive down to the pier, a walk to the wagon, the climb back up Hyde and a return to the starting point on foot. Both presets use the same controls. The script checks the route and transfers, and can cross red lights on the descent. Stepped runs are diagnostics only.
 
-The checker also launches a [90-second loop](http://127.0.0.1:4173/?replay=corner&quality=max&reference) around the starting block, a 30-minute session with live controls and [rendering diagnostics](docs/render-cost.md). Use the loop to inspect the walk around the coupe, door transfer, hill turn, parking and return to the sidewalk. Compare matching routes and builds separately.
+For the live city, open **Astra Performance.html → Diagnostics → After Hours** and choose **Air** or **Max**. Play normally, then choose **Esc or Menu → Stop measurement → Download JSON**. Open the file in the companion to review callback gaps. Only this opt-in session measures After Hours. Saving a trip is separate.
+
+The checker also launches a [90-second loop](http://127.0.0.1:4173/?replay=corner&quality=max&reference) around the starting block, a 30-minute session with core controls and After Hours activities disabled, and [rendering diagnostics](docs/render-cost.md). Use the loop to inspect the walk around the coupe, door transfer, hill turn, parking and return to the sidewalk. Compare matching routes and builds separately.
 
 Use **Startup and first input** to compare a cold launch with a warm one. **Wharf memory check** repeats the full route ten times without reloading. Download the JSON and open it in the checker to compare tracked WebGL storage, geometry, textures and programs after each return. Both checks run locally. See [startup and memory](docs/benchmark.md#check-startup-and-memory) for the procedure and measurement limits.
 

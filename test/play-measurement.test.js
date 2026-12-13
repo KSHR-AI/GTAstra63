@@ -57,7 +57,8 @@ test('only focused gameplay counts and every stop detaches the sampler and its l
   globalThis.window=new EventTarget()
   globalThis.document=Object.assign(new EventTarget(),{
     hidden:false,hasFocus:()=>focused,
-    querySelector:()=>({after(){}}),
+    // The overwrite prompt has its own actions before the main pause options.
+    querySelector:selector=>selector==='#pauseOptions .actions'?{after(){}}:null,
     createElement:()=>({setAttribute(){},append(s,b){status=s;stop=b}})
   })
   t.after(()=>{delete globalThis.window;delete globalThis.document})

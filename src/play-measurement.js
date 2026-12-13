@@ -74,7 +74,7 @@ export function measurePlay({build,gl,graphics,button,activities,playing,play,de
   const status=document.createElement('small'), stop=document.createElement('button')
   status.setAttribute('role','status')
   controls.append(status,stop)
-  document.querySelector('#settings .actions').after(controls)
+  document.querySelector('#pauseOptions .actions').after(controls)
   let sample,ready=false,ended=false
 
   function interrupt(){

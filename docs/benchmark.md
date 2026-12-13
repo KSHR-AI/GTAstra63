@@ -28,7 +28,9 @@ Open the same production build in a foreground tab on both machines. Add one of 
 | `?record&quality=air&startup=warm` | Repeat without clearing the cache |
 | `?replay=wharf&reference&quality=air&loops=10&profile` | Ten complete round trips in the same tab, about 20 minutes |
 | `?record&quality=air` | 60 seconds of your own play. Substitute `max` as needed. |
-| `?record&long&quality=max` | 30 minutes of live play for a sustained test |
+| `?record&long&quality=max` | 30 minutes of core play with After Hours activities disabled |
+| `?measure=after-hours&quality=max` | Live After Hours callback timing, diagnostic only |
+| `?measure=after-hours&quality=air` | The same diagnostic with Air graphics |
 | `?replay=drive&smoke` | Eight seconds through entry, reverse, steering and braking |
 | `?replay=drive&step` | Accelerated simulation for checking the route |
 
@@ -39,6 +41,12 @@ Performance recordings and replays start on a clear afternoon and ignore your sa
 Compare runs with matching weather and lighting. The offline companion groups reports by these conditions. Both the JSON and command-line results include `weather` and `light`. For older reports the checker uses `capabilities.light` when available and assumes clear weather and afternoon lighting for missing fields. Conflicting values make a report incomplete.
 
 Moving skies are diagnostics. For `light=cycle` and `weather=coast`, the JSON includes a `sky` object with the initial `hour` (decimal hours) or `front` (seconds), or both, and the common `rate` (0, 1, 4 or 12). The offline checker groups runs by all three values. Missing or out-of-range settings make a dynamic report incomplete. Recordings use the simulation clock, so compare locations at matching steps. Hold with `rate=0` to examine a single sky during motion. In stepped capture mode, `canvas.reviewSky()` returns the conditions at the current frame.
+
+## Check After Hours in live play
+
+Open **Diagnostics → After Hours** in the offline companion or use a measurement link above. For a pickup, choose Night, enter the gold coupe and offer a lift when the passenger door clears. Pause with **Esc** or **Menu**, select **Stop measurement**, then **Download JSON**. Open the file in the companion. The summary stays local and contains no route trace, inputs or save data.
+
+The diagnostic measures gaps between active animation callbacks. It skips loading, pause and unfocused time. Resize, a graphics profile change, graphics context loss or 262,144 intervals stops collection. Download before closing the tab. Activity rows can overlap. Night and Coast refer to the selected presets. The summary has no reference grade and cannot establish display frame rates.
 
 ## Run a comparison
 
