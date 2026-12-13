@@ -1,13 +1,11 @@
-import {Float32BufferAttribute,LatheGeometry,Vector2,Vector3,Mesh,SphereGeometry,MeshStandardMaterial,MathUtils} from 'three'
+import {Vector3,MathUtils} from 'three'
 import {ground,wall} from './world.js'
-import {person} from './person.js'
-import {installCrowdRenderer} from './crowd-renderer.js'
+import {makeActor,wave} from './rider.js'
 import {passage,beginTransfer,stepTransfer} from './driving.js'
 import {clearance} from './traffic.js'
 import {stoppedForExit} from './vehicle-motion.js'
 import {directions,instruction} from './navigation.js'
 import {night} from './daylight.js'
-import {installInversion} from './hyde-inversion.js'
 import {sound} from './audio.js'
 
 const {clamp,smoothstep}=MathUtils
@@ -44,74 +42,6 @@ const styles=['rough','smooth','scenic',null]
 export function validate(data){
   return data===null||!!data&&Object.getPrototypeOf(data)===Object.prototype&&
     Object.keys(data).length===3&&data.v===1&&styles.includes(data.moth)&&styles.includes(data.crumb)
-}
-
-function makeActor(local,scene){
-  const body=person(local.id)
-  // Batch the rig before attaching the cap and recorder as separate materials.
-  const batch=installCrowdRenderer([],body)
-  function range(distance2){
-    body.userData.setRange(distance2)
-    batch()
-  }
-  body.userData.ground=ground
-  const joint=name=>body.getObjectByName(name)
-  const head=joint('head')
-  // Roll the cuff above the brows, with a dark bound edge and a knitted rib.
-  const rings=[[.108,.175],[.138,.166],[.148,.172],[.15,.179],[.15,.186],
-    [.149,.189],[.149,.212],[.144,.219],[.137,.22],[.136,.25],
-    [.126,.278],[.109,.301],[.081,.318],[.041,.329],[0,.333]]
-  const geometry=new LatheGeometry(rings.map(r=>new Vector2(...r)),96)
-  const points=geometry.attributes.position
-  const colors=[]
-  for(let i=0;i<points.count;i++){
-    const row=i%rings.length
-    const rib=Math.floor(i/rings.length)%2
-    const tint=row<2?.26:row===4?.1:row===8?.36:rib?.72:1
-    colors.push(tint,tint,tint)
-    points.setY(i,points.getY(i)-points.getZ(i)*.105)
-  }
-  geometry.setAttribute('color',new Float32BufferAttribute(colors,3))
-  geometry.computeVertexNormals()
-  const wool=new MeshStandardMaterial({color:local.cap,vertexColors:true,
-    emissive:local.cap,emissiveIntensity:.085,roughness:1})
-  const hat=new Mesh(geometry,wool)
-  hat.scale.z=1.12
-  head.add(hat)
-  const arms=[-1,1].map(s=>({s,arm:joint('arm'+s),fore:joint('fore'+s)}))
-  // Moth carries a little tape recorder, with a foam windscreen and tally light.
-  if(local.id===3){
-    const mic=new Mesh(new SphereGeometry(.063,12,8),new MeshStandardMaterial({color:0x403b45}))
-    mic.position.set(.042,-.44,-.027)
-    const lamp=new Mesh(new SphereGeometry(.014,8,5),
-      new MeshStandardMaterial({emissive:0xff4a24,emissiveIntensity:2}))
-    lamp.position.set(-.018,.016,-.057)
-    mic.add(lamp)
-    arms[0].fore.add(mic)
-  }
-  installInversion(scene,body)
-  return {body,head,arms,range}
-}
-
-function wave(actor,p,time,reduced){
-  const {body,arms,head}=actor
-  body.rotation.set(0,Math.atan2(body.position.x-p.x,body.position.z-p.z),0)
-  body.userData.animate(time)
-  const {arm,fore}=arms[1]
-  const beat=reduced?0:Math.sin(time*5)
-  arm.rotation.set(.25,0,2.36+.14*beat)
-  fore.rotation.set(.34,0,.65+.32*beat)
-  head.rotation.x=.08+.04*beat
-}
-
-function lap(actor,weight,look){
-  for(const {s,arm,fore} of actor.arms){
-    arm.rotation.x+=(.18-arm.rotation.x)*weight
-    arm.rotation.y*=1-weight
-    arm.rotation.z+=(s*.13-arm.rotation.z)*weight
-    fore.rotation.set(1.21*weight+fore.rotation.x*(1-weight),0,-s*.48*weight)
-  }
-  actor.head.rotation.y+=look*.62*weight
 }
 
 // Use the car's own hinge, grip, sill and suspension. Both seat lookups
@@ -334,7 +264,7 @@ export function nightFares(scene,cars,tram,city=null,draw=cuePanel(),responders=
     body.position.y-=.48*body.scale.y
     body.quaternion.identity()
     body.userData.animate(time,0,false,false,0,1)
-    lap(actor,1,smoothstep(until-time,0,.65))
+    actor.lap(time,1,smoothstep(until-time,0,.65),reduced)
   }
   function transfer(dt,time,speed,observer){
     const enter=state==='boarding'
@@ -350,7 +280,7 @@ export function nightFares(scene,cars,tram,city=null,draw=cuePanel(),responders=
         body.userData.animate(time)
         return
       }
-      body.rotation.set(0,Math.atan2(p.x-curb.x,p.z-curb.z),0)
+      actor.turnTo(Math.atan2(p.x-curb.x,p.z-curb.z),time)
       p.copy(next)
       p.y=ground(p.x,p.z)+.02
       body.userData.animate(time,1.95)
@@ -375,8 +305,7 @@ export function nightFares(scene,cars,tram,city=null,draw=cuePanel(),responders=
     }
     actor.range(body.position.distanceToSquared(car.p))
     const done=stepTransfer(action,body,dt,time)
-    const progress=action.contact.progress
-    if(progress>.86)lap(actor,smoothstep(progress,.86,1),0)
+    actor.transfer(time,action.contact.progress,enter,action.elapsed,reduced)
     if(!enter&&action.elapsed>=action.duration-action.walk){
       sound('close')
       finish(time)
@@ -458,7 +387,7 @@ export function nightFares(scene,cars,tram,city=null,draw=cuePanel(),responders=
       else{
         elapsed+=dt
         actor.body.userData.animate(time)
-        actor.body.rotation.set(0,local.rest?-1.15:1.15,0)
+        actor.turnTo(local.rest?-1.15:1.15,time)
         if(!local.rest){
           const raise=smoothstep(elapsed,0,.55)*(1-smoothstep(elapsed,3.4,4))
           actor.arms[0].arm.rotation.x+=raise*.85
