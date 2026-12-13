@@ -50,6 +50,9 @@ export function validCity(data,tick){
      !record(data.rep,(name,n)=>districts.includes(name)&&whole(n,100,-100))||
      !record(data.last,(key,t)=>[...kinds,'purchase'].includes(key)&&whole(t,tick))||
      !record(data.modules,validModule)||!Array.isArray(data.riders)||data.riders.length>16)return false
+  const pulse=data.modules.pulse
+  if(pulse&&(pulse.v!==1||Object.keys(pulse).length!==2||data.last['pulse-burst']===undefined||
+     !whole(pulse.release,tick,data.last['pulse-burst'])))return false
   let last=-1
   const ids=new Set()
   for(const r of data.riders){

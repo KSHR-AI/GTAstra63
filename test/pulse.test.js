@@ -150,3 +150,37 @@ test('custom O has an unassignable fallback and RT edges leave continuous drivin
   assert.ok(!held.pulse&&!held.right)
   assert.equal(held.throttle,.9)
 })
+
+test('a stowed lantern uses the last release across reloads, even between two onsets',()=>{
+  function run(reload){
+    const {pulse,events,s}=street()
+    const burst=t=>{pulse.press();pulse.step(t/60,0,false)}
+    pulse.toggle()
+    burst(2748)
+    for(let t=2749;t<=2964;t++){
+      if(t===2856||t===2964)pulse.press()
+      pulse.step(t/60,0,false)
+    }
+    pulse.stop()
+    const saved=pulse.snapshot()
+    assert.deepEqual(saved,{v:1,release:2964})
+    if(reload)pulse.restore(JSON.parse(JSON.stringify(saved)),2748)
+    assert.equal(s.active,false)
+    pulse.toggle()
+    assert.equal(s.score,0)
+    burst(3018)
+    assert.equal(events.length,1)
+    pulse.stop()
+    pulse.toggle()
+    burst(3198)
+    assert.equal(events.length,2)
+    pulse.restore(null,3198)
+    pulse.toggle()
+    burst(3199)
+    assert.equal(events.length,2)
+    pulse.restore()
+    assert.equal(pulse.snapshot(),null)
+    return events
+  }
+  assert.deepEqual(run(true),run(false))
+})

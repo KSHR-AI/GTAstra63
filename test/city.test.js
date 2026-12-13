@@ -303,3 +303,25 @@ test('a returning Juniper trip releases a favorite moved outside the old solid l
   assert.deepEqual(back.city.modules.garage,{...garage,stored:null})
   assert.deepEqual(afterHoursSave(85).data.city.modules.garage,garage)
 })
+
+test('stowed Pulse retains the quiet interval on manual and live restart paths',t=>{
+  storage(t)
+  const state=trip(),initial=snapshot(state)
+  state.time=2981/60
+  const city=createCity({now:()=>2748,vehicleCount:85,
+    modules:{pulse:{snapshot:()=>({v:1,release:2964})}}})
+  assert.ok(city.emit({kind:'pulse-burst',intensity:.45,tick:2748,x:0,z:74}))
+  state.city=city.snapshot()
+  assert.ok(writeAfterHours(state))
+  assert.ok(stageRestart(state,'old'))
+  for(const save of [afterHoursSave(85,initial).data,resumeRestart(85,'new',initial)]){
+    assert.deepEqual(save.city.modules.pulse,{v:1,release:2964})
+    assert.equal(save.city.last['pulse-burst'],2748)
+    for(const release of [-1,2747,2964.5,2982,null]){
+      save.city.modules.pulse.release=release
+      assert.equal(validCity(save.city,2981),false)
+    }
+    delete save.city.modules.pulse
+    assert.ok(validCity(save.city,2981))
+  }
+})

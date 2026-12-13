@@ -334,7 +334,7 @@ function restore(data,restartTrip=false){
  }
  if(city&&!city.restore(data.city,Math.round(data.time*60)))return false
  local?.clear()
- pulse?.restore()
+ pulse?.restore(city.read('pulse'),data.city?.last['pulse-burst'])
  awaitingPassenger=false
  leaveStand()
  leaveCinema()
@@ -427,6 +427,7 @@ if(desk)modules.garage={validate:validateGarage,snapshot:desk.garage.snapshot,
  damaged:id=>!!cars[id]?.damage?.length}
 const local=city?cityPanel(city,menu,()=>time):null
 const pulse=city?createPulse({scene,player,camera,ground,wall,sound,onIncident:city.emit}):null
+if(pulse)modules.pulse={snapshot:pulse.snapshot}
 const showPulse=pulse?pulsePanel(menu):null
 const pulseAvailable=()=>!!pulse&&!ride&&!transfer&&!tram.riding&&!journey.crossing&&!cinema.active&&!scope.active
 function selectPulse(){

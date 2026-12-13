@@ -142,7 +142,10 @@ export function createPulse({scene,player,camera,ground,wall,sound,onIncident,dr
   }
   return {state,toggle,stop,press,step,
     interrupt(){queued=false},
-    restore(){stop();lastBurst=-Infinity},
+    // A continuous demonstration has one city onset but many releases.
+    // Keep only the release clock, never the lantern, score or pending input.
+    snapshot(){return Number.isFinite(lastBurst)?{v:1,release:lastBurst}:null},
+    restore(data,onset){stop();lastBurst=data?.release??onset??-Infinity},
     paint(time,reduced){if(state.active)art.paint(state,time,reduced)}
   }
 }
