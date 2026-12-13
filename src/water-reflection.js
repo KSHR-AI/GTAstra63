@@ -160,6 +160,7 @@ export function shoreline(scene){
   const {view,matrix,sync}=waterCamera()
   const clear=new Color()
   let target, last=-Infinity
+  function release(){target?.dispose()}
   function reset(){last=-Infinity}
   return function capture(renderer,camera,force=false){
     const {graphics,seconds:now}=scene.userData
@@ -192,6 +193,7 @@ export function shoreline(scene){
       })
       target.texture.name='Bay reflection'
       waterImage.value=target.texture
+      renderer.domElement.addEventListener('webglcontextlost',release)
       renderer.domElement.addEventListener('webglcontextrestored',reset)
       for(const mesh of scene.children)if(mesh.userData.bayReflection)mesh.layers.enable(layer)
     }else target.setSize(width,height)

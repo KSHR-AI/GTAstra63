@@ -84,6 +84,12 @@ test('a moving coupe captures one face at a time and blends only complete maps',
   reflect(cars[0])
   assert.equal(streetPrevious.value,null)
   assert.equal(streetBlend.value,1)
+  const disposed=[]
+  for(const target of new Set(frames.map(frame=>frame.target))){
+    target.addEventListener('dispose',()=>disposed.push(target))
+  }
+  renderer.domElement.dispatchEvent(new Event('webglcontextlost'))
+  assert.equal(new Set(disposed).size,2)
   renderer.domElement.dispatchEvent(new Event('webglcontextrestored'))
   assert.equal(streetMap.value,null)
   reflect(cars[0])

@@ -21,6 +21,7 @@ export function rearView(mirror) {
       mirror.material.map=target.texture
       mirror.material.toneMapped=true
       mirror.material.needsUpdate=true
+      renderer.domElement.addEventListener('webglcontextlost',()=>target.dispose())
       renderer.domElement.addEventListener('webglcontextrestored',reset)
     }else target.setSize(12*scale,7*scale)
     mirror.getWorldPosition(lens.position)

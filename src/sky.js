@@ -44,7 +44,7 @@ function cloudField(){
 }
 
 // Single source for direct light, cloud rims, reflections and water glints.
-export function atmosphere(scene){
+export function atmosphere(scene,canvas){
  const noon = new URLSearchParams(globalThis.location?.search).get('light') === 'noon'
  // Raking light clears the ridge and passes through the west palm crown
  // before reaching the line of parked cars on the east side of Hyde.
@@ -69,6 +69,7 @@ export function atmosphere(scene){
  scene.add(fill)
  const sun = new T.DirectionalLight(noon ? 0xfff2e0 : 0xffd39f, noon ? 2.85 : 6.12)
  sun.castShadow = true
+ canvas?.addEventListener('webglcontextlost',()=>sun.shadow.dispose())
  const extent = 44
  Object.assign(sun.shadow.camera,{left:-extent,right:extent,top:extent,bottom:-extent,near:1,far:210})
  sun.shadow.camera.updateProjectionMatrix()

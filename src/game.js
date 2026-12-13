@@ -132,7 +132,7 @@ const daylight=setupDaylight(params,scripted||recording)
 const weather=setupWeather(scene,params,scripted||recording)
 const skyControls=skyPanel(daylight,weather,params,scripted||recording)
 syncCharacterWeather(weather)
-const light=atmosphere(scene)
+const light=atmosphere(scene,canvas)
 const freeRoam=!scripted&&!recording
 world(scene,freeRoam)
 if(freeRoam)landmarks.push(motorworksWaypoint)
@@ -871,9 +871,15 @@ onmousemove=e=>{
   look(e.movementX,e.movementY)
  }
 }
+let finish,reviewLens
+// Three installs fresh disposal listeners when a restored context first uses
+// a target. Release the old pass and each reflection/shadow allocation on
+// loss, while WebGL ignores deletes and Three can still detach its listeners.
 canvas.addEventListener('webglcontextlost',e=>{
  e.preventDefault()
  lost=true
+ finish?.release()
+ finish=undefined
  desk?.close()
  clearInput()
  const notice=document.createElement('div')
@@ -1038,7 +1044,6 @@ function update(dt){
  showAim=aiming
  session?.afterStep({ride,transfer,speed,yaw,pitch,steering,tram,slide})
 }
-let finish,reviewLens
 districtLight(scene)
 cullCars(scene,camera,cars)
 const reflect=streetReflections(renderer,scene,camera,cars)

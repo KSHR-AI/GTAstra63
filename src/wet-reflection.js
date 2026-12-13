@@ -179,6 +179,10 @@ export function wetReflections(scene){
     if(!rig.sync(camera,pavementFocus))return reset()
     place??=neighborhood(scene)
     if(!listening){
+      renderer.domElement.addEventListener('webglcontextlost',()=>{
+        target?.dispose()
+        place?.dispose()
+      })
       renderer.domElement.addEventListener('webglcontextrestored',reset)
       listening=true
     }
