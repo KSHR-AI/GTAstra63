@@ -1,5 +1,6 @@
 import { MathUtils, Vector3 } from 'three'
 import { blocksTram } from './cable-line.js'
+import { chaseMotion } from './chase-motion.js'
 import { followGrade } from './driving.js'
 import { ground, wall } from './world.js'
 import { obstaclesNear } from './obstacles.js'
@@ -14,12 +15,14 @@ const turn = (a, b) => Math.atan2(Math.sin(b-a), Math.cos(b-a))
 // gameplay state so the opening composition can't steer a recorded walk.
 export function followCamera(camera) {
   const focus = new Vector3(), back = new Vector3(), test = new Vector3()
+  const chase = chaseMotion()
   const face = {depth:0}
   let lastX, lastZ, sideX, sideZ, edge, tracking, alongside = false
   let initialized = false, opening, offset, grade, distance, boom, fov, elevation
   let shoulder, tuck, eye, view, prevYaw, atEye=false
   let post, orbit = 0, walkOut = 0
   function reset(atCrest = false) {
+    chase.reset()
     alongside = false
     initialized = false
     atEye = false
@@ -192,7 +195,8 @@ export function followCamera(camera) {
     const motion = reduced ? 0 : 1
     const aspect = clamp(camera.aspect / (16 / 9), .48, 1)
     const follow = (value, target, rate = 6) => initialized ? damp(value,target,rate,dt) : target
-    const yawStep = Math.abs(turn(prevYaw ?? yaw, yaw))
+    const deltaYaw = turn(prevYaw ?? yaw, yaw)
+    const yawStep = Math.abs(deltaYaw)
     const look = turning || aiming || yawStep > .002
     // Keep the coupe in frame for the first few strides. Release the
     // composition by the distance walked, independent of walking speed.
@@ -211,15 +215,19 @@ export function followCamera(camera) {
     // Take the shorter arc around the actor without making manual look lag.
     if (!initialized) view = yaw
     else if (transfer) view += turn(view, yaw) * (1 - Math.exp(-dt * 4))
-    else view += turn(prevYaw, yaw) + turn(view, prevYaw) * (1 - Math.exp(-dt * 10))
+    else view += deltaYaw + turn(view, prevYaw) * (1 - Math.exp(-dt * 10))
     prevYaw = yaw
     const heading = view + offset
     const targetGrade = followGrade(focus,heading,seated > .5)
+    const active = ride && !transfer && !reduced && !aiming
+    if (active) chase.step(dt,ride,speed,targetGrade,deltaYaw,turn(yaw,ride.a ?? yaw),turning)
+    else chase.reset()
     grade = follow(grade, targetGrade * (reduced ? .35 : 1))
     // Start at standing eye level on the crest. Raise the camera as soon
     // as the player moves so the steep road ahead comes into view.
     elevation = follow(elevation, pitch - .062*crest, look ? 48 : 6)
-    const angle = clamp(elevation + grade * (.4 + seated * .4), -.65, .88)
+    const slope = clamp(elevation + grade * (.4 + seated * .4), -.65, .88)
+    const angle = clamp(slope + chase.lift, -.65, .88)
     eye = follow(eye, lerp(aiming ? 1.35 : 1.17+.126*crest, 1.22, seated))
     shoulder = follow(shoulder, (aiming ? .78 : .69+.085*crest) * (1-seated) * aspect, 8)
     focus.x += Math.cos(heading) * shoulder
@@ -233,7 +241,10 @@ export function followCamera(camera) {
     const swing = (reduced ? 1 : 1.8)*dt
     orbit = clamp(follow(orbit,avoid,12),orbit-swing,orbit+swing)
     if (!avoid && Math.abs(orbit) < .0001) orbit = 0
-    back.set(-Math.sin(heading+orbit)*Math.cos(angle), Math.sin(angle), Math.cos(heading+orbit)*Math.cos(angle))
+    // Orbit about the car's center so rear slip stays readable. The
+    // collision sweep below follows the full arc's current bearing.
+    const bearing = heading+orbit+chase.aim
+    back.set(-Math.sin(bearing)*Math.cos(angle), Math.sin(angle), Math.cos(bearing)*Math.cos(angle))
     const walkFov = aiming ? 50 : 50 - 5*crest + motion * (moving * 2 + smoothstep(footSpeed,5,9) * 3)
     fov = follow(fov, lerp(walkFov, 53 + driving * 6 * motion, seated) + (1-aspect) * 14)
     // Go to eye height while approaching the glass door. A normal
@@ -287,6 +298,11 @@ export function followCamera(camera) {
     position.y = Math.max(position.y, ground(position.x,position.z)+.41)
     position.y += (1-smoothstep(boom, .25, 4.8)) * (.62 + seated*1.85)
     camera.lookAt(focus)
+    if (active && boom > 4) {
+      const room = smoothstep(boom,4,6.8)
+      // Cancel boom pitch so the car moves against a stable horizon.
+      camera.rotateX((angle-slope)*room)
+    }
     if(indoor>0){
       focus.copy(player.position)
       focus.y+=1.624
