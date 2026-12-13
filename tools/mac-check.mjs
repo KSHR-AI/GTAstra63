@@ -133,7 +133,56 @@ function startupDetails(card, startup) {
   card.append(section)
 }
 
+// Aggregate free-roam reports never enter the reference grader.
+function afterHoursCard(data) {
+  const card = $('run').content.firstElementChild.cloneNode(true)
+  const names = {other:'Other play',fare:'Fare',tide:'Tide pursuit',pulse:'Pulse equipped',night:'Night preset',coast:'Coast weather'}
+  const {build,quality,width,height,callbacks,activities,stopped} = data
+  const positive = x => Number.isSafeInteger(x) && x > 0
+  function valid(s) {
+    return positive(s?.intervals) && s.intervals <= 262144 &&
+      [s.activeMs,s.medianMs,s.p95ms,s.p99ms,s.worstMs].every(x => Number.isFinite(x) && x >= 0) &&
+      s.medianMs <= s.p95ms && s.p95ms <= s.p99ms && s.p99ms <= s.worstMs && s.worstMs <= s.activeMs &&
+      Number.isSafeInteger(s.over100ms) && s.over100ms >= 0 && s.over100ms <= s.intervals
+  }
+  if (data.classification !== 'Diagnostic only' || typeof build !== 'string' || !/^[a-f0-9]{16}$/.test(build) ||
+      !['air','max'].includes(quality) || !positive(width) || !positive(height) ||
+      !['manual','resize','profile change','context loss','limit'].includes(stopped) || !valid(callbacks) ||
+      !activities || !Object.keys(activities).length || Object.entries(activities).some(([k,s]) =>
+        !Object.hasOwn(names,k) || !valid(s) || s.intervals > callbacks.intervals || s.activeMs > callbacks.activeMs)) {
+    card.dataset.status = 'INCOMPLETE'
+    card.querySelector('b').textContent = 'Invalid After Hours report'
+    return card
+  }
+  card.dataset.status = 'DIAGNOSTIC'
+  card.dataset.conditions = 'After Hours · Live free roam'
+  card.querySelector('b').textContent = labels.DIAGNOSTIC
+  card.querySelector('h3').textContent = 'After Hours · '+quality.toUpperCase()
+  card.querySelector('small').textContent = width+' × '+height+' · Build '+build+
+    (build === version ? '' : ' (different version)')+' · Stopped ('+stopped+')'
+  card.querySelector('p').textContent = 'Callback gaps during focused play. Activity rows can overlap. Other play excludes fares, Tide and Pulse. Check display timing separately.'
+  const table = document.createElement('table')
+  const header = table.createTHead().insertRow()
+  for (const label of ['Activity','Seconds','Gaps','Median ms','p95 ms','p99 ms','Worst ms','>100 ms']) header.append(text('th', label))
+  const body = table.createTBody()
+  function row(name,s) {
+    const tr = body.insertRow()
+    tr.append(text('th',name))
+    for (const value of [format(s.activeMs/1000,2),s.intervals,format(s.medianMs),format(s.p95ms),
+      format(s.p99ms),format(s.worstMs),s.over100ms]) tr.append(text('td',value))
+  }
+  row('All play',callbacks)
+  for (const [key,s] of Object.entries(activities)) row(names[key],s)
+  const scroll = document.createElement('div')
+  scroll.className = 'samples'
+  scroll.tabIndex = 0
+  scroll.append(table)
+  card.append(scroll)
+  return card
+}
+
 function summarize(file, data) {
+  if (data?.schema === 'astra.after-hours.callbacks.v1') return afterHoursCard(data)
   const result = checkDrive(data)
   const { callbacks, quality, failures, diagnostic, missing, timing, profile, sustained, activities } = result
   const mismatch = quality && result.build !== version

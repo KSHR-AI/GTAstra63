@@ -22,6 +22,7 @@ import {person} from './person'
 import {car,cullCars} from './car'
 import {sound,mix,onAudioChange,audioSuspended} from './audio'
 import {radioPanel} from './radio-panel.js'
+import {measurePlay} from './play-measurement.js'
 import {drive,recording,trafficSeed,createRecorder} from './recording.js'
 import {registerOffline,refreshOffline,applyUpdate,BUILD_ID} from './offline.js'
 import {snapshot,afterHoursSave,manualTrips,stageRestart,resumeRestart} from './saves.js'
@@ -276,7 +277,9 @@ if(spawn==='cable'){
  tram.dwell=8.5
 }
 let paused=false,lost=false,pad=null
+let measurement
 const pause=value=>{
+ measurement?.interrupt()
  if(value)clips?.stop()
  if(value){
   local?.dismissArrival()
@@ -1103,7 +1106,14 @@ renderer.info.autoReset=false
 const draw=profile?profile.wrap(drawFrame):drawFrame
 const tick=1/60,accelerated=drive&&params.has('step')
 let showAim=false,last=performance.now(),accumulator=accelerated?0:tick
-function frame(now){
+let frame=playFrame
+if(freeRoam&&!params.has('replay')&&params.get('measure')==='after-hours'){
+ measurement=measurePlay({build:BUILD_ID,gl:context,graphics:scene.userData.graphics,button:graphicsButton,
+  activities:{fares,pursuit,pulse,weather,daylight},playing:()=>!paused&&!lost,play:playFrame,
+  detach(){frame=playFrame;measurement=null}})
+ frame=measurement.frame
+}
+function playFrame(now){
  // The first foreground draw can block delivery of the audio state change.
  // Yield once if necessary. Never wait on a permission prompt or resume promise.
  if(returning){

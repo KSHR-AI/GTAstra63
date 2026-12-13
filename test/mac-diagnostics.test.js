@@ -155,3 +155,19 @@ test('malformed startup data cannot supply display values or hide later files',a
   assert.match(bad,/invalid or missing startup/)
   assert.match(next,/Input opportunity/)
 })
+
+test('After Hours imports remain diagnostic even with conflicting grading fields',async()=>{
+  const callbacks={intervals:4,activeMs:158,medianMs:16,p95ms:110,p99ms:110,worstMs:110,over100ms:1}
+  const data={schema:'astra.after-hours.callbacks.v1',build,classification:'Diagnostic only',
+    quality:'max',width:1920,height:1080,callbacks,activities:{fare:callbacks},stopped:'manual'}
+  const [card]=await review({...data,status:'PASS',route:'drive',notes:{machine:'untrusted'}})
+  assert.match(card,/After Hours · MAX/)
+  assert.match(card,/Diagnostic only/)
+  assert.match(card,/Fare/)
+  assert.match(card,/p99.*110/)
+  assert.doesNotMatch(card,/untrusted|callbacks\/s/)
+  for(const bad of [{width:0},{activities:{fare:{...callbacks,over100ms:-1}}},{callbacks:{...callbacks,p95ms:999}}]){
+    const [invalid]=await review({...data,...bad})
+    assert.match(invalid,/Invalid After Hours/)
+  }
+})
