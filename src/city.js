@@ -68,6 +68,9 @@ function accepted(e,state,tick,vehicleCount,slot){
      (e.vehicleId!==undefined&&!whole(e.vehicleId,vehicleCount-1)))return false
   const {kind}=e
   if(tick<=(state.last[kind]??-1))return false
+  // A return through a save stows Pulse, but cannot start a second
+  // incident within the same three-second demonstration.
+  if(kind==='pulse-burst'&&state.last[kind]!==undefined&&tick-state.last[kind]<180)return false
   if(kind===fare){
     return slot==='fares'&&whole(e.amount,500,1)&&rider(e.riderId)&&
       (state.last[fare]===undefined||tick-state.last[fare]>=360)&&

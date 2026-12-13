@@ -386,9 +386,9 @@ const menu=setupSettings({
 })
 const {settings}=menu
 const local=city?cityPanel(city,menu,()=>time):null
-const pulse=scripted?null:createPulse({scene,player,camera,ground,wall,sound})
-const showPulse=scripted?null:pulsePanel(menu)
-const pulseAvailable=()=>!ride&&!transfer&&!tram.riding&&!journey.crossing&&!cinema.active&&!scope.active
+const pulse=city?createPulse({scene,player,camera,ground,wall,sound,onIncident:city.emit}):null
+const showPulse=pulse?pulsePanel(menu):null
+const pulseAvailable=()=>!!pulse&&!ride&&!transfer&&!tram.riding&&!journey.crossing&&!cinema.active&&!scope.active
 function selectPulse(){
  if(!pulseAvailable()||held('Fire')||fire||reload)return
  aim=0
@@ -596,6 +596,7 @@ function shoot(){
 }
 function keyCode(e){
  if(e.code)return e.code
+ if(e.key===']')return 'BracketRight'
  if(e.key===' ')return 'Space'
  if(e.key==='Shift')return 'ShiftLeft'
  return /^[a-z]$/i.test(e.key)?'Key'+e.key.toUpperCase():e.key
@@ -684,8 +685,8 @@ onkeydown=e=>{
  if(command==='KeyC')changeCamera()
  if(command==='KeyT')cableAction()
  if(command==='Space')leap()
- if(keyCode(e)===pulseKey(menu))return selectPulse()
- if(pulse.state.active){
+ if(pulse&&keyCode(e)===pulseKey(menu))return selectPulse()
+ if(pulse?.state.active){
   if(command==='KeyR')return pulse.stop()
   if(command==='KeyF')return pulse.press()
  }
@@ -720,7 +721,7 @@ onmousedown=e=>{
  if(cinema.active||e.target!==canvas||window.astraReport||scripted||paused||lost||e.button===1)return
  sound('unlock')
  if(e.button===2&&onFootView()){looking=true;return}
- if(e.button===0&&pulse.state.active){
+ if(e.button===0&&pulse?.state.active){
   keys.add('PulseDrag')
   return pulse.press()
  }
@@ -819,8 +820,10 @@ function update(dt){
  if(pad?.local)local?.toggle()
  if(pad?.right&&pulseAvailable()){
   if(padReady)selectPulse()
- }else if(pad?.up||pad?.right)radio?.tune(pad.right)
- if(padReady&&pad?.pulse&&pulse.state.active)pulse.press()
+ }else{
+  if(pad?.up||pad?.right)radio?.tune(pad.right)
+  if(padReady&&pad?.pulse&&pulse?.state.active)pulse.press()
+ }
  padReady=!!pad
  if(pad?.cable)cableAction()
  if(pad?.jump)leap()
@@ -923,7 +926,7 @@ function update(dt){
  }
  }
  if(projecting){
-  if(tram.riding)pulse.stop()
+  if(!pulseAvailable())pulse.stop()
   else pulse.step(time,yaw,settings.reduced)
  }
  showAim=aiming

@@ -23,7 +23,10 @@ export function pulsePanel(menu){
     if(!available)return
     put(mode,active?'×'+s.chain:key+'   Equip')
     put(score,active?String(s.score).padStart(4,'0'):'')
-    if(!active)return
+    if(!active){
+      panel.classList.remove('locked','empty')
+      return
+    }
     put(hint,pad?'RT  Pulse   ·   →  Stow':'F / Click  Pulse   ·   R  Stow')
     meter.style.setProperty('--fill',(s.cells?s.cells*100/3:100*(1-s.cool/(s.shock?84:78)))+'%')
     panel.classList.toggle('locked',s.locked&&!s.cool)

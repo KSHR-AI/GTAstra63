@@ -266,3 +266,15 @@ test('a returning Juniper restart can recover the wallet only from the same live
     assert.equal(sessionStorage.getItem('astra.updating.city'),null)
   }
 })
+
+test('stowing Pulse on a save does not let one demonstration cause a second incident',()=>{
+  const {city,event,advance,events}=scene()
+  assert.ok(city.emit(event('pulse-burst')))
+  assert.ok(city.restore(city.snapshot(),0))
+  advance(179)
+  assert.equal(city.emit(event('pulse-burst')),false)
+  assert.equal(events.length,1)
+  advance(1)
+  assert.ok(city.emit(event('pulse-burst')))
+  assert.equal(events.length,2)
+})
