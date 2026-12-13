@@ -1,7 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Matrix4, Raycaster, Scene, Vector3 } from 'three'
-import { cableStops } from '../src/cable-line.js'
+import { cableStops, onRails } from '../src/cable-line.js'
+import { boardingStop } from '../src/cable-ride.js'
+import { directions, instruction, platforms } from '../src/navigation.js'
+import { createOnFoot } from '../src/on-foot.js'
 import { cableMarkers } from '../src/cable-stops.js'
 import { seedDistrict } from '../src/district.js'
 import { obstaclesNear, resetObstacles } from '../src/obstacles.js'
@@ -89,4 +92,42 @@ test('the seven marked stops clear lots, other fixtures, walking paths and parke
       assert.ok(!wall(-6.6,z+dz,2.2,Math.PI))
     }
   }
+})
+
+test('walk to either side of every stop without crossing the coach path or getting stuck at a post',t=>{
+  fixture(t)
+  const scene=new Scene(),cars=[]
+  props(scene,height)
+  cableMarkers(scene)
+  seedDistrict({stress:true,addCar(x,z,a,variant,color,speed){
+    if(!speed)cars.push({p:{x,z},a})
+  },pedestrian(){}})
+  for(const place of platforms){
+    const guide=directions(place,false)
+    for(const [x,dz] of [[2,0],[13,0],[-11,0],[0,-12],[0,12],[-10.7,-20],[-10.7,12],
+      [10.7,-20],[10.7,12],[-4.75,-12],[-4.75,12],[-9,-10],[3,-10]]){
+      const p={x,z:place.z+dz},player={position:p,userData:{},rotation:{}}
+      const walker=createOnFoot(player,ground,q=>wall(q.x,q.z,.4)||cars.some(c=>clearance(q,c)<1.28))
+      let route,last
+      for(let i=0;i<480&&boardingStop(p)!==place.stop;i++){
+        if(!last||Math.hypot(last.x-p.x,last.z-p.z)>.1){
+          last={x:p.x,z:p.z}
+          route=guide(last)
+        }
+        const {angle}=instruction(route,0)
+        assert.ok(Number.isFinite(angle))
+        walker.step(1/60,{f:1,r:0,yaw:Math.round(angle*180/Math.PI)*Math.PI/180})
+        assert.ok(!onRails(p))
+      }
+      assert.equal(boardingStop(p),place.stop,place.name+' from '+[x,dz]+' stalled at '+[p.x,p.z])
+    }
+    for(const x of [-3.2,-2.8]){
+      const route=guide({x,z:place.z-3})
+      assert.equal(route.segments[0].to.z,place.z-3)
+      assert.ok(!onRails(route.segments[0].to))
+    }
+    assert.equal(place.x,-1.28)
+    assert.equal(place.z,place.stop.z)
+  }
+  assert.equal(instruction(directions(platforms[4],false)({x:16.92,z:77.095}),0).text,'Cinema exit')
 })
