@@ -5,6 +5,7 @@ import {height} from './street-surface.js'
 // Hyde. The floor clears the high end of the sloping sidewalk by 3 cm.
 export const cafeX=14.36,cafeZ=90,cafeY=height(cafeX,cafeZ-5)+.18
 export const threshold=1.65
+const doorDepth=1.83
 export const cafeAddress=(x,z)=>Math.abs(x-19.6)<.01 && z===cafeZ
 export const atCafe=(x,z)=>x>=cafeX && x<=cafeX+8.7 && Math.abs(z-cafeZ)<=4.82
 
@@ -31,8 +32,14 @@ export function cafeWall(x,z,r){
   if(depth < .11+r && across>.9-r)return true
   if(across>2.35-r && depth<4.28+r)return true
   // Clearance for the folded door and handle on the left jamb.
-  if(depth<1.83+r && z<cafeZ-.83+r && z>cafeZ-1-r)return true
+  if(depth<doorDepth+r && z<cafeZ-.83+r && z>cafeZ-1-r)return true
   return false
+}
+
+// The leaf swings inward. Include the camera probe on both sides of the
+// glass and stop at the folded door and handle.
+export function cafeThreshold(x,z){
+  return x>cafeX-.27 && x<cafeX+doorDepth+.22 && Math.abs(z-cafeZ)<1.22
 }
 
 export function doorAngle(x,z){
