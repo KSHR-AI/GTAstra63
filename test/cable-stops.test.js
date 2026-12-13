@@ -104,12 +104,20 @@ test('walk to either side of every stop without crossing the coach path or getti
   },pedestrian(){}})
   for(const place of platforms){
     const guide=directions(place,false)
-    for(const [x,dz] of [[2,0],[13,0],[-11,0],[0,-12],[0,12],[-10.7,-20],[-10.7,12],
-      [10.7,-20],[10.7,12],[-4.75,-12],[-4.75,12],[-9,-10],[3,-10]]){
+    const starts=[[2,0],[13,0],[-11,0],[0,-12],[0,12],[-10.7,-20],[-10.7,12],
+      [10.7,-20],[10.7,12],[-4.75,-12],[-4.75,12],[-9,-10],[3,-10]]
+    // Both sides of the tree outside Sunset Coffee, signs and parked bumpers.
+    if(place.name==='Russian Hill')starts.push([8.3,10],[8.3,9.8],[-8.3,-6],[-13.51,-32],[13.5,-32])
+    if(place.name==='Filbert')starts.push([-8.3,18],[8.3,18])
+    if(place.name==='Wharf')starts.push([-7.9,-10],[7.9,10])
+    if(place.name==='Lombard Gardens')starts.push([7.9,-3],[8.3,0],[-7.9,18])
+    for(const [x,dz] of starts){
       const p={x,z:place.z+dz},player={position:p,userData:{},rotation:{}}
+      assert.ok(!wall(p.x,p.z,.4)&&cars.every(c=>clearance(p,c)>=1.28))
       const walker=createOnFoot(player,ground,q=>wall(q.x,q.z,.4)||cars.some(c=>clearance(q,c)<1.28))
       let route,last
-      for(let i=0;i<480&&boardingStop(p)!==place.stop;i++){
+      const limit=Math.abs(dz)>20?600:480
+      for(let i=0;i<limit&&boardingStop(p)!==place.stop;i++){
         if(!last||Math.hypot(last.x-p.x,last.z-p.z)>.1){
           last={x:p.x,z:p.z}
           route=guide(last)
