@@ -172,6 +172,8 @@ export function createController(){
       throttle:(pad.buttons[7]?.value||0)-(pad.buttons[6]?.value||0),
       pause:edge(9),walk:pressed[4],jump:edge(0),brake:pressed[0],sprint:pressed[10]||pressed[1],handbrake:pressed[1],use:edge(3)
     }
+    controls.mapDevice=pad.index+':'+pad.id
+    controls.mapReleased=controls.menuReleased&&!pressed[8]&&!pressed[11]
     controls.neutral=!pressed.some(Boolean)&&!controls.x&&!controls.y&&!controls.rx&&!controls.ry&&
       !(pad.buttons[6]?.value>.05)&&!(pad.buttons[7]?.value>.05)
     previous=pressed

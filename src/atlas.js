@@ -1,4 +1,5 @@
 import './atlas.css'
+import {atlasPad} from './atlas-pad.js'
 import {atDestination,directions,driveLine,instruction,landmarks,platforms,sights,walkLine,waypoint} from './navigation.js'
 import {parkingSpots} from './vehicle-directory.js'
 import {bearing} from './activities.js'
@@ -113,7 +114,7 @@ function vehicleButton(item,place,p,inCar){
   item.append(label,shape)
 }
 
-export function cityMap({parks,state,pause,enabled,shortcut,service,request,label,city,fares,activities}){
+export function cityMap({parks,state,pause,enabled,shortcut,request,label,city,fares,activities}){
   const layers=['places','cable','sights','cars']
   if(city)layers.push('hours')
   $('hoursLayer').hidden=!city
@@ -121,10 +122,33 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request,labe
   const info=$('routeInfo'),guidance=$('guidance')
   let tab,transit,places,base,selected,index,active,guide,last,route,arrivedUntil=0
   const current=()=>dialog.open
+  let usingPad=false,readPad
+  function device(gamepad){
+    if(usingPad===gamepad)return
+    usingPad=gamepad
+    if(!current())return
+    // Update in place so focus, scroll, unconfirmed rows and street pins survive.
+    $('hoursLayer').querySelector('kbd').textContent=usingPad?'R3':label('KeyI')
+    if(tab==='hours'){
+      const guide=activities(usingPad)
+      $('activityTips').querySelector('span').textContent=guide.pulse
+      guide.entries.forEach(({detail},i)=>list.children[i].querySelector('small').textContent=detail)
+    }
+    select(selected,index)
+    if(list.contains(document.activeElement))document.activeElement.scrollIntoView({block:'nearest'})
+  }
+  function resetPad(){
+    if(current())readPad(null)
+  }
+  window.addEventListener('blur',resetPad)
+  window.addEventListener('gamepaddisconnected',resetPad)
+  document.addEventListener('visibilitychange',resetPad)
+  dialog.addEventListener('keydown',()=>device(false))
+  dialog.addEventListener('click',()=>device(false))
   function select(place,i){
     index=i
     selected=place
-    const {position:p,yaw,inCar,tram,aboard,pad}=state()
+    const {position:p,yaw,inCar,tram,aboard}=state()
     const stop=platforms.includes(place)
     const preview=place&&!(aboard&&stop)?directions(place,inCar)(p):null
     const drive=preview?.segments.reduce((sum,s)=>s.walk?sum:sum+s.meters,0)
@@ -134,7 +158,7 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request,labe
       text=onFoot>1&&drive>1&&inCar?distance(drive)+' drive · '+distance(onFoot)+' walk':
         distance(preview.distance)+(inCar&&drive>1?' by road':' on foot')
     }
-    if(transit&&!place)text=aboard?'Choose a stop to get off.':'Press '+service()+' at a stop to board.'
+    if(transit&&!place)text=aboard?'Choose a stop to get off.':'Press '+(usingPad?'RB':label('KeyT'))+' at a stop to board.'
     if(stop&&aboard){
       const ahead=(place.z-tram.p.z)*tram.direction
       text=tram.stopped&&place.name===tram.current?'At this stop':
@@ -153,8 +177,8 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request,labe
     if(trip)$('ridePlan').textContent=trip.rider+' → '+trip.goal+
       (active?' · Next · '+active.name:'')+(place?' · Preview':'')
     const action=trip?'Set after ride':stop&&aboard?'Get off here':'Set waypoint'
-    $('setRoute').textContent=pad&&place?'A · '+action:action
-    $('closeAtlas').querySelector('kbd').textContent=pad?'B':'Esc'
+    $('setRoute').textContent=usingPad&&place?'A · '+action:action
+    $('closeAtlas').querySelector('kbd').textContent=usingPad?'B':'Esc'
     $('setRoute').disabled=!place
     $('clearRoute').hidden=!active
     let overlay=transit?'<path d="M-3 '+platforms[0].z+' V'+platforms.at(-1).z+'" stroke="#f2876b" stroke-width="8" fill="none"/>':''
@@ -197,9 +221,12 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request,labe
     </g>`
     svg.querySelector('#mapFeatures').innerHTML=overlay
   }
-  function show(hours=false){
+  function show(hours=false,fromPad=false){
     if(!enabled||current())return
     pause(true)
+    readPad=atlasPad(input=>{device(true);pad(input)},device)
+    readPad(state().pad)
+    usingPad=fromPad
     if(!base){
       base=background(parks)
       svg.innerHTML=base+'<g id="mapFeatures"></g>'
@@ -215,14 +242,14 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request,labe
     tab=name
     transit=tab==='cable'
     for(const id of layers)$(id+'Layer').setAttribute('aria-pressed',String(tab===id))
-    list.setAttribute('aria-label',transit?'Hyde line stops':$(tab+'Layer').textContent)
+    list.setAttribute('aria-label',transit?'Hyde line stops':tab==='hours'?'After Hours':$(tab+'Layer').textContent)
     const {cars,recent,ride,destination,position,inCar}=state()
     const vehicles=tab==='cars'
-    const guide=tab==='hours'?activities():null
+    const guide=tab==='hours'?activities(usingPad):null
     const tips=$('activityTips')
     tips.hidden=!guide
     dialog.classList.toggle('hours',!!guide)
-    $('hoursLayer').querySelector('kbd').textContent=state().pad?'R3':label('KeyI')
+    $('hoursLayer').querySelector('kbd').textContent=usingPad?'R3':label('KeyI')
     if(guide){
       tips.querySelector('b').textContent=guide.area
       tips.querySelector('span').textContent=guide.pulse
@@ -286,8 +313,8 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request,labe
     active=place
     hide()
   }
-  function hours(){
-    if(!current())show(true)
+  function hours(fromPad=false){
+    if(!current())show(true,fromPad)
     else if(tab==='hours')hide()
     else layer('hours')
   }
@@ -405,6 +432,6 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request,labe
     button.setAttribute('aria-keyshortcuts',shortcut())
   }
   $('mapKey').hidden=!enabled
-  const toggle=()=>current()?hide():show()
-  return {toggle,current,pad,tick,keyLabel,reset,key,hours}
+  const toggle=(fromPad=false)=>current()?hide():show(false,fromPad)
+  return {toggle,current,pad:p=>readPad(p),tick,keyLabel,reset,key,hours}
 }

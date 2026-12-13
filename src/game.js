@@ -519,11 +519,11 @@ function openPhoto(){
 }
 $('#openPhoto').onclick=openPhoto
 const atlas=cityMap({parks,pause,label:menu.label,enabled:!scripted&&!recording,city,fares,
- activities:()=>activityGuide(activityState(),activityKeys(menu,pad),city),
+ activities:usingPad=>activityGuide(activityState(),activityKeys(menu,usingPad),city),
  state:()=>({position:ride?.p??player.position,tram,inCar:!!ride,cars,ride,recent,yaw,pad,
   aboard:tram.riding&&(!journey.crossing||journey.crossing.enter),destination:journey.destination}),
  request:journey.request,
- shortcut:()=>menu.label('KeyM'),service:()=>pad?'RB':menu.label('KeyT')
+ shortcut:()=>menu.label('KeyM')
 })
 if(!scripted&&!recording){
  const resume=resumeRestart(cars.length,BUILD_ID,initial)
@@ -1120,16 +1120,16 @@ function frame(now){
    pad=scripted||!document.hasFocus()?null:controller()
    if(desk?.active){desk.pad(pad);accumulator=0;break}
    if(atlas.current()){
-    if(pad)atlas.pad(pad)
+    atlas.pad(pad)
     accumulator=0
     break
    }
    const wasPaused=paused
    pad=pauseControls.read(pad)
    if(wasPaused||paused){accumulator=0;break}
-   if(pad?.local&&local&&!paused&&!pad.pause&&!pad.map&&!cinema.active&&!scope.active)atlas.hours()
+   if(pad?.local&&local&&!paused&&!pad.pause&&!pad.map&&!cinema.active&&!scope.active)atlas.hours(true)
    else if(padReady&&pad?.left&&!paused&&!pad.pause&&!pad.map)serviceCar()
-   if(pad?.map&&!paused&&!cinema.active)atlas.toggle()
+   if(pad?.map&&!paused&&!cinema.active)atlas.toggle(true)
    if(paused){accumulator=0;break}
    update(tick)
    if(pursuit?.pending){
