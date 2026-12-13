@@ -1,0 +1,230 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Grand Theft Astra 6.3 — San Francisco</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2310161b'/%3E%3Cpath d='M4 25 9 7h5L9 25zm7 0 5-18h5l-5 18zm7 0 5-18h5l-5 18z' fill='%23ffd07c'/%3E%3C/svg%3E">
+<script>
+// This has to run even when the game bundle itself fails to arrive.
+addEventListener('error', event => {
+  if (event.target.matches?.('script[type="module"][src]')) document.documentElement.classList.add('load-failed')
+}, true)
+</script>  <script type="module" crossorigin src="./assets/index-B_ZjaKHq.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-Dii2kOsH.css">
+<!--
+The MIT License
+
+Copyright © 2010-2026 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+-->
+<meta name="astra-build" content="d7d556dd87bfb780"></head>
+<body>
+<template id="palomaScore">
+  <audio title="Last Ferry" src="./assets/last-ferry-J7cknlnY.mp3"></audio>
+</template>
+<template id="radioTracks">
+  <audio title="Headlands" src="./assets/headlands-CcJ-42L_.mp3"></audio>
+  <audio title="Glass Arcade" src="./assets/glass-D9PAZr5J.mp3"></audio>
+  <audio title="After Hours" src="./assets/after-hours-D6FZuUA4.mp3"></audio>
+</template>
+<header>
+  <strong><i></i>Grand Theft Astra <em>6.3</em></strong>
+  <span>San Francisco<time id="districtHour" hidden></time><b id="districtWeather" hidden></b></span>
+  <button id="local" type="button" hidden aria-controls="atlas" aria-haspopup="dialog" title="Activities and local reputation"><kbd></kbd>After Hours guide <b></b></button>
+  <output id="cityNote" hidden aria-live="polite"><b></b><small></small></output>
+</header>
+<button id="pause" title="Pause and settings (Esc)" aria-label="Pause and settings" aria-keyshortcuts="Escape"><svg width="18" height="18" viewBox="0 0 18 18"><path stroke="currentColor" stroke-width="3" d="M5 2v14M13 2v14"/></svg></button>
+<div id="status"><span id="vehicle" hidden><span></span><small></small></span><svg viewBox="0 0 64 32"><path fill="currentColor" d="M3 4h56v9H35l-3 8H21l-3 10H5l5-18H3zM22 13l-1 6h9l2-6z" fill-rule="evenodd"/></svg><b id="ammo">12</b><small id="unit">/ ∞</small></div>
+<div id="stereo" role="group" aria-label="Car radio" hidden>
+  <button id="tune" type="button" aria-label="Car radio" title="Turn car radio on or off" aria-pressed="false">
+    <svg width="19" height="20" viewBox="0 0 19 20" aria-hidden="true">
+      <path d="M1 7v6M5 3v14M9 6v8M13 1v18M17 6v8" stroke="currentColor" stroke-width="2"/>
+    </svg>
+    <span><small>97.3 FM</small><output aria-live="polite">Radio off</output></span>
+    <kbd>L</kbd>
+  </button>
+  <button type="button" id="skip" aria-label="Next track" title="Next track" hidden>
+    <svg width="14" height="15" viewBox="0 0 14 15" aria-hidden="true"><path fill="currentColor" d="M0 1l10 6.5L0 14ZM11 1h2v13h-2z"/></svg>
+    <kbd>K</kbd>
+  </button>
+</div>
+<section>
+  <button id="openAtlas" aria-label="Open city map" title="City map (M)" aria-keyshortcuts="M">
+    <canvas id="map" aria-hidden="true" width="360" height="360"></canvas>
+    <span id="mapKey">M</span>
+  </button>
+  <div><h2 id="location"></h2><span id="street"></span></div>
+  <div id="guidance" hidden><b aria-hidden="true"></b><div><span></span><small></small></div></div>
+</section>
+<div id="line" hidden><strong>H</strong><div><small></small><b></b></div></div>
+<div id="prompt"></div><div id="cross"></div>
+<output id="forecast" hidden aria-live="polite"></output>
+<div id="clips" hidden>
+  <button id="stopClip" aria-label="Stop recording" hidden><span></span><time></time>Stop <kbd>B</kbd></button>
+  <a id="saveClip" hidden download>Save clip ↓</a>
+  <output role="status"></output>
+</div>
+<footer><div id="hints"></div><button id="graphics" type="button" aria-keyshortcuts="G"><kbd aria-hidden="true">G</kbd>Graphics <b></b></button></footer>
+<div id="program" role="group" aria-label="Paloma Cinema">
+  <button type="button"><kbd>C</kbd>Change seat</button>
+  <button type="button"><kbd>E</kbd>Stand up</button>
+</div>
+<div id="viewfinder">
+  <div class="view-scale"><span id="rail"></span><b>Hyde Street Pier</b><output id="bearing" aria-live="off"></output></div>
+  <div class="view-tools">
+    <span><kbd id="viewPan"></kbd>Pan</span><span><kbd id="viewZoom"></kbd>Zoom</span>
+    <button id="shutter" aria-label="Save photo"><kbd id="viewPhoto"></kbd>Photo</button>
+    <button id="backFromView" aria-label="Back to the pier"><kbd id="viewLeave"></kbd>Back</button>
+  </div>
+  <output id="printStatus" aria-live="polite"></output>
+</div>
+<dialog id="atlas" aria-labelledby="atlasTitle">
+ <div class="atlas-layout">
+  <div class="atlas-menu">
+   <div class="eyebrow">City map <span>/</span> Paused</div>
+   <h1 id="atlasTitle">San Francisco</h1>
+   <div id="atlasLayers" role="group" aria-label="Map layers">
+    <button id="placesLayer" aria-pressed="true">Places</button>
+    <button id="cableLayer" aria-pressed="false">Hyde line</button>
+    <button id="sightsLayer" aria-pressed="false">Sights</button>
+    <button id="carsLayer" aria-pressed="false">Cars</button>
+   </div>
+   <button id="hoursLayer" hidden aria-pressed="false">After Hours <kbd></kbd></button>
+   <div id="destinations" role="group" aria-label="Places"></div>
+   <div id="routeInfo" aria-live="polite">
+    <b>Set a waypoint</b><span>Choose a place or click a street.</span><small id="placeRep" hidden></small>
+   </div>
+   <div class="atlas-buttons">
+    <button id="setRoute" disabled>Set waypoint</button>
+    <button id="clearRoute" hidden>Clear</button>
+   </div>
+  </div>
+  <div class="chart">
+   <div id="activityTips" hidden><b></b><span></span></div>
+   <div id="ridePlan" hidden></div>
+   <svg id="cityChart" viewBox="-342 -408 684 930" aria-label="Street map. Select a marker or a street."></svg>
+   <button id="closeAtlas" autofocus>Back <kbd>Esc</kbd></button>
+   <div id="legend"><span>You</span><span>Road</span><span>Footpath</span></div>
+  </div>
+ </div>
+</dialog>
+<dialog id="settings" aria-labelledby="where">
+  <div class="padHelp">D-pad Move · ← → Adjust · A Select · B Back</div>
+  <div id="saveConfirm" hidden>
+    <div class="eyebrow">After Hours <span>/</span> Manual save</div>
+    <h1 id="saveQuestion">Replace saved trip?</h1>
+    <p id="savedTrip"></p>
+    <p id="replaceWarning"></p>
+    <div class="actions">
+      <button id="keepSave" aria-describedby="savedTrip replaceWarning">Keep saved trip</button>
+      <button id="replaceSave" aria-describedby="savedTrip replaceWarning">Replace save</button>
+    </div>
+  </div>
+  <div id="pauseOptions">
+  <div class="eyebrow">San Francisco <span>/</span> Paused</div>
+  <h1 id="where">Russian Hill</h1>
+  <div class="actions">
+    <button id="resume" autofocus>Resume <kbd>Esc</kbd></button>
+    <button id="openPhoto">Photo mode <kbd>P</kbd></button>
+    <button id="save">Save game</button>
+    <button id="load">Load save</button>
+    <button id="recordClip" title="Record up to 30 seconds of gameplay">Record clip <kbd>B</kbd></button>
+    <button id="recover" title="Return on foot with the original traffic and cars">Restart at Russian Hill</button>
+  </div>
+  <div id="workshop" hidden><span id="repairCar"></span><button id="repair">Repair bodywork · Free</button></div>
+  <a id="lastClip" hidden download>Save last clip ↓<small></small></a>
+  <output id="clipMessage" hidden role="status"></output>
+  <div id="notice" role="status" aria-live="polite"></div>
+  <div id="upgrade" hidden>
+    <div id="updateReady">New version ready <button id="updateGame">Update game</button></div>
+    <div id="updateConfirm" hidden>
+      <p>Restart this tab at your current location? Your manual save will stay intact.</p>
+      <div class="actions"><button id="restartGame">Restart and update</button><button id="later">Later</button></div>
+    </div>
+  </div>
+  <details class="fieldGuide" id="quickStart">
+    <summary>Quick Start · After Hours</summary>
+    <p><b>Take a drive.</b> At Russian Hill, enter the gold coupe with <b data-key="KeyE">E</b> or Y. Drive with the arrow keys or left stick and triggers. Brake with <b data-key="Space">Space</b> or A.</p>
+    <p><b>Offer a lift.</b> Choose Night below. Stay parked until you see “Give Moth a lift”. Press <b data-key="KeyJ">J</b> or D-pad ↓, wait for boarding and stop at the rider’s destination.</p>
+    <p><b>Explore.</b> Press <b data-key="KeyI">I</b> or R3 for pickups, marked cars and the garage. Choose a route with Enter or A. Stop inside Motorworks and press <b data-key="KeyU">U</b> or D-pad ←.</p>
+    <p><b>Keep your trip.</b> Pause and choose Save game. Next time, choose Load save. If asked to replace your trip, choose Keep saved trip to go back.</p>
+  </details>
+  <div class="preferences">
+    <div id="pack" hidden>Local copy <output aria-live="polite"></output></div>
+    <div>Graphics <button id="quality">Max</button></div>
+    <div id="perspective" role="group" aria-labelledby="perspectiveName">
+      <span><span id="perspectiveName">Walking view</span> <kbd>C</kbd></span>
+      <span><button id="farView">Third person</button><button id="nearView">First person</button></span>
+    </div>
+    <div id="lighting" role="group" aria-label="Time of day">
+      <span>Time of day <kbd>N</kbd></span>
+      <span>
+        <button data-sky="day"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>Day</button>
+        <button data-sky="sunset"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 17h20M5 21h14M6 17a6 6 0 0 1 12 0M12 3v4M2 7l3 3M22 7l-3 3"/></svg>Sunset</button>
+        <button data-sky="night"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 14a9 9 0 0 1-10.7-11A9.2 9.2 0 1 0 20.6 14ZM18 3v5M15.5 5.5h5"/></svg>Night</button>
+        <button data-sky="cycle"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>Cycle</button>
+      </span>
+    </div>
+    <div id="conditions" role="group" aria-label="Weather">
+      <span>Weather <kbd>V</kbd></span>
+      <span>
+        <button data-sky="clear"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>Clear</button>
+        <button data-sky="fog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a4 4 0 0 1 3-6 6 6 0 0 1 11 2 4 4 0 0 1 3 4M2 14h12m3 0h5M4 18h5m3 0h8M7 22h10"/></svg>Fog</button>
+        <button data-sky="rain"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 14a4 4 0 1 1 1-8 6 6 0 0 1 12 1 4 4 0 0 1 1 7M10 12l-4 8m9-8-5 10m7-5-2 4"/></svg>Rain</button>
+        <button data-sky="coast"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8h10a3 3 0 1 0-3-3M2 12h17a3 3 0 1 0-3-3M2 16h10a3 3 0 1 1-3 3"/></svg>Coast</button>
+      </span>
+    </div>
+    <fieldset id="skyPace" hidden>
+      <legend>Sky controls</legend>
+      <label id="clockRow" hidden>Local time<input id="clockHour" aria-label="Local time" type="range" min="0" max="1439"><output for="clockHour"></output></label>
+      <label id="frontRow" hidden>Forecast<input id="front" aria-label="Forecast" type="range" min="0" max="719"><output for="front"></output></label>
+      <div>
+        <span>Sky speed<small id="paceNote"></small></span>
+        <span id="paceButtons" role="group" aria-label="Sky speed">
+          <button data-rate="0">Hold</button>
+          <button data-rate="1">1×</button>
+          <button data-rate="4">4×</button>
+          <button data-rate="12">12×</button>
+        </span>
+      </div>
+    </fieldset>
+    <label>Volume<input id="volume" type="range" min="0" max="1" step=".05"><output></output></label>
+    <label>Car radio<input id="music" type="range" min="0" max="1" step=".05"><output></output></label>
+    <label>Camera sensitivity<input id="sensitivity" type="range" min=".25" max="2" step=".05"><output></output></label>
+    <label>Reduced camera motion<input id="reduced" type="checkbox"></label>
+  </div>
+  <details class="fieldGuide" id="whatsNew">
+    <summary>What’s new in After Hours</summary>
+    <p>Meet regulars on the night shift, earn tips and give your car a new finish at Lombard Motorworks. Try Coast weather to see the fog roll inland.</p>
+    <p>Parked cars react to impacts. Claiming a marked car can start a pursuit. On foot, open the After Hours guide to find Pulse, a lantern game.</p>
+    <p>Choose a route in the guide with Enter or A. Pickup hints now distinguish the tracks, traffic and which way to face. Your personal route resumes after a fare. Fresh trips ask before replacing your After Hours save.</p>
+  </details>
+  <details><summary>Keyboard and controller</summary>
+    <div id="bindings"></div>
+    <button id="defaults">Reset keys</button>
+    <p>Use the left stick to move and steer, right stick to look, triggers to drive or reverse, LB to walk, A to jump or brake, B to sprint or pull the handbrake, Y to enter or exit and X to switch cameras on foot or in a car. In first person, you can also look around with a two-finger swipe on the trackpad. While driving, press up on the directional pad for the radio and right for the next song. At a cable car stop press RB to board. Press RB again to get off or request the next stop. Press Menu to pause. Select opens the map. Choose a place with the directional pad and press A to follow the route or B to go back.</p>
+  </details>
+  </div>
+</dialog>
+<div id="loading" class="splash" role="status">
+  <div class="edition">
+    <span><i></i>San Francisco</span>
+    <strong>Grand Theft <b>Astra <em>6.3</em></b></strong>
+  </div>
+  <div class="phase"><div aria-hidden="true"></div><span>Loading city</span></div>
+  <div class="retry" role="alert">The game couldn't load. <a href="">Try again</a></div>
+  <noscript><span>Enable JavaScript to play.</span></noscript>
+</div></body></html>
