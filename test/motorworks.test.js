@@ -15,7 +15,7 @@ import {motorworks,motorworksWaypoint,inBay,validate,lacquers,rims} from '../src
 
 function fleet(stress=false){
   const cars=[],writes=[]
-  seedDistrict({stress,south:true,pedestrian(){},addCar(x,z,a,variant,color,auto=0){
+  seedDistrict({afterHours:true,stress,south:true,pedestrian(){},addCar(x,z,a,variant,color,auto=0){
     const obj=car(color,variant,cars.length)
     const vehicle={obj,p:obj.position.set(x,0,z),a,variant,color,auto}
     pose(vehicle)

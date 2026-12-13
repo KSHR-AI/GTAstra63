@@ -29,7 +29,7 @@ function setup({accept=true,rep=0,stress=false,integrated=false}={}){
     cars.push(c)
     return c
   }
-  seedDistrict({stress,south:integrated,pedestrian(){},addCar})
+  seedDistrict({afterHours:true,stress,south:integrated,pedestrian(){},addCar})
   let message='',tick=0,speed=0
   const modules={}
   const city=integrated?createCity({modules,now:()=>tick,vehicleCount:cars.length}):

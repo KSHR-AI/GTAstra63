@@ -170,7 +170,7 @@ function addCar(x,z,a,variant,color,auto=0,ridge=false){
  const c={obj,p:obj.position,a,auto,variant,color,ridge}
  cars.push(c);pose(c)
 }
-seedDistrict({stress,touring,addCar,pedestrian,trafficSeed,south:!scripted})
+seedDistrict({stress,touring,addCar,pedestrian,trafficSeed,south:!scripted,afterHours:true})
 scene.userData.updateHeadlights=headlights(scene,cars,player,ground)
 const updateCrowd=installCrowdRenderer(crowd,player)
 const updateDrivers=installRoadDrivers(scene,cars)

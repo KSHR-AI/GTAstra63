@@ -39,16 +39,15 @@ const parking=[
 ]
 
 // Keep IDs stable for saved vehicles and deterministic replay comparisons.
-export function seedDistrict({stress=false,touring=false,addCar,pedestrian,trafficSeed=630,south=false}){
+export function seedDistrict({stress=false,touring=false,addCar,pedestrian,trafficSeed=630,south=false,afterHours=false}){
   addCar(1.1,71.7,0,0,0xf0a222)
   for(let lane=0;lane<(stress?2:1);lane++)for(let i=0;i<9;i++){
    const x=i*60-240, offset=lane*38
    for(const s of [-1,1]){
    addCar(x+s*6.6,parkedZ((i*73+240+offset)%480-210+s*5),s>0?0:Math.PI,i%2,colors[(i+2)%6])
-   // The original 83/137-car district keeps its original starts. The
-   // expanded 85/139-car layout moves IDs 2 and 8 downhill on Hyde.
-   // Loading either edition restores saved positions over these defaults.
-   if(south && !lane && s===-1 && i<2)addCar(3.4,90+i*11,0,i,colors[i],6+i)
+   // Both original rosters and the Juniper extension keep the same starts.
+   // Only a fresh After Hours session puts through traffic on Hyde.
+   if(south && afterHours && !lane && s===-1 && i<2)addCar(3.4,90+i*11,0,i,colors[i],6+i)
    else addCar(x===0&&s===-1 ? 56.6 : x+s*3.4,(i*127+325+offset+s*84)%520-260,s>0?0:Math.PI,i%3,colors[i%6],6+i%4)
    addCar((i*151+275+offset+s*94)%500-250,x+s*3.2,s*Math.PI/2,(i+1)%3,colors[(i+1)%6],7+i%3)
    for(let j=0;j<4;j++) pedestrian(x+s*10.7,j*125-160+offset+i*9,s)

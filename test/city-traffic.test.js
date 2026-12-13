@@ -9,9 +9,9 @@ import {advanceVehicle} from '../src/vehicle-impact.js'
 import {pose} from '../src/driving.js'
 import {afterHoursSave,snapshot,writeAfterHours} from '../src/saves.js'
 
-function seed(stress,south){
+function seed(stress,south,afterHours=false){
   const cars=[]
-  seedDistrict({stress,south,pedestrian(){},addCar(x,z,a,variant,color,auto=0){
+  seedDistrict({stress,south,afterHours,pedestrian(){},addCar(x,z,a,variant,color,auto=0){
     cars.push({p:{x,z},a,auto,variant,color})
   }})
   return {cars,player:{position:{x:-1.6,z:74}},yaw:0,pitch:.155,time:0}
@@ -24,12 +24,14 @@ for(const stress of [false,true])test('Hyde drivers change only on a fresh '+(st
     getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)
   }})
   t.after(()=>previous?Object.defineProperty(globalThis,'localStorage',previous):delete globalThis.localStorage)
-  const original=seed(stress,false),fresh=seed(stress,true)
+  const original=seed(stress,false),juniper=seed(stress,true),fresh=seed(stress,true,true)
   const count=stress?139:85
   assert.equal(fresh.cars.length,count)
   assert.equal(original.cars.length,count-2)
   const starts=list=>[2,8].map(i=>{const {p,a,auto}=list[i];return [p.x,p.z,a,auto]})
   assert.deepEqual(starts(original.cars),[[-243.4,-19,Math.PI,6],[-183.4,108,Math.PI,7]])
+  assert.deepEqual(starts(juniper.cars),starts(original.cars))
+  assert.deepEqual(starts(seed(stress,false,true).cars),starts(original.cars))
   assert.deepEqual(starts(fresh.cars),[[3.4,90,0,6],[3.4,101,0,7]])
   for(const [i,car] of original.cars.entries()){
     const current=fresh.cars[i]
@@ -37,6 +39,9 @@ for(const stress of [false,true])test('Hyde drivers change only on a fresh '+(st
     else assert.deepEqual(current,car)
   }
   const initial=snapshot(fresh)
+  const latest=snapshot(juniper)
+  store.set('astra.free-roam',JSON.stringify(latest))
+  assert.deepEqual(afterHoursSave(count,initial).data.cars,latest.cars)
   // A legacy trip has already moved both cars. No inferred rerouting on load.
   original.cars[2].p.z+=3
   original.cars[8].p.z-=4

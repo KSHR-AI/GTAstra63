@@ -131,7 +131,7 @@ test('boarding the struck car cancels, and a restore discards transient effects 
 // incident injection, renderer timing or view-dependent simulation.
 function downhill(stress,remote){
   const cars=[],crowd=[]
-  seedDistrict({south:true,stress,addCar(x,z,a,v,color,speed,ridge){
+  seedDistrict({afterHours:true,south:true,stress,addCar(x,z,a,v,color,speed,ridge){
     cars.push(vehicle(x,z,a,v,speed,ridge))
   },pedestrian(...args){crowd.push(walker(...args))}})
   const sim=street(cars,crowd)

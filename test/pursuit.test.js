@@ -206,7 +206,7 @@ test('malformed and oversized snapshots fail before mutation',()=>{
 test('double-density rolling district, rail, walkers and opposing cars share the road',()=>{
   const cars=[],crowd=[],tram=createCableLine()
   const noop=()=>{}
-  seedDistrict({stress:true,south:true,
+  seedDistrict({afterHours:true,stress:true,south:true,
     addCar(x,z,a,variant,color,auto=0,ridge){
       cars.push({p:new Vector3(x,0,z),a,auto,ridge,obj:{userData:{drive:noop}}})
     },
