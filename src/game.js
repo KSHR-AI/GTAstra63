@@ -203,7 +203,7 @@ function collision(hit){
  hit.pan=strike(ride,hit,1)
  if(hit.kind==='car'){
   strike(hit.other,hit,-1)
-  traffic.deflect(hit)
+  traffic.deflect(hit,time,ride)
  }
  Object.assign(hit,{color:ride.color,variant:ride.variant,inside,wet:weather.wet.value,reduced:settings.reduced})
  sound('crash',hit)
@@ -473,7 +473,7 @@ const session=createRecorder({renderer,camera,scene,cars,player,build:BUILD_ID,s
 })
 function updateAudio(focus=document.hasFocus()&&!paused&&!lost&&!document.hidden){
  const ready=mix({p:ride?.p??player.position,yaw:scope.active?scope.yaw:yaw,ride,inside,cars,tram,boats:scene.userData.boats,
-  firstPerson:street.active,flight:player.userData.flight,
+  incidents:traffic.incidents,firstPerson:street.active,flight:player.userData.flight,
   baristaTime:scene.userData.baristaTime,cinema,speed,time,focus,weather,slide,volume:settings.volume})
  radio?.update(!!ride&&!transfer,ready,inside,!!pad)
 }

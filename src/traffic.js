@@ -1,3 +1,4 @@
+import {curbIncidents,noticeImpact} from './curb-incident.js'
 import {ground,wall,clamp,freePosition} from './world.js'
 import {walkCarGap,walkRadius} from './on-foot.js'
 import {obstaclesNear} from './obstacles.js'
@@ -218,7 +219,9 @@ function detour(n,axis,side,target,low,high) {
   return clamp(target,low,high)
 }
 
-export function createTraffic({cars,crowd,pose,seed=63,tram}) {
+export function createTraffic({cars,crowd,pose,seed=63,tram,onIncident}) {
+  const incidents=curbIncidents(cars,crowd,tram,onIncident)
+  let stranded
   const grid = spatialIndex()
   const rolling = new Map()
   const next = {x:0,z:0}
@@ -235,6 +238,7 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
     walkerCount = crowd.length
   }
   function rebuild({ride,p,tramState}={}) {
+    incidents.clear()
     lastRide = null
     rolling.clear()
     vx = vz = 0
@@ -304,11 +308,13 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
   // A hard contact can slide a parked car a short distance on locked
   // tires. Resolve the contact off centre so a corner hit can also pivot
   // the car. Occupied traffic keeps its lane and brakes for the impact.
-  function deflect({other:c,x,z,nx,nz,closing}) {
+  function deflect(hit,time,driver) {
+    const {other:c,x,z,nx,nz,closing}=hit
     if (c.auto) {
       c.velocity = Math.max(0,(c.velocity??c.auto)-closing)
       return
     }
+    incidents.start(hit,time,driver)
     if (closing<3)return
     const mass = [1,1.16,1.32][c.variant]??1
     const speed = Math.min(6.5,(closing-3)*.32/mass)
@@ -355,8 +361,11 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
     const dx = Math.round(Math.sin(heading)), dz = -Math.round(Math.cos(heading))
     const {x,z} = c.p
     const nearby = grid.near(x+dx*7,z+dz*7,16)
-    const lane = passingLine(c,nearby,ride,person,dx,dz,heading)
+    // Once the immediate danger passes, edge around a stopped player
+    // using the ordinary parked-car path and clearance checks.
+    const lane = passingLine(c,nearby,stranded ? null : ride,person,dx,dz,heading)
     let room = stopForLight(time,c,dx,dz,c.velocity ?? c.auto)
+    if (incidents.active.length) room = Math.min(room,incidents.room(x,z,dx,dz,time))
     if (!lane.canPass) room = Math.min(room,lane.distance-11)
     if (tram && dx) {
       // Cross traffic clears the track if already committed. Otherwise
@@ -721,6 +730,19 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
     if (oncoming && !n.evade && (target-home)*n.dir>=0) {
       target += n.dir
     }
+    let reaction=n.witness && noticeImpact(n,time,variation)
+    if(reaction){
+      if(Math.abs(crosswalk)<11.5 || Math.abs(p[side]-road)<8.4 || steppingClear || oncoming || focus<6){
+        glance=lookToward(n,(reaction.p[axis]-p[axis])*n.dir,reaction.p[side]-p[side])
+        reaction=undefined
+      }else{
+        wait=true
+        rest=false
+        glance=0
+        const away=Math.sign(p[side]-reaction.p[side])
+        if(target===home && away===toward)target=home+toward*reaction.step
+      }
+    }
     const mid = shopping ? route.center : route ? home : road+toward*10.85
     const span = shopping ? 1 : route ? 1.45 : 2.5
     target = detour(n,axis,side,target,mid-span,mid+span)
@@ -756,7 +778,7 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
     n.look += (glance-n.look)*(1-Math.exp(-(glance ? 13 : 5)*dt))
     // Keep the departing driver's gait in phase with the last step out.
     const clock=n.departedAt===undefined?time+variation*4:time
-    poseWalker(n,dt,clock,dx,dz,heading+bodyTurn,n.look,distance2(p,eye))
+    poseWalker(n,dt,clock,dx,dz,heading+bodyTurn,n.look,distance2(p,eye),reaction)
   }
 
   function update({dt,time,ride,transfer,p,camera,replay}) {
@@ -772,7 +794,14 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
       lastX = ride.p.x
       lastZ = ride.p.z
     }
-    if (tram) stepCableLine(tram,dt,time,grid.near(tram.p.x,tram.p.z,7,21),person,ride,signalPhase,landing)
+    stranded=incidents.step(time,ride,vx*vx+vz*vz>.01)
+    if (tram) {
+      // A stalled driver can also hold the tracks. Allow the operator
+      // to reverse after the existing wait, just as for an empty car.
+      const blocker=stepCableLine(tram,dt,time,grid.near(tram.p.x,tram.p.z,7,21),
+        person,stranded ? null : ride,signalPhase,landing)
+      incidents.warn(blocker,time)
+    }
     for (let id=0;id<cars.length;id++) {
       const c = cars[id]
       if (c===ride||transfer?.car===c) rolling.delete(c)
@@ -787,5 +816,5 @@ export function createTraffic({cars,crowd,pose,seed=63,tram}) {
     for (let i=0; i<crowd.length; i++) walk(crowd[i],i,dt,time,ride,person,eye,transfer)
     index()
   }
-  return {update,blocked,rebuild,deflect}
+  return {update,blocked,rebuild,deflect,incidents:incidents.active}
 }

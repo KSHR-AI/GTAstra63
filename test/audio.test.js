@@ -882,3 +882,20 @@ test('the full jazz arrangement loops in time with alternate solos and bounded p
   tick(90,150)
   assert.equal(radio().length,bars.length+1)
 })
+
+test('one impatient bell between draws, no repeat on pause or late arrival',async t=>{
+  const {state,tram,tick,strikes}=await tramScene(t,'incident')
+  tick(0)
+  tram.warningAt=.05
+  tick(.15)
+  tick(.15)
+  tick(.2)
+  assert.equal(strikes().length,1)
+  state.focus=false
+  tick(.25)
+  tram.warningAt=.3
+  state.focus=true
+  tick(.35)
+  tick(.4)
+  assert.equal(strikes().length,1)
+})

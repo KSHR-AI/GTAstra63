@@ -153,7 +153,7 @@ export function stepCableLine(tram,dt,time,nearby,person,ride,signal,landing) {
   const station = (cableStops[index].z-p.z)*direction
   const speed = Math.abs(tram.velocity)
   let room = Math.min(station,signalRoom(time,p.z,direction,speed,signal))
-  let parked = false
+  let parked = false, blocker
   function yieldTo(point) {
     if (Math.abs(point.x-rail)>=halfWidth+.33) return
     const ahead = (point.z-p.z)*direction
@@ -167,11 +167,16 @@ export function stepCableLine(tram,dt,time,nearby,person,ride,signal,landing) {
     const across = other.p.x-rail
     if (other.dir!==undefined) {
       const crossing = other.alongX && other.dir*across<0 && !other.stun
-      if (Math.abs(across)<(crossing ? 3.8 : 1.5)) room = Math.min(room,ahead-halfLength-.95)
+      if (Math.abs(across)<(crossing ? 3.8 : 1.5) && ahead-halfLength-.95<=room) {
+        room = ahead-halfLength-.95
+        blocker = undefined
+        parked = false
+      }
     } else if (Math.abs(across)<halfWidth+1+1.25*Math.abs(Math.sin(other.a))) {
       const clearance = halfLength+1.75+1.25*Math.abs(Math.cos(other.a))
       if (ahead-clearance<room) {
         room = ahead-clearance
+        blocker = other
         parked = !other.auto && other!==ride
       }
     }
@@ -180,7 +185,7 @@ export function stepCableLine(tram,dt,time,nearby,person,ride,signal,landing) {
   if (parked && room<.01 && speed===0) {
     tram.blockedTime += dt
     if (tram.blockedTime>=8) reverse(tram)
-    return
+    return blocker
   }
   tram.blockedTime = 0
   // With a fixed step the car travels at the new velocity for one tick.
@@ -191,4 +196,5 @@ export function stepCableLine(tram,dt,time,nearby,person,ride,signal,landing) {
   place(tram,p.z+direction*velocity*dt)
   tram.velocity = velocity ? -direction*velocity : 0
   if (Math.abs(cableStops[index].z-p.z)<1e-6) open(tram,index)
+  else if (velocity<speed || room<.1) return blocker
 }

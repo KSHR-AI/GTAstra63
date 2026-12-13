@@ -44,10 +44,16 @@ function plant(rig,weight,x,z,sin,cos,scale,dt,time) {
   rig.hips.position.y=(rig.height-root)/scale
 }
 
-export function poseWalker(n,dt,time,dx,dz,heading,glance,range) {
+export function poseWalker(n,dt,time,dx,dz,heading,glance,range,reaction) {
   const {p,obj} = n
   const length = Math.hypot(dx,dz)
-  const yaw = length>dt*.05 && n.curbAt===undefined ? Math.atan2(-dx,-dz) : heading
+  let yaw = length>dt*.05 && n.curbAt===undefined ? Math.atan2(-dx,-dz) : heading
+  if(reaction){
+    const delta=reaction.yaw-yaw
+    yaw+=reaction.weight*Math.atan2(Math.sin(delta),Math.cos(delta))
+    const lead=reaction.yaw-(n.facing??yaw)
+    glance=clamp(Math.atan2(Math.sin(lead),Math.cos(lead)),-.94,.94)*reaction.weight
+  }
   // Keep updating heading when out of view. During a U-turn
   // the walker rotates on the spot before taking the first return step.
   const error = yaw-(n.facing ?? yaw)
@@ -68,11 +74,18 @@ export function poseWalker(n,dt,time,dx,dz,heading,glance,range) {
   if (!obj.getObjectByName || n.stun) return
   n.rig ??= {
     hips:obj.getObjectByName('hips'),head:obj.getObjectByName('head'),
+    arm:obj.getObjectByName('arm1'),fore:obj.getObjectByName('fore1'),
     chest:obj.getObjectByName('chest'),feet:[-1,1].map(i=>obj.getObjectByName('foot'+i))
   }
   const rig = n.rig
   if (!rig.head || !rig.chest || !rig.hips || !rig.feet[0] || !rig.feet[1]) return
   rig.head.rotation.y += .78*glance
   rig.chest.rotation.y += .2*glance
+  if(reaction && rig.arm && rig.fore){
+    rig.chest.rotation.x-=.2*reaction.recoil
+    rig.arm.rotation.x+=.92*reaction.recoil
+    rig.fore.rotation.x+=1.23*reaction.recoil
+    rig.head.rotation.x-=.16*reaction.weight
+  }
   if (range<36*36) plant(rig,clamp((1296-range)/720,0,1),p.x,p.z,s,c,scale,dt,time)
 }
