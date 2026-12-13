@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {Scene,PerspectiveCamera} from 'three'
 import {nightFares,validate} from '../src/night-fares.js'
 import {night} from '../src/daylight.js'
+import {liftAdvice} from '../src/activities.js'
 import {car} from '../src/car.js'
 import {pose} from '../src/driving.js'
 import {record,resetObstacles} from '../src/obstacles.js'
@@ -185,6 +186,50 @@ test('two real drives, single settlement per exit and deterministic recognition'
   }
   assert.deepEqual(run(),run())
 })
+
+for(const [rider,pickup,stops] of [['Crumb',153,[94]],['Moth',72,[-41,-278]]]){
+  test(rider+' distinguishes rail, curb, heading and approaching traffic at each door',()=>{
+    const {ride,park,step,fares,addCar,board,commits}=setup()
+    const passing=addCar(4.8,240,0,1,0,6)
+    function stop(x,z,a=0){
+      ride.p.x=x
+      ride.a=a
+      park(z)
+      step()
+      return fares.status()
+    }
+    function checkDoor(z){
+      assert.equal(stop(0,z).hint,'Move right of the tracks')
+      const [,line,curbHint]=liftAdvice({ride,p:ride.p,fares},{guide:'I'})
+      assert.match(line,/Move right of the tracks/)
+      assert.equal(curbHint,true)
+      assert.equal(stop(3.4,z,Math.PI).hint,'Face north on Hyde')
+      assert.equal(stop(7.36,z).hint,'Move left into the lane')
+      passing.p.z=z+4.7
+      assert.match(stop(3.4,z).hint,/Wait for traffic/)
+      fares.press()
+      step()
+      assert.equal(fares.crossing,undefined)
+      passing.p.z=240
+    }
+    if(rider==='Moth')for(const z of [59,69])assert.equal(stop(3.4,z).hint,'Back up from the junction')
+    let z=pickup
+    for(const [i,goal] of stops.entries()){
+      checkDoor(z)
+      const ready=stop(3.4,z)
+      assert.equal(ready.rider,rider)
+      assert.ok(ready.offer,ready.hint)
+      board()
+      assert.equal(fares.route.goal.z,goal)
+      checkDoor(goal)
+      assert.equal(commits.length,i)
+      assert.equal(stop(3.4,goal).state,'leaving')
+      step(600)
+      assert.equal(commits.length,i+1)
+      z=goal
+    }
+  })
+}
 
 test('clear approach required, recheck moving traffic, recover on interruption and swap',()=>{
   const {step,ride,fares,board,commits,park,cars,addCar}=setup({stress:true})

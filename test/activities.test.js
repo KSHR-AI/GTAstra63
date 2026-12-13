@@ -89,7 +89,7 @@ test('the next map opening uses current keyboard or controller shortcuts',()=>{
 test('the saved trip reminder expires, yields to live cues and stays dismissed on restart',t=>{
   const button={querySelector:()=>({})}
   const title={},detail={}
-  const note={hidden:true,querySelector:tag=>tag==='b'?title:detail}
+  const note={hidden:true,classList:{toggle(){}},querySelector:tag=>tag==='b'?title:detail}
   const old=Object.getOwnPropertyDescriptor(globalThis,'document')
   Object.defineProperty(globalThis,'document',{configurable:true,value:{
     getElementById:id=>id==='local'?button:note

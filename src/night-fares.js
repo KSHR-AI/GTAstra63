@@ -295,12 +295,20 @@ export function nightFares(scene,cars,tram,city=null,draw=cuePanel(),responders=
     sound('enter')
   }
   function door(ride){
-    if(ride.p.x<.85||ride.p.x>7.35||Math.cos(ride.a)<.82){
-      hint='Face downhill on Hyde'
+    if(Math.cos(ride.a)<.82){
+      hint='Face north on Hyde'
       return
     }
-    if(Math.abs(ride.p.z-curb.z)>9||
-      Math.abs(ride.p.z-60*Math.round(ride.p.z/60))<11){
+    if(ride.p.x<.85||ride.p.x>7.35){
+      hint=ride.p.x<.85?'Move right of the tracks':'Move left into the lane'
+      return
+    }
+    const junction=60*Math.round(ride.p.z/60)
+    if(Math.abs(ride.p.z-junction)<11){
+      hint=curb.z>junction?'Back up from the junction':'Clear the junction'
+      return
+    }
+    if(Math.abs(ride.p.z-curb.z)>9){
       hint='Pull alongside the curb'
       return
     }
@@ -418,6 +426,7 @@ export function nightFares(scene,cars,tram,city=null,draw=cuePanel(),responders=
       hint=cue.symbol+'  '+cue.text+'  ·  '+Math.round(cue.meters)+' m'
       return
     }
+    alongside=true
     hint='Stop  ·  '+goal.name
     if(!stoppedForExit(speed))return
     // Try nearby pavement on either side of a pole or parked bumper.

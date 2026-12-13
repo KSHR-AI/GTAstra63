@@ -380,8 +380,9 @@ export function cityMap({parks,state,pause,enabled,shortcut,request,label,city,f
       const rotation=Math.round(angle*180/Math.PI)+'deg'
       if(arrow.style.getPropertyValue('--turn')!==rotation)arrow.style.setProperty('--turn',rotation)
     }
+    const f=close&&fares.status()
+    guidance.classList.toggle('curbHint',!!f&&f.rider===pickup&&f.alongside)
     if(close){
-      const f=fares.status()
       const here=f.rider===pickup
       showText('b',here&&f.offer?'✓':'•')
       showText('span',active.name)

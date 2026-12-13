@@ -72,12 +72,16 @@ export function activityGuide(s,k,city){
 
 export function liftAdvice(s,k){
   const f=s.fares.status()
-  if(s.fares.busy)return [f.rider,f.state==='riding'?'Drive to '+f.goal+' and stop.':'Stay stopped until the door closes.']
+  if(s.fares.busy){
+    if(f.alongside&&f.hint)return [f.rider,f.hint,true]
+    return [f.rider,f.state==='riding'?'Drive to '+f.goal+' and stop.':'Stay stopped until the door closes.']
+  }
   if(s.blocked)return ['Night fares',s.blocked]
   if(f.state==='walking')return [f.rider,'Let the rider reach the sidewalk.']
   const closest=nearestRiders(s)[0]
   if(!closest)return ['No riders waiting','Leave the block and try again after dark.']
   const title=closest.pickup+' · '+bearing(s.p,closest)
+  if(f.alongside&&f.rider===closest.pickup&&f.hint)return [title,f.hint+' · '+k.guide+' for map',true]
   if(!f.night||!s.ride||f.rider===closest.pickup&&gap(s.p,closest)<14){
     return [title,nextStep(s,k,closest)+' · '+k.guide+' for map']
   }

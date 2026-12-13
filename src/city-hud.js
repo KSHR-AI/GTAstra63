@@ -23,7 +23,8 @@ export function cityPanel(city,menu,now,open){
     advice=null
     note.hidden=true
   }
-  function show(label,line){
+  function show(label,line,curbHint=false){
+    note.classList.toggle('curbHint',curbHint)
     if(title.textContent!==label)title.textContent=label
     if(detail.textContent!==line)detail.textContent=line
     note.hidden=false

@@ -1,4 +1,7 @@
 #nightFare{pointer-events:none}
+/* Give the live curb instruction one home, even on a short screen. */
+body:has(#cityNote.curbHint:not([hidden])) #guidance.curbHint,
+body:has(#cityNote.curbHint:not([hidden]),#guidance.curbHint:not([hidden])) #nightFare .hail{display:none}
 :is(.clean,.photographing,.viewing,.screening,.pulsing) #nightFare,body:has(dialog[open]) #nightFare{display:none}
 #nightFare div{position:absolute;left:50%;transform:translateX(-50%);background:#0c1721f2;border-radius:6px;white-space:nowrap;box-shadow:0 3px 14px #030b1661}
 #nightFare .hail{transform:translate(-50%,-100%);padding:8px 13px;border-bottom:2px solid var(--accent);color:#ffe2a2;font-size:13px;font-variant-numeric:tabular-nums}
