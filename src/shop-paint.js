@@ -7,7 +7,8 @@ export const tiles={
   fascia:i=>[4,128*i+4,760,120],
   blade:i=>[771+85*i,3,79,378],
   poster:i=>[3+128*i,387,122,250],
-  door:[259,387,250,250],
+  leaf:i=>[260+84*i,388,80,186],
+  plate:i=>[258+128*(i-1),580,124,58],
   subtitle:i=>[515,387+i*85,506,79],
   stucco:[3,643,506,250],brick:[515,643,506,250],
   marquee:[4,900,504,120],awning:[516,900,248,120],
@@ -96,14 +97,36 @@ function shopMap(){
     label(i?'MERIDIAN':'FERRY',x+64,604,92,'bold 30px serif',cream)
     label('A  P A L O M A  F I L M',x+64,620,92,'bold 8px serif',cream)
   }
-  rect(256,384,256,256,'#262e2d')
-  for(const x of [264,388]){
-    panel(x,391,116,187,copper,'#26363d',4)
-    fade(x+4,395,108,178,'#506067','#141f26')
-    for(let k=0;k<8;k++)rect(x+7,411+k*17,102,3,'#eace9818')
-    panel(x+8,462,100,47,cream,'#442a22',2)
-    label(x===264?'OPEN':'PUSH',x+57,495,79,'bold 27px serif',cream)
-    panel(x,583,116,49,copper,dark,3)
+  // Three door leaves and a pair of small transom plates. Reeded glass
+  // on the inactive leaf, a different sign and seal for each business.
+  rect(256,384,256,256,'#282625')
+  for(let i=0;i<3;i++){
+    const x=258+84*i
+    panel(x+2,388,80,145,copper,'#26363d',2)
+    fade(x+4,390,76,141,'#506067','#141f26')
+    for(let k=0;k<13;k++)rect(x+5+k*6,391,2,139,'#dbeaf328')
+    for(let k=0;k<8;k++)rect(x+5,398+k*17,74,2,'#eace9818')
+    panel(x+2,536,80,38,copper,dark,2)
+    if(!i)continue
+    oval(x+42,436,28,27,copper)
+    oval(x+42,436,26,25,dark)
+    if(i===1){
+      for(const side of [-1,1])for(let j=-2;j<3;j++)
+        oval(x+42+side*7,434+5*j,3,6,cream,.75*side)
+      rect(x+41,422,2,31,cream)
+    }else{
+      for(const side of [-1,1]){
+        oval(x+42+side*9,433,13,4,cream,-side*.5)
+        oval(x+42+side*10,437,13,5,dark,-side*.4)
+      }
+      for(let j=-1;j<=1;j++)rect(x+28,449+j*3,28,1,copper)
+    }
+    panel(x+9,477,66,25,cream,css(shops[i].paint),1)
+    label(i===1?'Closed':'CLOSED',x+42,495,58,i===1?'italic 17px serif':'bold 13px serif',cream)
+    const u=256+128*(i-1)
+    panel(u+2,580,124,58,copper,css(shops[i].paint),2)
+    label(i===1?'BEACH':'BAY',u+64,611,104,'bold 25px serif',cream)
+    label('S T R E E T',u+64,627,100,'12px serif',cream)
   }
   rect(0,640,512,256,'#efe5cc')
   rect(512,640,512,256,'#c0a78d')
@@ -128,16 +151,17 @@ function shopMap(){
   }
   fade(512,896,256,128,'#27182191','#fff5d91f')
   rect(768,896,128,128,'#756955')
-  for(let j=0;j<8;j++)for(let i=0;i<8;i++){
-    const x=768+i*16,y=896+j*16
-    rect(x,y,15,15,(i+j)%2?'#f7eddf':'#cec9b6')
-    rect(x,y,15,2,'#fffdf088')
+  for(let j=0;j<16;j++)for(let i=0;i<16;i++){
+    const x=768+i*8,y=896+j*8
+    rect(x,y,7.5,7.5,(i+j)%2?'#eae2cf':'#c0b49d')
+    rect(x,y,7,1,'#fffdf088')
+    if(j%4===1 && i%4===1)oval(x+4,y+4,2,2,'#97735e')
   }
   rect(896,896,128,128,'#faf8f2')
   for(let j=0;j<90;j++)rect(898+rnd()*113,896+rnd()*124,rnd()*12,1,'#99744823')
 
-  // Paint each room in local coordinates. Shelves and lamps sit behind
-  // moving glass reflections while the outside trim stays fixed.
+  // The box office and apartments retain their parallax cards. The
+  // bakery and bookshop use their cells as separate interior surfaces.
   for(let i=0;i<4;i++){
     const x=i%2*512,y=1024+Math.floor(i/2)*512
     c.setTransform(1,0,0,1,x,y)
@@ -150,40 +174,137 @@ function shopMap(){
       rect(0,437,512,75,'#57221d')
       rect(0,434,512,8,copper)
     }else if(i===1 || i===2){
-      for(let j=0;j<4;j++){
-        const shelf=191+j*101
-        fade(0,shelf-96,512,94,'#261d1a','#73412d')
-        if(i===2){
-          for(let k=0;k<512;){
-            const h=44+rnd()*48,w=7+rnd()*19
-            rect(k,shelf-h,w,h,['#95352c','#446959','#798690','#cda34d','#4d3134','#e7bd90'][Math.floor(6*rnd())])
-            rect(k+1,shelf-h,2,h,'#ffffff4a')
-            for(let a=0;a<4;a++)rect(k+2,shelf-h+5+a*4,w-4,1,cream)
-            rect(k+2,shelf-11,w-4,2,cream)
-            k+=w+2
+      // Two separate shop interiors in each former display cell. The
+      // lower strip supplies artwork for the physical foreground shelves.
+      const bakery=i===1
+      for(let j=0;j<2;j++){
+        const left=j*252+3
+        fade(left,0,250,296,'#17191c',bakery?'#795139':'#553f37')
+        if(bakery){
+          // Glazed tile around the brick oven and flour shelves.
+          for(let row=0;row<11;row++)for(let col=0;col<9;col++){
+            const px=left+30*col-(row%2)*15
+            const u=Math.max(left,px),width=Math.min(left+250,px+30)-u
+            if(width>2)fade(u,5+14*row,width-1,13,'#a18e71','#756852')
           }
-        }else{
-          for(let k=0;k<6;k++){
-            if(rnd()<.17)continue
-            const u=43+k*85+rnd()*9,v=shelf-21-rnd()*8
-            if(j===1 || (j===3 && k>1)){
-              for(let a=-1;a<=1;a++){
-                const q=u+a*24
-                oval(q,v-13,12,39,'#aa5927',.25)
-                oval(q,v-15,9,35,'#d6914a',.25)
-                for(let n=-1;n<=1;n++)oval(q+4*n,v-18-16*n,6,2,cream,.72)
+          if(!j){
+            panel(left+15,33,220,174,'#49271f','#ab6540',8)
+            for(let y=41;y<199;y+=11)for(let x=left+23;x<left+227;x+=34)
+              rect(x,y,33,10,['#8c4a32','#6f3329','#995437'][Math.floor(rnd()*3)])
+            oval(left+125,143,76,56,'#ca8e54')
+            oval(left+125,144,68,49,'#231b1b')
+            rect(left+57,142,136,55,'#231b1b')
+            for(let k=0;k<11;k++)oval(left+65+k*12,188,9,11+7*rnd(),'#482219')
+            fade(left+57,160,136,38,'#5e2211','#ffa12d')
+            for(let k=0;k<18;k++)oval(left+65+k*7,192,5,3+8*rnd(),'#ffcc62',.2)
+            for(let k=0;k<10;k++)rect(left+58+k*14,164,3,34,'#34161a')
+            rect(left+12,198,226,7,'#c59c6f')
+          }else{
+            for(let row=0;row<2;row++){
+              const y=100+62*row
+              for(let col=0;col<7;col++){
+                const u=left+16+col*31,h=26+rnd()*23
+                if((col+row)%4===2)continue
+                rect(u-1,y-h,25,h,'#392320')
+                fade(u,y-h,22,h,'#c59f68','#896143')
+                rect(u+2,y-h,3,h,'#fff4c250')
+                rect(u-1,y-h,24,4,row?'#784337':'#8d3527')
+                panel(u+3,y-h*.71,16,h*.45,'#642e23','#e6ca98',2)
+                for(let r=0;r<2;r++)rect(u+6,y-h*.57+3*r,10,1,'#4f3928')
               }
-            }else{
-              const w=29+12*rnd()
-              oval(u,v,w,25,'#9f4413')
-              oval(u,v-6,w-4,19,j===0?'#b4682b':'#d88632')
-              for(let a=-1;a<=1;a++)oval(u+14*a,v-13,2,9,'#e9b97c',.51)
+              fade(left+7,y,236,10,'#d39857','#4d261d')
+              fade(left+7,y+10,236,25,'#261b1988','#391b1500')
             }
           }
+          for(let k=0;k<7;k++){
+            const u=left+22+k*34,v=234-7*rnd()
+            if(j && k<4){
+              fade(u-15,211,29,37,'#ae835d','#714329')
+              rect(u-14,217,27,5,'#e9c68d')
+              oval(u,230,8,8,'#702823')
+            }else{
+              oval(u,v,17,12,'#9c511c')
+              oval(u,v-3,16,9,'#d78a3b')
+              for(const a of [-1,0,1])oval(u+a*8,v-4,2,5,'#f8ce8f',.45)
+            }
+          }
+          fade(left,241,250,55,'#c6874f','#321f1d')
+          rect(left,241,250,3,'#e6bf85')
+          for(let u=left+6;u<left+243;u+=50)panel(u,251,43,42,'#351d18','#6f3e27',3)
+        }else{
+          for(let y=56;y<294;y+=47){
+            fade(left,y-46,250,45,'#100f14','#442721')
+            for(let u=left+6;u<left+237;){
+              const w=4+Math.floor(rnd()*10),h=24+Math.floor(rnd()*19)
+              rect(u,y-h,w,h,['#b95840','#436b68','#657e93','#b6793e','#653833','#dcc8a5'][Math.floor(rnd()*6)])
+              rect(u+1,y-h,1,h,'#ffffff50')
+              for(const t of [3,6,h-4])rect(u+1,y-h+t,w-2,1,'#ffdc969e')
+              u+=w+1
+            }
+            fade(left,y,250,6,'#bd7645','#4d2719')
+          }
+          rect(left,0,6,296,'#34201a')
+          rect(left+244,0,6,296,'#34201a')
         }
-        fade(0,shelf,512,11,'#dd9c54','#3b221c')
-        for(const u of [36,214,345])rect(u,shelf,35,12,cream)
+        const light=c.createRadialGradient(left+125,139,3,left+125,139,156)
+        light.addColorStop(0,bakery?'#f8ab4736':'#ffb76445')
+        light.addColorStop(1,'#090d17b0')
+        rect(left,0,250,296,light)
+        fade(left,0,250,66,'#090a12a6','#16131800')
       }
+      for(let j=0;j<4;j++){
+        const x=2+j*(bakery?126:127)
+        if(bakery){
+          panel(x,300,124,108,'#c8914f','#20332d',3)
+          label(['SUNDAY','DAILY','HOUSE','PASTRY'][j],x+62,323,90,'bold 14px serif',cream)
+          rect(x+16,330,92,1,cream)
+          for(let row=0;row<3;row++){
+            const line=['Brioche   6','Honey rye   8','Fougasse   5','Baguette   4','Country   9','Sesame   7','Olive   8','Walnut   7','Seeded   6','Lemon tart   6','Palmier   3','Almond   5']
+            label(line[j*3+row],x+62,352+row*20,98,'italic 17px serif','#f6ebca')
+          }
+          fade(x,409,124,61,'#d49049','#6e2812')
+          for(let n=0;n<90;n++)oval(x+3+rnd()*117,414+rnd()*49,1+rnd(),1,rnd()<.5?'#56231555':'#ffefbd77')
+          // Score the upright baguettes across the crust. The shorter
+          // loaves use deeper cuts along the curved crown.
+          if(j===3){
+            for(let k=0;k<5;k++)oval(x+63,417+k*8,28,1.7,'#f5c886',-.09)
+          }else for(let k=0;k<3;k++){
+            const u=x+27+k*33,v=432+k*3
+            oval(u,v,7,18,'#8b411b',.62)
+            oval(u-1,v-2,4,15,'#e5b275',.62)
+            oval(u-4,v-3,2,11,'#ffdeb0',.62)
+          }
+        }else{
+          // Four local prints double as jackets on the small easels.
+          const ink=['#1e3841','#602823','#163a43','#2d2a39'][j]
+          const sky=['#dc7744','#95bfbc','#edb350','#626c98'][j]
+          panel(x,299,125,208,cream,sky,8)
+          oval(x+34+15*j,383,23,23,'#fff2c6')
+          for(let k=0;k<108;k++){
+            const h=17+10*Math.sin((k+14*j)/17)+.17*k
+            rect(x+8+k,461-h,1.1,h,ink)
+          }
+          if(j%2){
+            for(let k=0;k<11;k++)rect(x+9+k*9,384+39*rnd(),8,67,ink)
+            for(let k=0;k<31;k++)rect(x+11+rnd()*90,423+rnd()*25,2,3,'#e5be74')
+          }else{
+            for(const u of [32,86]){
+              rect(x+u,380,6,77,ink)
+              for(let k=-23;k<24;k++)rect(x+u+k+3,380+Math.abs(k)*.94,1.5,3,ink)
+            }
+            rect(x+8,406,108,5,ink)
+          }
+          rect(x+8,452,109,47,ink)
+          label(['TIDES','HEIGHTS','SPAN','NIGHT'][j],x+62,341,99,'bold 26px serif',ink)
+          label(['THE BAY','CITY WALKS','CROSSINGS','TROLLEY'][j],x+62,479,93,'bold 14px sans-serif',cream)
+        }
+      }
+      if(bakery){
+        rect(0,470,512,42,'#673313')
+        for(let j=0;j<6;j++)for(let k=0;k<26;k++)
+          fade(k*19+(j%2)*9,471+j*6,18,5,'#dda558','#904622')
+      }
+      continue
     }else{
       for(let u=0;u<512;u+=23)fade(u,0,18,512,'#57463e','#352a26')
       for(let j=0;j<9;j++){
@@ -228,11 +349,45 @@ export function shopMaterial(environment){
   matte.onBeforeCompile=shader=>{
     shader.uniforms.shopStreet={value:environment}
     shader.uniforms.windowNight=night
-    shader.fragmentShader=shader.fragmentShader
+    // A single opaque draw handles the whole vitrine. Store the pane
+    // orientation separately so the reflection stays continuous across
+    // the contents, including at oblique angles and in vehicle probes.
+    const vary='varying vec4 vShopPane; varying vec3 vShopLamp;\n'
+    shader.vertexShader='attribute vec4 shopGlass;\n'+vary+(shader.vertexShader??T.ShaderLib.lambert.vertexShader).replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      vShopPane=vec4(0.);
+      vShopLamp=shopGlass.xyz/32.;
+      if(shopGlass.w>.5){
+        vec3 axis=mod(shopGlass.w,2.)>.5 ? vec3(0.,0.,1.) : vec3(1.,0.,0.);
+        float depth=4.88-dot(position,axis);
+        #ifdef USE_INSTANCING
+          axis=mat3(instanceMatrix)*axis;
+        #endif
+        vShopPane=vec4(normalMatrix*axis,(1.+depth)*(shopGlass.w>2.5?-1.:1.));
+      }`)
+    shader.fragmentShader=vary+shader.fragmentShader
       .replace('#include <common>','#include <common>\nuniform sampler2D shopStreet;\nuniform float windowNight;')
       .replace('#include <opaque_fragment>',`
         vec2 dx=dFdx(vMapUv),dy=dFdy(vMapUv);
-        if(vMapUv.y<.5) {
+        if(abs(vShopPane.w)>.5){
+          vec3 eye=normalize(vViewPosition),pane=normalize(vShopPane.xyz);
+          vec3 ray=transformDirectionByInverseViewMatrix(reflect(-eye,pane),viewMatrix);
+          vec3 street=textureLod(shopStreet,equirectUv(ray),.83).rgb;
+          float facing=saturate(dot(eye,pane));
+          float fresnel=pow(1.-facing,4.);
+          float recess=abs(vShopPane.w)-1.;
+          float exposure=mix(1.,.48,smoothstep(.24,1.15,recess));
+          float distance2=dot(vShopLamp,vShopLamp);
+          float pool=1./(1.+2.9*distance2);
+          vec3 amber=vec3(1.,.585,.253);
+          vec3 light=mix(vec3(.49,.45,.42),vec3(1.06,.71,.48),windowNight);
+          light+=amber*pool*mix(1.4,4.7,windowNight);
+          vec3 stock=diffuseColor.rgb*light*exposure+.31*outgoingLight;
+          stock+=amber*(.064+.216*windowNight)*pool;
+          if(vShopPane.w<0.)stock=vec3(2.5,1.55,.62)*(1.+1.8*windowNight);
+          street*=mix(vec3(.102,.126,.156),vec3(.006,.012,.024),windowNight);
+          outgoingLight=stock*(1.-.84*fresnel)+street*(1.+4.*fresnel);
+        }else if(vMapUv.y<.5) {
           vec3 eye=normalize(vViewPosition);
           vec3 n=transformNormalByInverseViewMatrix(normal,viewMatrix);
           vec3 gaze=transformDirectionByInverseViewMatrix(-eye,viewMatrix);
@@ -251,7 +406,7 @@ export function shopMaterial(environment){
           display*=mix(.13,.72,reveal);
           if(windowNight>0.){
             bool upstairs=cell.x>1. && cell.y<1.;
-            // The three shop windows share ceiling lamps at either end.
+            // The box office has ceiling lamps at either end.
             // The more domestic room above has a single shaded pendant.
             vec2 source=upstairs ? vec2(.56,.38):vec2(behind.x<.5?.165:.836,.8);
             vec2 delta=(behind-source)*(upstairs?4.37:7.1);
@@ -281,7 +436,7 @@ export function shopMaterial(environment){
             vec3 tube=mix(neon,vec3(1.,.817,.491),blade?.61:.8);
             outgoingLight+=windowNight*(paint*.57+neon*halo*.88+tube*letters*(blade?2.49:1.71));
           }else if(px.y<640.){
-            // Framed one-sheets and small OPEN / PUSH plaques.
+            // Framed one-sheets and brass seals.
             float strength=px.x<256.?.97:.47+.68*smoothstep(.16,.58,paint.g);
             outgoingLight+=windowNight*paint*vec3(1.,.879,.686)*strength;
           }else if(px.y>896. && px.x<512.){

@@ -22,8 +22,8 @@ const wall=4.88,cut=2.88,back=-4.98
 // Four vertices per face keep the creased normals and distinct pieces of
 // type at a corner, including the angled sign. Two buffers share one paint.
 function batch(){
-  const positions=[],colors=[],uv=[],indices=[],tint=new T.Color()
-  function face(a,b,c,d,paint,tile=tiles.plain,light=1){
+  const positions=[],colors=[],uv=[],glass=[],indices=[],tint=new T.Color()
+  function face(a,b,c,d,paint,tile=tiles.plain,light=1,pane=0,lamp){
     const n=positions.length/3
     tint.set(paint).multiplyScalar(light)
     const [x,y,w,h]=tile,l=x/1024,r=(x+w)/1024,t=1-y/2048,f=1-(y+h)/2048
@@ -35,13 +35,24 @@ function batch(){
       uv.push(l,t)
       indices.push(n,n+2,n+3)
     }
-    for(let i=0;i<(d?4:3);i++)colors.push(tint.r,tint.g,tint.b)
+    // Signed bytes in 1/32 m units cover each recess (under 3 m
+    // from a pendant on either axis). W carries the street normal
+    // (+Z or +X) and an extra bit for the luminous diffuser.
+    for(let i=0;i<(d?4:3);i++){
+      colors.push(tint.r,tint.g,tint.b)
+      if(lamp){
+        const vertex=i===0?a:i===1?b:i===2?c:d
+        for(let j=0;j<3;j++)glass.push(Math.round((lamp[j]-vertex[j])*32))
+      }else glass.push(0,0,0)
+      glass.push(pane)
+    }
   }
   function finish(){
     const g=new T.BufferGeometry()
     g.setAttribute('position',new T.Float32BufferAttribute(positions,3))
     g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
     g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+    g.setAttribute('shopGlass',new T.Int8BufferAttribute(glass,4))
     g.setIndex(indices)
     g.computeVertexNormals()
     return g
@@ -93,7 +104,8 @@ function entrance(g,fine,face,index){
   // The Paloma has an open passage and articulated glass leaves.
   if(index!==0){
     panel(g,-w,w,-3,3.35,-.38,shade)
-    panel(g,-1,1,.125,2.45,-.37,white,tiles.door)
+    panel(g,-1,0,.125,2.45,-.37,white,tiles.leaf(index))
+    panel(g,0,1,.125,2.45,-.37,white,tiles.leaf(0))
   }
   box(g,0,-3,width,3.12,.64,.21,0x867868,tiles.stucco)
   box(g,0,.10,width-.08,.023,.49,.12,0xe4d5bc,tiles.mosaic)
@@ -109,17 +121,136 @@ function entrance(g,fine,face,index){
   }
   if(index!==0)box(g,0,.12,.06,2.36,.07,-.31,brass)
   box(g,0,2.45,2.18,.63,.25,-.13,paint)
-  panel(g,-1.06,1.06,2.57,2.955,-.12,white,tiles.subtitle(index))
+  if(index===0)panel(g,-1.06,1.06,2.57,2.955,-.12,white,tiles.subtitle(index))
+  else{
+    panel(g,-.536,.536,2.512,3,-.12,white,tiles.plate(index))
+    for(const s of [-1,1])for(const y of [2.706,2.782])
+      panel(fine,s*.819-.201,s*.819+.201,y,y+.023,-.117,brass)
+  }
   box(g,0,3.04,width,.31,.68,.22,paint)
   box(fine,0,2.42,2.25,.075,.18,-.065,brass)
   box(fine,0,3.03,width,.05,.35,.25,trim)
+}
+
+// A walk past the display should reveal the returns of the cabinet, then
+// the back wall. Project the street reflection across everything inside
+// the recess with one pane normal, independent of the merchandise normals.
+function showcase(g,fine,face,index,right,k,l,r,sill){
+  const {point,panel,box}=face,shop=shops[index],bakery=index===1
+  const x=(l+r)/2,width=r-l,d=-1.16,top=3.24,slot=(right?2:0)+k
+  const lamp=x+[-.76,1.04,.74,-1.09][slot],y=[2.14,2.32,2.19,2.38][slot],z=-.52-.13*k
+  const source=point(lamp,y-.072,z)
+  const opal=0xffebb1
+  const inside=(batch,bulb=false)=>({
+    face:(a,b,c,e,paint,tile,light)=>batch.face(a,b,c,e,paint,tile,light,(right?2:1)+(bulb?2:0),source)
+  })
+  const room=inside(g),stock=inside(fine),bulb=inside(fine,true)
+  const swatch=(u,v,w,h)=>[u+(bakery?512:0),v+(bakery?1024:1536),w,h]
+  const oak=0x995631,walnut=0x553126
+  const side=bakery?0x673e2d:0x374542
+  // Room backs, jambs, ceiling and a thick timber sill. Stop short of
+  // the static wall used by street occlusion and keep the corner sealed.
+  panel(room,l,r,sill,top,d,white,swatch(4+252*((k+Number(right))%2),4,248,288))
+  const lining=bakery?tiles.brick:swatch(33+252*k,4,116,288)
+  room.face(point(l,sill,0),point(l,sill,d),point(l,top,d),point(l,top,0),white,lining,.62)
+  room.face(point(r,sill,d),point(r,sill,0),point(r,top,0),point(r,top,d),white,lining,.62)
+  room.face(point(l,top,d),point(r,top,d),point(r,top,0),point(l,top,0),side)
+  room.face(point(l,sill,0),point(r,sill,0),point(r,sill,d),point(l,sill,d),oak)
+  const mid=x+(k===0?-.18:.18)
+  for(const u of [l,r,mid])box(fine,u,sill,.039,top-sill,.09,.118,brass)
+  panel(g,mid-.037,mid+.037,sill,top,.084,shop.paint)
+  for(const s of [-1,1]){
+    const u=mid+s*.037,a=s===1?.084:-.05,b=s===1?-.05:.084
+    g.face(point(u,sill,a),point(u,sill,b),point(u,top,b),point(u,top,a),bronze)
+  }
+  box(g,x,2.61,width+.07,.07,.12,.122,shop.paint)
+  box(fine,x,sill+.036,width,.039,.14,.148,brass)
+  // Copper pendants at alternating depths, with a turned rim and
+  // opal diffuser. The packed offsets also light the back wall.
+  box(stock,lamp,y+.16,.024,top-y-.16,.026,z,iron)
+  const ring=(j,h,r)=>point(lamp+r*Math.cos(j*Math.PI/4),y+h,z+r*Math.sin(j*Math.PI/4))
+  for(let j=0;j<8;j++){
+    stock.face(ring(j+1,0,.241),ring(j,0,.241),ring(j,.18,.046),ring(j+1,.18,.046),bakery?0xcd7032:0x377f6c)
+    bulb.face(ring(j,0,.241),ring(j+1,0,.241),ring(j+1,-.061,.129),ring(j,-.061,.129),opal)
+    bulb.face(ring(j,-.061,.129),ring(j+1,-.061,.129),point(lamp,y-.075,z),null,opal)
+  }
+  const deck=sill+.13
+  box(room,x,sill,width-.08,.13,.55,-.076,walnut)
+  panel(stock,l+.04,r-.04,sill+.104,deck,-.069,brass)
+  if(bakery){
+    // The rear shelves hold cooling bread. A chalk board and low
+    // counter stand in front, leaving a clear view into the bakehouse.
+    const sign=x+[-.82,.96,-.92,1.04][slot]
+    box(stock,sign,deck+.34,.94,.79,.072,-.36,oak)
+    panel(stock,sign-.437,sign+.437,deck+.377,deck+1.10,-.348,white,swatch(4+126*slot,302,119,102))
+    for(const s of [-1,1]){
+      const u=sign+s*.34
+      panel(stock,u-.026,u+.026,deck,deck+.34,-.38,brass)
+    }
+    const tray=x+(slot%2?-.86:.83)
+    // Revolve a scored crust around an oval footprint. Each course
+    // follows its own slice of the texture so the top stays in register.
+    function loaf(u,base,w,h,lean,seed){
+      const neck=h>.5?.96:.84
+      const slice=swatch(4+126*seed,412,121,54)
+      const p=(i,v,r)=>{
+        const a=i*Math.PI/4
+        return point(u+lean*v-w*r*Math.cos(a),base+h*v,-.326+w*.88*r*Math.sin(a))
+      }
+      for(let j=0;j<8;j++){
+        const strip=(y,height)=>[slice[0]+j%4*30,slice[1]+y,30,height]
+        stock.face(p(j,0,.73),p(j+1,0,.73),p(j+1,.45,1),p(j,.45,1),white,strip(30,24))
+        stock.face(p(j,.45,1),p(j+1,.45,1),p(j+1,neck,.71),p(j,neck,.71),white,strip(6,24))
+        stock.face(p(j,neck,.71),p(j+1,neck,.71),p(j,1,0),null,0xe9ac59)
+      }
+    }
+    if(slot===0 || slot===2){
+      // Lean long loaves against the high sides of a wicker basket.
+      for(let j=-1;j<=1;j++)loaf(tray+j*.202,deck,.091,.928-.07*j*j-.059*j,j*.119,3)
+      box(room,tray,deck,.968,.39,.044,-.097,oak)
+      for(const s of [-1,1]){
+        const u=tray+s*.484,a=s===1?-.121:-.548,b=s===1?-.548:-.121
+        stock.face(point(u,deck,a),point(u,deck,b),point(u,deck+.39,b),point(u,deck+.39,a),oak)
+      }
+      panel(stock,tray-.47,tray+.47,deck+.012,deck+.378,-.089,white,swatch(5,474,302,32))
+      box(stock,tray,deck+.371,.994,.031,.071,-.084,walnut)
+    }else{
+      box(room,tray,deck,1.32,.13,.454,-.098,oak)
+      panel(stock,tray-.64,tray+.64,deck+.012,deck+.117,-.089,white,swatch(5,474,498,32))
+      for(let i=0;i<3;i++){
+        const u=tray+(i-1)*.42
+        loaf(u,deck+.13,.193-.015*((i+slot)%2),.225+.017*i,.014,i)
+      }
+    }
+  }else{
+    // Face-out prints in slotted stands. The other ledge holds a few
+    // uneven piles, with pages and coloured boards visible end-on.
+    const sign=x+(k?1:-1)*.96
+    const h=Math.min(1.19,2.51-deck)
+    box(room,sign,deck,.79,h,.06,-.41,walnut)
+    panel(stock,sign-.367,sign+.367,deck+.026,deck+h-.026,-.4,white,swatch(4+127*slot,302,120,201))
+    for(let j=0;j<3;j++){
+      const q=x+(k?-1:1)*(.37+j*.461),a=deck+.38+(j+slot)%3*.072
+      box(stock,q,deck,.323,a-deck,.059,-.145,oak)
+      panel(stock,q-.162,q+.162,deck,a,-.139,white,swatch(4+127*((j+slot+1)%4),302,120,201))
+    }
+    for(let j=0;j<4;j++){
+      const u=sign+.07*Math.sin(j*11),y=deck+.065*j
+      box(stock,u,y,.47,.065,.246,-.092,[0xa94329,0x395467,0xd09043,0x2c544a][j])
+      panel(stock,u-.216,u+.222,y+.012,y+.052,-.087,0xf9dea3)
+    }
+  }
 }
 
 function display(g,fine,face,index,right){
   const {width,panel,box,point}=face
   const {paint,trim}=shops[index]
   const end=width/2,divisions=index===0?3:2,pitch=(width-.34)/divisions
-  panel(g,-end,end,-3,3.35,0,paint)
+  panel(g,-end,end,index===0?-3:3.24,3.35,0,paint)
+  if(index!==0){
+    panel(g,-end,-end+.07,-3,3.24,0,paint)
+    panel(g,end-.07,end,-3,3.24,0,paint)
+  }
   for(let k=0;k<divisions;k++){
     const x=(k-(divisions-1)/2)*pitch,l=x-pitch*.5+.125,r=x+pitch*.5-.125
     // Bay Street rises 1.1m along the Hyde return. Step the tile wall
@@ -127,6 +258,12 @@ function display(g,fine,face,index,right){
     const sill=index===2 && right ? .99+.54*k : .62
     const poster=index===0 && k!==1
     panel(g,l,r,-3,sill,.026,trim,tiles.mosaic)
+    if(index!==0){
+      const front=sill-.52
+      panel(g,l,r,front,sill-.06,.044,paint)
+      panel(fine,l+.093,r-.093,front+.048,sill-.113,.049,brass)
+      panel(fine,l+.114,r-.114,front+.073,sill-.136,.054,paint)
+    }
     box(g,x,sill-.063,pitch,.102,.19,.18,trim)
     if(right && index===1 && k===1){
       // The seaward end exposes a deeper plinth above the bakery cellar.
@@ -144,14 +281,8 @@ function display(g,fine,face,index,right){
       for(const y of [.84,3.085])box(fine,x,y,1.17,.037,.052,.112,brass)
       box(fine,x,3.12,1.31,.058,.19,.25,bronze)
       box(fine,x,3.104,1.12,.013,.075,.187,trim)
-    }else{
-      const pane=tiles.pane(index)
-      if(index!==0 && k===1){
-        pane[0]+=pane[2]
-        pane[2]*=-.87
-        pane[3]*=.83
-      }
-      panel(g,l,r,sill,3.24,.034,white,pane,k ? .65 : .91)
+    }else if(index===0){
+      panel(g,l,r,sill,3.24,.034,white,tiles.pane(0),.65)
       const mullion=x+(k===0?-.18:.18)
       box(g,mullion,sill,.054,3.28-sill,.081,.102,bronze)
       box(g,x,2.61,pitch,.07,.12,.122,paint)
@@ -160,22 +291,13 @@ function display(g,fine,face,index,right){
       }
       for(const pos of [l,r])box(fine,pos,sill,.036,3.24-sill,.091,.12,brass)
       box(fine,x,sill+.036,pitch-.25,.039,.123,.148,brass)
-      if(index===2){
-        // A handful of outward-facing dust jackets on the display shelf.
-        box(fine,x,sill+.06,pitch-.34,.071,.18,.19,bronze)
-        for(let j=0;j<6;j++){
-          const q=x-1.12+j*.442,h=.29+.071*(j%3),ink=[0xb3422d,0xe4ac5e,0x395564][(j+k)%3]
-          box(fine,q,sill+.13,.265,h,.08,.156,ink)
-          box(fine,q,sill+h+.03,.22,.024,.009,.163,trim)
-          box(fine,q,sill+h-.02,.164,.012,.009,.163,trim)
-        }
-      }
-    }
+    }else showcase(g,fine,face,index,right,k,l,r,sill)
   }
   for(let k=0;k<=divisions;k++){
     const x=(k-divisions*.5)*pitch
     box(g,x,-3,.29,6.36,.195,.187,paint)
-    box(g,x,2.96,.37,.27,.236,.22,paint)
+    if(index===0)box(g,x,2.96,.37,.27,.236,.22,paint)
+    else box(fine,x,2.96,.37,.27,.236,.22,paint)
     box(fine,x,.31,.055,2.67,.045,.204,trim)
     box(fine,x,2.97,.387,.061,.28,.262,brass)
   }
@@ -189,7 +311,7 @@ function display(g,fine,face,index,right){
       panel(g,l,r,2.64,2.83,.704,white,tiles.awning)
       g.face(a,d,point(l,2.83,.074),null,paint)
       g.face(b,point(r,2.83,.074),c,null,paint)
-      box(fine,x,2.628,r-l,.03,.033,.714,trim)
+      box(fine,x,2.628,r-l,.03,.044,.714,trim)
       box(fine,x,2.815,r-l,.029,.046,.688,iron)
     }
   }
