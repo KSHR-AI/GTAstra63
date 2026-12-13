@@ -1,6 +1,8 @@
 import './pulse.css'
 import {createPulse} from './pulse.js'
 import {pulsePanel,pulseKey} from './pulse-panel.js'
+import {nightFares} from './night-fares.js'
+import './night-fares.css'
 import {southView} from './south-ridge.js'
 import {fieldScope,standAt,viewerPanel} from './lookout.js'
 import {lens,presentAir} from './lens.js'
@@ -230,6 +232,7 @@ const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 const tram=createCableLine(), coach=createCableCar()
 if(!touring)scene.add(coach.object)
 const canOpenDoor=createDoorCheck(cars,clearance,tram)
+const fares=nightFares(scene,cars,tram)
 const modules={}
 const city=scripted||recording?null:createCity({
  now:()=>Math.round(time*60),vehicleCount:cars.length,modules,
@@ -313,6 +316,7 @@ function restore(data,restartTrip=false){
  if(city&&!city.restore(data.city,Math.round(data.time*60)))return false
  local?.clear()
  pulse?.restore()
+ fares.restore(null)
  awaitingPassenger=false
  leaveStand()
  leaveCinema()
@@ -676,6 +680,7 @@ onkeydown=e=>{
  if(command==='KeyG')return graphicsButton.click()
  if(command==='KeyH')document.body.classList.toggle('clean')
  sound('unlock');keys.add(command)
+ if(command==='KeyJ')fares.press()
  if(command==='KeyE')return interact()
  if(scope.active){
   if(command==='Space')viewer.request()
@@ -826,6 +831,7 @@ function update(dt){
  }
  padReady=!!pad
  if(pad?.cable)cableAction()
+ if(pad?.down)fares.press()
  if(pad?.jump)leap()
  if(pad?.rx||pad?.ry){
   yaw+=pad.rx*dt*2.6*settings.sensitivity
@@ -899,7 +905,8 @@ function update(dt){
   awaitingPassenger=!ride&&!transfer&&!tram.riding&&Math.hypot(p.x-startX,p.z-startZ)<.5
   if(awaitingPassenger)tram.dwell=2.5
  }
- traffic.update({dt,time,ride,transfer,p,camera,replay})
+ traffic.update({dt,time,ride,transfer:transfer??fares.crossing,p,camera,replay})
+ fares.step(dt,time,p,ride,transfer||tram.riding,speed,slide,lastImpact,settings.reduced)
  const wasAboard=tram.riding
  const wasCrossing=journey.crossing
  journey.tick(dt,time,ride||transfer||walker.busy)
@@ -1033,6 +1040,7 @@ function frame(now){
    else if(!drive&&!cinema.active){
     atlas.keyLabel(!!pad)
     local?.update(p,!!pad)
+    fares.paint(camera,pad,menu.command('KeyJ')==='KeyJ'?'J':'D-pad ↓')
     const onFoot=!ride&&!transfer&&!walker.busy
     const near=onFoot&&!tram.riding?nearest():null
     const vehicle=ride||near

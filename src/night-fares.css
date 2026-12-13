@@ -1,0 +1,8 @@
+#nightFare{pointer-events:none}
+:is(.clean,.photographing,.viewing,.screening) #nightFare,body:has(dialog[open]) #nightFare{display:none}
+#nightFare div{position:absolute;left:50%;transform:translateX(-50%);background:#0c1721f2;border-radius:6px;white-space:nowrap;box-shadow:0 3px 14px #030b1661}
+#nightFare .hail{transform:translate(-50%,-100%);padding:8px 13px;border-bottom:2px solid var(--accent);color:#ffe2a2;font-size:13px;font-variant-numeric:tabular-nums}
+#nightFare .hail:after{content:'';position:absolute;left:calc(50% - 6px);bottom:-8px;border:6px solid transparent;border-bottom:none;border-top-color:var(--accent)}
+#nightFare .voice{bottom:18%;padding:11px 17px;font-size:clamp(14px,1.2vw,19px);max-width:66vw;text-align:center;white-space:normal}
+#nightFare b{text-transform:uppercase;letter-spacing:.16em;color:var(--accent);font-size:.78em;margin-right:12px}
+@media(max-width:900px){#nightFare .voice{bottom:24%;max-width:58vw}}
