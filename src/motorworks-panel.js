@@ -4,6 +4,7 @@ import {applyPanelDamage} from './panel-damage.js'
 import {vehicleName} from './vehicle-directory.js'
 import {stoppedForExit} from './vehicle-motion.js'
 import {motorworks,handling,inBay,lacquers,rims,motorworksPin} from './motorworks.js'
+import {previewFrame,previewFov} from './motorworks-preview.js'
 import {deskPad} from './motorworks-pad.js'
 import {shop} from './motorworks-shop.js'
 import './motorworks.css'
@@ -58,7 +59,7 @@ export function serviceDesk({scene,camera,cars,city,setDamage,state,pause,intera
     <output role="status"></output><div class="motorKeys"></div>`
   document.body.append(hint,panel)
   const el=q=>panel.querySelector(q)
-  let readPad,usingPad,current,row,paint,rim,repair,previewRepair,reverse,dirty,message='',until=0
+  let readPad,usingPad,current,row,paint,rim,repair,previewRepair,reverse,frame,message='',until=0
   const flash=text=>{message=text;until=state().time+3}
   function option(s){
     if(s.blocked)return
@@ -165,7 +166,7 @@ export function serviceDesk({scene,camera,cars,city,setDamage,state,pause,intera
     row=0
     ;[paint,rim]=garage.finish(next.car)
     previewRepair=repair=reverse=false
-    dirty=next.mode==='service'
+    if(next.mode==='service')frame=previewFrame(document.querySelector('body > canvas'))
     pause(true)
     document.body.classList.add('motorOpen')
     panel.showModal()
@@ -176,11 +177,13 @@ export function serviceDesk({scene,camera,cars,city,setDamage,state,pause,intera
     garage.preview(car,paint,rim)
     if(previewRepair!==repair)applyPanelDamage(car.obj,repair?[]:car.damage)
     previewRepair=repair
-    dirty=true
+    frame?.invalidate()
   }
   function close(){
     if(!current)return
     if(current.mode==='service'){
+      frame.close()
+      frame=null
       ;[paint,rim]=garage.finish(current.car)
       repair=false
       preview()
@@ -234,20 +237,19 @@ export function serviceDesk({scene,camera,cars,city,setDamage,state,pause,intera
   // Use the real chassis, lighting and panels. Frame the side with more
   // space by default and move the optical centre clear of the work order.
   function render(){
-    if(!current||!dirty)return
+    if(!frame?.consume())return
     const {p}=current.car
     const side=(p.x<-30?1:-1)*(reverse?-1:1)
     const previous=camera.clone()
     const z=reverse?Math.max(34.2,p.z-4.3):p.z+4.3
     camera.position.set(T.MathUtils.clamp(p.x+side*3.82,-33.97,-26.03),p.y+2.25,z)
     camera.lookAt(p.x,p.y+.85,p.z)
-    camera.fov=Math.max(42,2*Math.atan(2.3/camera.position.distanceTo(p))*180/Math.PI)
+    camera.fov=previewFov(camera.position.distanceTo(p),innerWidth,innerHeight,panel.offsetWidth)
     camera.setViewOffset(innerWidth,innerHeight,-panel.offsetWidth*.55,0,innerWidth,innerHeight)
     const original=fill.intensity
     try{draw(()=>{fill.intensity=2.45})}finally{
       fill.intensity=original
       camera.copy(previous)
-      dirty=false
     }
   }
   const keys={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',Escape:'back',Enter:'ok',Space:'ok'}
