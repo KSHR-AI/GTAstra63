@@ -92,7 +92,7 @@ export function sprayMesh() {
   for(let i=0;i<p.count;i++){
     const x=p.getX(i),y=p.getY(i)
     p.setXYZ(i,x*(1+y*.1)+.17*y,y*(1-.14*x)-.14*x*x,
-      .57*(1-x*x-y*y)+.32*x*y-.14*x)
+      .32*(1-x*x-y*y)+.16*x*y-.08*x)
   }
   g.computeVertexNormals()
   return g

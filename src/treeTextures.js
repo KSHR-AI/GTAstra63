@@ -47,8 +47,8 @@ export function broadleaf(paint,random) {
           const angle=spin+random()*2.1-.88
           const dx=Math.cos(angle),dy=Math.sin(angle)
           const width=1.7+random()*3,len=4.5+random()*5.2
-          const light=9+10*(1-ly/512)+7*exposure+random()**7*43+.14*dist
-          const hue=96+random()*34-18*exposure
+          const light=10+17*(1-ly/512)+8*exposure+random()**6*43+.16*dist
+          const hue=91+random()*29-13*exposure
           // Cull after sampling so changing the density does not move the
           // other street fixtures that share this seeded sequence.
           if(lx<12||ly<12||lx>500||ly>500||k>29+26*exposure)continue
@@ -98,8 +98,8 @@ export function leaflets(paint,random) {
       const tip=Math.max(3,y-12-(37+random()*42+43*t+19*tuft)*reach)
       const bend=y-8-26*t-random()*21+8*tuft
       const w=12+random()*8+3*fold
-      const brightness=20+random()**2*9+6*t+2.35*tuft+2*fold
-      const hue=91+random()*21-7*tuft
+      const brightness=19+random()**2*12+10*t+2.65*tuft+3*fold
+      const hue=91+random()*22-8*tuft
       const mid=160+side*span*.56
       // Short groups fold back into the crown and leave irregular windows
       // in the outline. Keep the original random stream for later fixtures.
@@ -113,7 +113,7 @@ export function leaflets(paint,random) {
       c.quadraticCurveTo(mid,bend,x,tip)
       c.quadraticCurveTo(mid,bend+w,160,y+9)
       c.fill()
-      c.fillStyle='hsl('+(hue-7)+' 32% '+(brightness+.9+1.7*fold)+'%)'
+      c.fillStyle='hsl('+(hue-7)+' 32% '+(brightness+2.2+3.1*fold)+'%)'
       c.beginPath()
       c.moveTo(160,y)
       c.quadraticCurveTo(mid,bend,x,tip)
@@ -132,7 +132,7 @@ export function leaflets(paint,random) {
         c.stroke()
       }
       if(fold>.83&&i%3===1){
-        c.strokeStyle='#d6d49a38'
+        c.strokeStyle='#e3e1ab69'
         c.lineWidth=2.5
         c.beginPath()
         c.moveTo(160,y+2)

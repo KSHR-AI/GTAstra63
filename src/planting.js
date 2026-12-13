@@ -1,9 +1,11 @@
 import * as T from 'three'
+import {matureTree} from './hyde-canopy.js'
 import {record} from './obstacles.js'
 import {frondMesh,palmMesh,sprayMesh} from './treeMesh.js'
 import {leaflets,palmBark,broadleaf,bark} from './treeTextures.js'
 
 const PI = Math.PI
+const skip=()=>{}
 
 // Only clear the sightline from the follow camera to the player. Reflections,
 // lookouts, shadows and the view beyond the player keep the whole canopy.
@@ -36,16 +38,44 @@ const sightline=`
 
 // Share this clock across the planted beds and the palm crowns. Flex the tips
 // more than the roots and let a wind front travel along the street.
-function foliage(map,palm=false,softEdges=palm) {
+function foliage(map,palm=false,softEdges=palm,seconds=new T.Uniform(0)) {
   const material = new T.MeshLambertMaterial({
-    map, alphaTest: .24, side: T.DoubleSide, alphaToCoverage: true
+    map, alphaTest: softEdges && !palm ? .32 : .24, side: T.DoubleSide, alphaToCoverage: true
   })
   // Transmission tint and sheen for waxy palm blades and small glossy leaves.
-  const optics=palm ? new T.Vector4(.70,.89,.57,.135) : new T.Vector4(.73,.94,.72,.34)
-  const seconds = new T.Uniform(0)
+  const optics=palm ? new T.Vector4(.76,.94,.62,.18) : new T.Vector4(.73,.94,.72,.34)
+  const bend=shader=>{
+    shader.uniforms.breezeTime=seconds
+    shader.vertexShader = 'uniform float breezeTime;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', `
+      #include <begin_vertex>
+      float phase = dot(instanceMatrix[3].xz, vec2(.24, .14)) + breezeTime * 1.46;
+      float flutter = sin(phase*2.84 + instanceMatrix[0].x*3. + 2.*position.x);
+      float gust = sin(phase) + .31*sin(phase*1.57);
+      float tip = uv.y*uv.y;
+      // Project one world-space gust onto the local axes of each spray.
+      vec3 sway = transpose(mat3(instanceMatrix))*vec3(.043,.012,.032);
+      float amplitude = min(1.,.056*inversesqrt(max(dot(sway,sway),.0001)));
+      transformed += sway * amplitude * tip * gust;
+      transformed.y += .022 * tip * flutter;
+      `)
+  }
+  if(softEdges){
+    // The sun sees the same tips as the eye, including off-camera trees.
+    // Ignore the player cutout. Three uses .5 for MSAA cutouts in its
+    // single-sample depth map. Allow for the extra mip filtering of slender
+    // pinnae and leaf groups when the sun sees them at a grazing angle.
+    const depth=material.canopyDepth=new T.MeshDepthMaterial()
+    depth.onBeforeCompile=shader=>{
+      bend(shader)
+      shader.fragmentShader=shader.fragmentShader.replace('#include <alphatest_fragment>',
+        'if(diffuseColor.a < .425) discard;')
+    }
+    material.addEventListener('dispose',()=>depth.dispose())
+  }
   const sight=new T.Vector4(0,0,0,0)
   material.onBeforeRender = (_,scene,camera) => {
-    seconds.value = scene.userData.seconds ?? scene.userData.skyClock?.value ?? performance.now() / 1000
+    if(!softEdges)seconds.value=scene.userData.seconds??scene.userData.skyClock?.value??0
     const subject=subjects.get(camera)
     if(subject){
       sight.set(subject.x,subject.y,subject.z,1).applyMatrix4(camera.matrixWorldInverse)
@@ -53,7 +83,6 @@ function foliage(map,palm=false,softEdges=palm) {
     }else sight.w=0
   }
   material.onBeforeCompile = shader => {
-    shader.uniforms.breezeTime = seconds
     shader.uniforms.leafSubject = {value:sight}
     shader.uniforms.leafOptics = {value:optics}
     // Center sample coverage on the cutout contour. The default ramp starts
@@ -69,19 +98,7 @@ function foliage(map,palm=false,softEdges=palm) {
     ` : '#include <alphatest_fragment>'
     shader.fragmentShader='uniform vec4 leafSubject, leafOptics;\n'+shader.fragmentShader.replace(
       '#include <alphatest_fragment>',cutout+'\n'+sightline)
-    shader.vertexShader = 'uniform float breezeTime;\n' + shader.vertexShader.replace(
-      '#include <begin_vertex>', `
-      #include <begin_vertex>
-      float phase = dot(instanceMatrix[3].xz, vec2(.24, .14)) + breezeTime * 1.46;
-      float flutter = sin(phase*2.84 + instanceMatrix[0].x*3. + 2.*position.x);
-      float gust = sin(phase) + .31*sin(phase*1.57);
-      float tip = uv.y*uv.y;
-      // Project one world-space gust onto the local axes of each spray.
-      vec3 sway = transpose(mat3(instanceMatrix))*vec3(.043,.012,.032);
-      float amplitude = min(1.,.056*inversesqrt(max(dot(sway,sway),.0001)));
-      transformed += sway * amplitude * tip * gust;
-      transformed.y += .022 * tip * flutter;
-      `)
+    bend(shader)
     // Use the shadowed sunlight from Three's lighting pass. Backlit leaf
     // tissue transmits warm light. Grazing highlights pick out the folds.
     shader.fragmentShader = shader.fragmentShader.replace(
@@ -203,11 +220,11 @@ const tiers=[
   [6,.64,.85,0xe8af69]
 ]
 
-export function planting({batch,paint,random,height,contact,onSlope}) {
-  const fronds=foliage(leaflets(paint,random),true)
+export function planting({batch,paint,random,height,contact,onSlope,breeze}) {
+  const fronds=foliage(leaflets(paint,random),true,true,breeze)
   const leaves=batch(frondMesh(),fronds)
   const spear=batch(frondMesh(true),fronds,true,154)
-  const branch=batch(sprayMesh(),foliage(broadleaf(paint,random),false,true))
+  const sprays=batch(sprayMesh(),foliage(broadleaf(paint,random),false,true,breeze))
   const poppies=batch(...meadow(paint,random))
   const palmMap=palmBark(paint,random)
   const trunk=batch(palmMesh(),new T.MeshLambertMaterial({
@@ -219,7 +236,7 @@ export function planting({batch,paint,random,height,contact,onSlope}) {
   const well=batch(treeWellMesh(),
     new T.MeshLambertMaterial({map:treeWell(paint,random)}),false,118)
 
-  function shrub(x,y,z,r,color,outer=false) {
+  function shrub(x,y,z,r,color,outer=false,branch=sprays) {
     const angle=random()*PI
     for(let i=0;i<4;i++) {
       const a=angle+i*2.4
@@ -285,13 +302,16 @@ export function planting({batch,paint,random,height,contact,onSlope}) {
 
   // Join tapered limb segments at forks, with shorter secondary shoots
   // disappearing into the outer sprays. Keep lower forks above head height.
-  function stem(a,b,w,detail=false) {
+  function segment(a,b,w,detail=false) {
     const [x,y,z]=a
     const dx=b[0]-x,dy=b[1]-y,dz=b[2]-z
     limb(x+dx*.5,y+dy*.5,z+dz*.5,w,Math.hypot(dx,dy,dz)+w*.39,w,0xf2e5d3,
       Math.atan2(dx,dz),Math.atan2(Math.hypot(dx,dz),dy),0,detail)
   }
-  function shadeTree(x,y,z,size,spread,stature) {
+  function shadeTree(x,y,z,size,spread,stature,form) {
+    // Keep sampling the shared layout even for individually trained trees.
+    if(form)matureTree(form,x,y,z,size,segment,sprays)
+    const stem=form?skip:segment,branch=form?skip:sprays
     const h=(4.27+random()*.62)*size*stature
     const lean=(random()-.5)*size*.56
     const phase=x*.54+z*.83
@@ -326,20 +346,20 @@ export function planting({batch,paint,random,height,contact,onSlope}) {
         stem(elbow,spur,.115*size,true)
         stem(spur,offshoot,.077*size,true)
       }else stem(elbow,offshoot,.102*size,true)
-      shrub(...end,(1.1+random()*.36)*size,color,i>2)
+      shrub(...end,(1.1+random()*.36)*size,color,i>2,branch)
       const r=size*(.73+.1*Math.cos(a+phase))
       branch(offshoot[0]+dx*.29,offshoot[1]+r*.51,offshoot[2]+dz*.29,
         r,r*1.24,r,0xe9ebbc,a+.52,.35,crook,true)
     }
-    shrub(tip[0]+lean,tip[1]+size*.87,tip[2],1.34*size,color)
+    shrub(tip[0]+lean,tip[1]+size*.87,tip[2],1.34*size,color,false,branch)
   }
-  function tree(x,z,palm,size=1,park=false,crownHeight,omit=false,spread=1,stature=1) {
+  function tree(x,z,palm,size=1,park=false,crownHeight,omit=false,spread=1,stature=1,form) {
     if(!omit)record(x,z,(palm ? .36 : .28)*size)
     const y=height(x,z)+.15
     contact(x,z,park?3.4:2.65,park ? .018 : 0)
     if(!park)onSlope(well,x,z,1.32,.012)
     if(palm)palmTree(x,y,z,size,crownHeight??(7.23+random()*1.96)*size)
-    else shadeTree(x,y,z,size,spread,stature)
+    else shadeTree(x,y,z,size,spread,stature,form)
   }
 
   function border(x,z,count) {

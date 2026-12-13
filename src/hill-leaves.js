@@ -151,6 +151,7 @@ export function hillLeaves(scene){
   const slots=[]
   return (camera,time,reduced)=>{
     const {graphics,weather}=scene.userData
+    scene.userData.stillCanopy=reduced
     const range=graphics?.name==='air'?24:34
     const dry=!reduced && (weather?.wet?.value??0)<.05
     const eye=camera.position

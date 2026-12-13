@@ -1,6 +1,7 @@
 import {hydeTrees} from './hyde-frontages.js'
 import * as T from 'three'
 import {staticView} from './visibility.js'
+import {corner,downhill,lombard} from './hyde-canopy.js'
 import {planting} from './planting.js'
 import {garden} from './garden.js'
 import {marketGate} from './market-gate.js'
@@ -134,6 +135,7 @@ function streetBatches(scene) {
         mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
         if(pass===sun){
           mesh.castShadow=true
+          if(material.canopyDepth)mesh.customDepthMaterial=material.canopyDepth
           // WebGLShadowMap passes the directional light's own frustum.
           mesh.intersectsFrustum=frustum=>frustum===view.shadow
         }else{
@@ -203,7 +205,7 @@ function streetBatches(scene) {
       new T.Color(color).toArray(block.colors,block.colors.length)
     }
   }
-  function install(updateSigns) {
+  function install(animate) {
     const previous=scene.onBeforeRender
     const updates=builders.map(build=>build())
     scene.onBeforeRender=function(renderer,scene,camera,...rest){
@@ -215,7 +217,7 @@ function streetBatches(scene) {
       }
       const air=scene.userData.graphics?.name==='air'
       for(const update of updates)update(air)
-      updateSigns(scene.userData.seconds??scene.userData.skyClock?.value??0)
+      animate(scene.userData.seconds??scene.userData.skyClock?.value??0)
     }
   }
   return {batch,install}
@@ -262,14 +264,15 @@ export function props(scene,height) {
     const place=batch(...args)
     return (...pose)=>{if(!omitPlant)place(...pose)}
   }
-  const plants=planting({batch:plantBatch,paint,random,height,
+  const breeze=new T.Uniform(0)
+  const plants=planting({breeze,batch:plantBatch,paint,random,height,
     contact:(...args)=>{if(!omitPlant)contact(...args)},onSlope})
   const onLowerHyde=(x,z)=>Math.abs(x)<10 && z> -240 && z< -120
-  function tree(x,z,palm,size,park,crownHeight){
+  function tree(x,z,palm,size,{crownHeight,form}={}){
     // Consume the same seed for suppressed crowns so adjacent blocks,
     // wire sag and other fixtures retain their authored positions.
     omitPlant=onLowerHyde(x,z)
-    plants.tree(x,z,palm,size,park,crownHeight,omitPlant)
+    plants.tree(x,z,palm,size,false,crownHeight,omitPlant,1,1,form)
     omitPlant=false
   }
   function border(x,z,count){
@@ -389,12 +392,12 @@ export function props(scene,height) {
           // Stagger crowns above Hyde so the descending road and the
           // bridge remain visible between them from street level.
           if(s<0){
-            tree(-11.7,46.2,true,1.06,false,9.45)
-            tree(tx,28,false,.94)
+            tree(-11.7,46.2,true,1.06,{crownHeight:9.45})
+            tree(tx,28,false,.94,{form:downhill})
             border(-11.7,46.2,8)
           }else{
-            tree(tx,44.7,true,.98,false,8.53)
-            tree(tx,29.5,true,.85,false,10.5)
+            tree(tx,44.7,true,.98,{crownHeight:8.53})
+            tree(tx,29.5,true,.85,{crownHeight:10.5})
             border(tx,44.7,7)
           }
         }else{
@@ -411,12 +414,13 @@ export function props(scene,height) {
       if(ix<8) {
         const tz=z+s*9.32
         if(x===0&&z===60&&s===-1){
-          tree(16.6,tz,false,1.27)
+          tree(16.6,tz,false,1.27,{form:corner})
           border(16.6,tz,7)
           hydrant(12.87,tz)
         }else{
           const tx=x+16+random()*2
-          tree(tx,tz,iz===0,.82+random()*.24)
+          const form=x===0&&z===60&&s===1?lombard:null
+          tree(tx,tz,iz===0,.82+random()*.24,{form})
         }
         if(x===-60&&z===60&&s===-1)hydrant(-12.74,tz)
         if(x===-60&&z===60&&s===-1)tree(-23,tz,false,.93)
@@ -465,5 +469,10 @@ export function props(scene,height) {
     }
   }
   for(const [x,z,size,spread,stature] of hydeTrees)plants.tree(x,z,false,size,false,undefined,false,spread,stature)
-  install(signs.install(signalPhase))
+  const updateSigns=signs.install(signalPhase)
+  install(time=>{
+    // Set both passes before the sun draws. The tour also uses this clock.
+    breeze.value=scene.userData.stillCanopy?0:time
+    updateSigns(time)
+  })
 }
