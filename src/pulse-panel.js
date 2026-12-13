@@ -12,7 +12,7 @@ export function pulsePanel(menu){
   const cue=panel.querySelector('output')
   function put(el,label){if(el.textContent!==label)el.textContent=label}
   let previous=''
-  return (s,available,pad)=>{
+  return (s,available,pad,locked)=>{
     const key=pad?'D-pad →':pulseKey(menu)==='KeyO'?'O':']'
     const token=available?s.active?'playing':key:'hidden'
     if(!s.active&&previous===token)return
@@ -27,7 +27,7 @@ export function pulsePanel(menu){
       panel.classList.remove('locked','empty')
       return
     }
-    put(hint,pad?'RT  Pulse   ·   →  Stow':'F / Click  Pulse   ·   R  Stow')
+    put(hint,pad?'RT  Pulse   ·   →  Stow':locked?'F / Click  Pulse   ·   R  Stow':'F  Pulse   ·   R  Stow')
     meter.style.setProperty('--fill',(s.cells?s.cells*100/3:100*(1-s.cool/(s.shock?84:78)))+'%')
     panel.classList.toggle('locked',s.locked&&!s.cool)
     panel.classList.toggle('empty',!s.cells)
