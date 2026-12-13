@@ -24,7 +24,7 @@ import {sound,mix,onAudioChange,audioSuspended} from './audio'
 import {radioPanel} from './radio-panel.js'
 import {drive,recording,trafficSeed,createRecorder} from './recording.js'
 import {registerOffline,refreshOffline,applyUpdate,BUILD_ID} from './offline.js'
-import {snapshot,afterHoursSave,writeAfterHours,stageRestart,resumeRestart} from './saves.js'
+import {snapshot,afterHoursSave,manualTrips,stageRestart,resumeRestart} from './saves.js'
 import {createCity} from './city.js'
 import {cityPanel} from './city-hud.js'
 import {pausePad} from './pause-pad.js'
@@ -337,7 +337,7 @@ function manualSlot(){
  const slot=afterHoursSave(cars.length,initial)
  const {data}=slot
  if(data&&city&&(!city.canRestore(data.city,Math.round(data.time*60))||!garageFits(data))){
-  return {data:null,notice:'After Hours save unavailable for this city. Saving will replace it.'}
+  return {raw:slot.raw,data:null,notice:'After Hours save unavailable for this city.'}
  }
  return slot
 }
@@ -420,14 +420,14 @@ function saveBlocker(){
  if(transfer||journey.crossing)return 'Finish boarding or getting out first.'
  if(fares?.busy)return 'Finish the fare or step out of the car first.'
 }
+const trips=manualTrips(manualSlot,restore,initial)
 const menu=setupSettings({
  workshop,
  shortcuts:city?{KeyI:'After Hours guide',KeyJ:'Offer a lift',KeyU:'Motorworks / claim'}:{},
  enabled:!scripted&&!recording,graphics:graphicsButton,
  onPause:value=>{if(value)refreshOffline();pauseControls.transition(value);pause(value)},
- save:()=>saveBlocker()??writeAfterHours(state()),
- load:restore,slot:manualSlot,
- reset:()=>restore(initial)
+ save:confirmation=>saveBlocker()??trips.save(state(),confirmation),
+ load:trips.load,slot:manualSlot,reset:trips.reset
 })
 const {settings}=menu
 const pauseControls=pausePad($('#settings'),menu)

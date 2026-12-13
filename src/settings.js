@@ -78,8 +78,28 @@ export function setupSettings({workshop,onPause,save,load,reset,slot,graphics,en
     updateBindings()
     message.textContent=''
   }
+  let pending
+  function confirmSave(request){
+    pending=request
+    $('pauseOptions').hidden=!!request
+    $('saveConfirm').hidden=!request
+    menu.setAttribute('aria-labelledby',request?'saveQuestion':'where')
+    if(request){
+      $('savedTrip').textContent='Saved trip · '+request.saved
+      $('replaceWarning').textContent=(request.changed?'Your save has changed. ':'')+
+        'Replacing it with your current trip cannot be undone. To continue the saved trip, keep it and choose Load save.'
+      $('keepSave').focus()
+    }else $('save').focus()
+  }
+  function keepSave(){
+    confirmSave()
+    const {data,notice}=slot()
+    $('load').disabled=!data
+    message.textContent=notice||'Nothing replaced.'
+  }
   function toggle(){
     if(!enabled)return
+    if(pending)return keepSave()
     assign=null
     if(menu.open){
       menu.close()
@@ -114,13 +134,18 @@ export function setupSettings({workshop,onPause,save,load,reset,slot,graphics,en
     graphics.click()
     $('quality').textContent=graphics.querySelector('b').textContent
   }
-  $('save').onclick=()=>{
-    const result=save()
+  function saveTrip(confirmation){
+    const result=save(confirmation)
+    if(result&&typeof result==='object')return confirmSave(result)
+    if(pending)confirmSave()
     message.textContent=result===true?'After Hours saved on this device.':result||'Save failed. Check storage or the current trip.'
     $('load').disabled=!slot().data
   }
+  $('save').onclick=()=>{if(!pending)saveTrip()}
+  $('keepSave').onclick=keepSave
+  $('replaceSave').onclick=e=>{if(pending&&e.detail<2)saveTrip(pending)}
   $('load').onclick=()=>{
-    if(load(slot().data))toggle()
+    if(load())toggle()
     else message.textContent='This save could not be restored.'
   }
   $('recover').onclick=()=>{reset();toggle()}
@@ -149,7 +174,7 @@ export function setupSettings({workshop,onPause,save,load,reset,slot,graphics,en
     persist()
     message.textContent='Default keys restored.'
   }
-  return {settings,label,command,toggle,bind,get assigning(){return assign!==null}}
+  return {settings,label,command,toggle,bind,get assigning(){return assign!==null},get confirming(){return !!pending}}
 }
 
 // The standard Gamepad mapping is read once per simulation tick. Edge actions

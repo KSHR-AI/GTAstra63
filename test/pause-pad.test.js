@@ -98,3 +98,24 @@ test('cancel dismisses assignment first and a held exit chord cannot enter or dr
   assert.ok(press())
   assert.ok(press(3).use)
 })
+
+test('a held confirm after reconnect or pad replacement returns to Keep saved trip',t=>{
+  const {controls,doc,press,pad,dialog,menu,resume,save}=fixture(t)
+  dialog.querySelector=id=>{assert.equal(id,'#keepSave');return resume}
+  menu.confirming=true
+  save.focus()
+  controls.read(null)
+  press(0)
+  assert.equal(doc.activeElement,resume)
+  assert.equal(resume.clicks+save.clicks,0)
+  press()
+  save.focus()
+  pad.id='replacement'
+  press(0)
+  assert.equal(doc.activeElement,resume)
+  assert.equal(resume.clicks+save.clicks,0)
+  press()
+  press(0)
+  assert.equal(resume.clicks,1)
+  assert.equal(save.clicks,0)
+})

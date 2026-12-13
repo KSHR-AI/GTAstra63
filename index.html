@@ -99,6 +99,17 @@ addEventListener('error', event => {
 </dialog>
 <dialog id="settings" aria-labelledby="where">
   <div class="padHelp">D-pad Move · ← → Adjust · A Select · B Back</div>
+  <div id="saveConfirm" hidden>
+    <div class="eyebrow">After Hours <span>/</span> Manual save</div>
+    <h1 id="saveQuestion">Replace saved trip?</h1>
+    <p id="savedTrip"></p>
+    <p id="replaceWarning"></p>
+    <div class="actions">
+      <button id="keepSave" aria-describedby="savedTrip replaceWarning">Keep saved trip</button>
+      <button id="replaceSave" aria-describedby="savedTrip replaceWarning">Replace save</button>
+    </div>
+  </div>
+  <div id="pauseOptions">
   <div class="eyebrow">San Francisco <span>/</span> Paused</div>
   <h1 id="where">Russian Hill</h1>
   <div class="actions">
@@ -182,6 +193,7 @@ addEventListener('error', event => {
     <button id="defaults">Reset keys</button>
     <p>Use the left stick to move and steer, right stick to look, triggers to drive or reverse, LB to walk, A to jump or brake, B to sprint or pull the handbrake, Y to enter or exit and X to switch cameras on foot or in a car. In first person, you can also look around with a two-finger swipe on the trackpad. While driving, press up on the directional pad for the radio and right for the next song. At a cable car stop press RB to board. Press RB again to get off or request the next stop. Press Menu to pause. Select opens the map. Choose a place with the directional pad and press A to follow the route or B to go back.</p>
   </details>
+  </div>
 </dialog>
 <div id="loading" class="splash" role="status">
   <div class="edition">

@@ -21,10 +21,11 @@ export function neighbor(items,active,dx,dy){
 // Button edges come from the same poll as gameplay. Discard the first sample
 // after connection or focus loss, even when the browser reports a fresh edge.
 export function pausePad(dialog,menu){
-  let ready=false,resuming=false
+  let ready=false,resuming=false,device
   function reset(){
     ready=false
     dialog.classList.remove('padFocus')
+    if(menu.confirming)dialog.querySelector('#keepSave').focus()
   }
   function transition(open){
     reset()
@@ -64,6 +65,8 @@ export function pausePad(dialog,menu){
     }
   }
   function read(pad,photo=false){
+    if(menu.confirming&&device!==pad?.mapDevice)reset()
+    device=pad?.mapDevice
     if(!pad){
       if(ready)reset()
       return null

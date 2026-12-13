@@ -6,7 +6,7 @@ import {hitsObstacle} from './obstacles.js'
 import {rates} from './city-time.js'
 import {coastDuration} from './coastal-weather.js'
 import {southPosition} from './south-ridge.js'
-import {validCity} from './city.js'
+import {districtName,validCity} from './city.js'
 import {inBay} from './motorworks.js'
 const key='astra.free-roam'
 const afterHoursKey='astra.after-hours.v1'
@@ -244,22 +244,64 @@ export function writeSave(state){
 // Read the earlier edition only when this edition has never saved. An
 // unreadable or incompatible slot must not resurrect an older wallet.
 export function afterHoursSave(count,initial){
+  let raw
   try{
-    const raw=localStorage.getItem(afterHoursKey)
+    raw=localStorage.getItem(afterHoursKey)
     if(raw===null){
       const data=loadSave(count,initial)
-      return {data,notice:data?'Load your earlier game. Saving here keeps that slot intact.':''}
+      return {raw,data,notice:data?'Load your earlier game. Saving here keeps that slot intact.':''}
     }
     const data=JSON.parse(raw)
-    if(data?.city&&validSave(data,count))return {data,notice:''}
+    if(data?.city&&validSave(data,count))return {raw,data,notice:''}
   }catch{}
-  return {data:null,notice:'After Hours save unavailable for this city. Saving will replace it.'}
+  return {raw,data:null,notice:raw===undefined?'Storage unavailable. Your trip cannot be saved.':
+    'After Hours save unavailable for this city.'}
+}
+
+function storeTrip(state,expected){
+  const data=snapshot(state)
+  if(!data.city||!validSave(data,state.cars.length))return false
+  try{
+    const raw=JSON.stringify(data)
+    if(expected!==undefined&&localStorage.getItem(afterHoursKey)!==expected)return false
+    localStorage.setItem(afterHoursKey,raw)
+    return raw
+  }catch{return false}
 }
 
 export function writeAfterHours(state){
-  const data=snapshot(state)
-  if(!data.city||!validSave(data,state.cars.length))return false
-  try{localStorage.setItem(afterHoursKey,JSON.stringify(data));return true}catch{return false}
+  return !!storeTrip(state)
+}
+
+// Only loading or writing a trip grants permission for serial updates.
+// Compare the full record, including for two tabs saving in the same millisecond.
+// Menu previews, restarts and one-use update resumes never adopt a manual save.
+export function manualTrips(slot,restore,initial){
+  let owned=null
+  function load(){
+    const {raw,data}=slot()
+    if(!data||!restore(data))return false
+    owned=raw
+    return true
+  }
+  function reset(){
+    owned=null
+    return restore(initial)
+  }
+  function save(state,confirmation){
+    const {raw,data}=slot()
+    if(raw===undefined)return 'Storage unavailable. Nothing saved.'
+    if(confirmation&&confirmation.raw!==raw)return 'Save changed. Nothing replaced. Check Load save before trying again.'
+    if(!confirmation&&raw!==null&&raw!==owned){
+      const saved=data?'$'+data.city.cash+' · '+districtName(data.player.x,data.player.z):'Unavailable in this city'
+      return {raw,saved,changed:owned!==null}
+    }
+    const written=storeTrip(state,raw)
+    if(!written)return false
+    owned=written
+    return true
+  }
+  return {load,reset,save}
 }
 
 // Keep a one-use, tab-local resume point for an explicitly requested update.

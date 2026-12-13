@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createCity,districtName,validCity} from '../src/city.js'
 import {preferences,createController} from '../src/settings.js'
-import {afterHoursSave,writeAfterHours,writeSave,stageRestart,resumeRestart,snapshot} from '../src/saves.js'
+import {manualTrips,afterHoursSave,writeAfterHours,writeSave,stageRestart,resumeRestart,snapshot} from '../src/saves.js'
 import {seedDistrict} from '../src/district.js'
 
 function scene(options={}){
@@ -201,6 +201,87 @@ function trip(stress=false){
   }})
   return {time:12,yaw:.4,pitch:1.22,firstPerson:true,player:{position:{x:0,z:74}},cars}
 }
+
+test('manual saves protect an unloaded or restarted trip until explicitly replaced',t=>{
+  storage(t)
+  const state=trip(),initial=snapshot(state),key='astra.after-hours.v1'
+  assert.ok(writeSave(state))
+  const legacy=localStorage.getItem('astra.free-roam')
+  const slot=()=>afterHoursSave(85,initial)
+  const open=()=>manualTrips(slot,()=>true,initial)
+  state.city=scene().city.snapshot()
+  const first=open()
+  assert.ok(first.load()) // A legacy load never writes either slot.
+  assert.equal(localStorage.getItem(key),null)
+  assert.equal(first.save(state),true)
+  state.city.cash=167
+  assert.equal(first.save(state),true)
+  const saved=localStorage.getItem(key)
+  const fresh=open()
+  state.city.cash=120
+  for(let i=0;i<2;i++){
+    const request=fresh.save(state)
+    assert.equal(request.saved,'$167 · Russian Hill')
+    assert.equal(localStorage.getItem(key),saved)
+  }
+  const failed=manualTrips(slot,()=>false,initial)
+  assert.equal(failed.load(),false)
+  assert.equal(failed.save(state).raw,saved)
+  assert.ok(fresh.load())
+  fresh.reset()
+  const request=fresh.save(state)
+  assert.equal(request.raw,saved)
+  assert.equal(fresh.save(state,request),true)
+  assert.equal(slot().data.city.cash,120)
+  assert.equal(fresh.save(state),true)
+  assert.equal(localStorage.getItem('astra.free-roam'),legacy)
+})
+
+test('a second tab invalidates both serial updates and open overwrite confirmations',t=>{
+  storage(t)
+  const state=trip(),initial=snapshot(state),slot=()=>afterHoursSave(85,initial)
+  const a=manualTrips(slot,()=>true,initial),b=manualTrips(slot,()=>true,initial)
+  t.mock.method(Date,'now',()=>1234)
+  state.city=scene().city.snapshot()
+  assert.equal(a.save(state),true)
+  assert.ok(b.load())
+  state.city.cash=153
+  assert.equal(a.save(state),true)
+  const request=b.save(state)
+  assert.equal(request.changed,true)
+  state.city.cash=167
+  assert.equal(a.save(state),true)
+  state.city.cash=120
+  assert.match(b.save(state,request),/changed/i)
+  assert.equal(slot().data.city.cash,167)
+  assert.ok(b.load())
+  assert.equal(b.save(state),true)
+  assert.equal(a.save(state).saved,'$120 · Russian Hill')
+})
+
+test('unavailable storage, damaged data and failed writes never grant overwrite permission',t=>{
+  storage(t)
+  const state=trip(),initial=snapshot(state),slot=()=>afterHoursSave(85,initial)
+  const tab=manualTrips(slot,()=>true,initial),key='astra.after-hours.v1'
+  state.city=scene().city.snapshot()
+  localStorage.setItem(key,'{')
+  assert.equal(tab.load(),false)
+  const request=tab.save(state)
+  assert.match(request.saved,/Unavailable/)
+  assert.equal(localStorage.getItem(key),'{')
+  const write=localStorage.setItem
+  localStorage.setItem=()=>{throw Error('quota')}
+  assert.equal(tab.save(state,request),false)
+  localStorage.setItem=write
+  assert.equal(tab.save(state).raw,'{')
+  state.city.cash=-4
+  assert.equal(tab.save(state,request),false)
+  state.city.cash=120
+  const get=localStorage.getItem
+  localStorage.getItem=()=>{throw Error('blocked')}
+  assert.match(tab.save(state,request),/unavailable/)
+  assert.equal(get(key),'{')
+})
 
 for(const count of [85,139])test('manual load imports '+count+' cars only on an empty After Hours slot',t=>{
   storage(t)
