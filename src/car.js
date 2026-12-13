@@ -119,7 +119,7 @@ const fleetLighting=`
       float whitewall=1.-smoothstep(.0,.016+pixel,abs(r-.263));
       rubber+=(outgoingLight+mirror)*whitewall*(.013/(.016+pixel));
     #endif
-    outgoingLight=mix(rubber,alloy*roll,rim)*seal;
+    outgoingLight=mix(rubber,alloy*roll*wheelTint,rim)*seal;
   }else if(beam){
     // Upper shade of the lens hood and a curved lower reflector. Retain
     // the actual dipped-beam intensity as the lights come on.
@@ -199,14 +199,18 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
   surface.shadowSide=T.BackSide
   if(distant)surface.shininess=63
   if(weather)surface.defines={...surface.defines,ASTRA_WEATHER:1}
+  const pigment=new T.Color(color),wheelTint=new T.Color()
+  surface.userData.refinish=(base,wheel)=>{pigment.setHex(base);wheelTint.setHex(wheel)}
   surface.onBeforeCompile=shader=>{
     if(weather)Object.assign(shader.uniforms,weather)
     if(distant)Object.assign(shader.uniforms,surface.userData.street??{fleetSky:{value:null},fleetScale:{value:0}})
-    shader.uniforms.paint={value:new T.Color(color)}
+    shader.uniforms.paint={value:pigment}
+    shader.uniforms.wheelTint={value:wheelTint}
     shader.uniforms.brake=brake
     shader.uniforms.lampNight=night
     shader.uniforms.lampPower=lamps?.power||{value:0}
     shader.uniforms.lampRun=lamps?.run||{value:0}
+    shader.uniforms.hazard=lamps?.hazard||{value:0}
     shader.uniforms.rightSignal=lamps?.signal||{value:0}
     shader.uniforms.registration={value:plate || new Int32Array(6)}
     const viewRay=distant || (surface.defines.ASTRA_COUPE && !surface.defines.ASTRA_WHEEL)
@@ -298,7 +302,7 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
       shader.fragmentShader=shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',
         T.ShaderChunk.shadowmap_pars_fragment.replace('interleavedGradientNoise( gl_FragCoord.xy ) * PI2','0.'))
     }
-    shader.fragmentShader=fleet+rain+grain+'uniform vec3 paint; uniform float brake, lampPower, lampNight, lampRun, rightSignal;\n'+varying+
+    shader.fragmentShader=fleet+rain+grain+'uniform vec3 paint, wheelTint; uniform float brake, lampPower, lampNight, lampRun, rightSignal, hazard;\n'+varying+
       shader.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
         bool enamel = vFinish.z < -.5 && vFinish.z > -1.5;
@@ -332,6 +336,7 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
           float occlusion = 1.;
           #ifdef ASTRA_WHEEL
             float r = length(vPanel.yz);
+            if(r<.222) diffuseColor.rgb *= wheelTint;
             float angle = atan(vPanel.y,vPanel.z);
             // Block light under the arch, behind the spokes and down in
             // the contact patch. Apply this to specular highlights too.
@@ -552,15 +557,25 @@ function finish(color,brake,distant=false,plate,weather,lamps) {
           }
           // The estate has its own amber rear lamp. Leave the inner brake
           // lamps lit on the coupe and sedan as the outer section signals.
-          if(rightSignal>0. && vPanel.x>.39){
+          float blink=max(hazard,vPanel.x>0.?rightSignal:0.);
+          if(blink>0. && abs(vPanel.x)>.39){
             bool amber=abs(vFinish.z-.36)<.001;
-            bool strip=vPanel.x>.66 && lampPanel && (vFinish.z>.86 || stopLight);
+            bool strip=abs(vPanel.x)>.66 && lampPanel && (vFinish.z>.86 || stopLight);
             #ifdef ASTRA_ESTATE
               strip=false;
             #endif
-            if(amber || strip){
-              totalEmissiveRadiance=mix(totalEmissiveRadiance,vec3(5.8,1.07,.014),rightSignal);
-              glow*=1.-rightSignal;
+            if(hazard>0. && abs(vPanel.z)>1.88){
+              // Warm bounce on the surrounding fascia and reflector.
+              vec2 edge=vec2(abs(vPanel.x)-.69,vPanel.y-(vPanel.z<0. ? .61 : .71));
+              float spill=1.-smoothstep(.02,.34,length(edge*vec2(.74,1.25)));
+              totalEmissiveRadiance+=vec3(1.8,.28,.004)*hazard*spill*spill;
+            }
+            if(amber || strip || (hazard>0. && lampPanel && vFinish.z>.5)){
+              // The four corners pulse together, including sealed beams
+              // on cars without a separate amber front marker.
+              vec3 bulb=hazard>0. ? vec3(7.,.78,.002) : vec3(5.8,1.07,.014);
+              totalEmissiveRadiance=mix(totalEmissiveRadiance,bulb,blink);
+              glow*=1.-blink;
             }
           }
         #endif
@@ -960,7 +975,7 @@ export function car(color=0xcb3524,variant=0,id=variant,weather) {
   const model=hero?heroModel:shared
   const group=new T.LOD(),near=new T.Group()
   const brake={value:0}
-  const lamps={brake,steer:0,power:{value:0},run:{value:1},signal:{value:0},phase:id*.173%1}
+  const lamps={brake,steer:0,power:{value:0},run:{value:1},signal:{value:0},hazard:{value:0},phase:id*.173%1}
   const plate=hero?'BAY63':registration(id)
   const digits=hero ? null : Int32Array.from([...plate],c=>masks[c].reduce((n,row)=>(n<<5)|row))
   const paint=finish(color,brake,false,digits,uniforms,lamps)
@@ -1033,6 +1048,11 @@ export function car(color=0xcb3524,variant=0,id=variant,weather) {
   if(variant===2)distant.defines.ASTRA_ESTATE=1
   group.addLevel(panel(model.distant,distant),32,.12)
   group.addLevel(panel(shared.horizon,distant),fleetDistance,.12)
-  group.userData={...springs,cabin,door,seat,reflectionMaterials,windowGlass,plate,lamps}
+  function refinish(base,wheel=0xffffff){
+    paint.userData.refinish(base,wheel)
+    distant.userData.refinish(base,wheel)
+    wheelFinish.userData.refinish(0xffffff,wheel)
+  }
+  group.userData={...springs,refinish,cabin,door,seat,reflectionMaterials,windowGlass,plate,lamps}
   return group
 }

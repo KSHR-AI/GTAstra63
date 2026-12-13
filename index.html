@@ -19,6 +19,8 @@ addEventListener('error', event => {
 <header>
   <strong><i></i>Grand Theft Astra <em>6.3</em></strong>
   <span>San Francisco<time id="districtHour" hidden></time><b id="districtWeather" hidden></b></span>
+  <button id="local" type="button" hidden aria-controls="atlas" aria-haspopup="dialog" title="Activities and local reputation"><kbd></kbd>After Hours guide <b></b></button>
+  <output id="cityNote" hidden aria-live="polite"><b></b><small></small></output>
 </header>
 <button id="pause" title="Pause and settings (Esc)" aria-label="Pause and settings" aria-keyshortcuts="Escape"><svg width="18" height="18" viewBox="0 0 18 18"><path stroke="currentColor" stroke-width="3" d="M5 2v14M13 2v14"/></svg></button>
 <div id="status"><span id="vehicle" hidden><span></span><small></small></span><svg viewBox="0 0 64 32"><path fill="currentColor" d="M3 4h56v9H35l-3 8H21l-3 10H5l5-18H3zM22 13l-1 6h9l2-6z" fill-rule="evenodd"/></svg><b id="ammo">12</b><small id="unit">/ ∞</small></div>
@@ -76,9 +78,10 @@ addEventListener('error', event => {
     <button id="sightsLayer" aria-pressed="false">Sights</button>
     <button id="carsLayer" aria-pressed="false">Cars</button>
    </div>
+   <button id="hoursLayer" hidden aria-pressed="false">After Hours <kbd></kbd></button>
    <div id="destinations" role="group" aria-label="Places"></div>
    <div id="routeInfo" aria-live="polite">
-    <b>Set a waypoint</b><span>Choose a place or click a street.</span>
+    <b>Set a waypoint</b><span>Choose a place or click a street.</span><small id="placeRep" hidden></small>
    </div>
    <div class="atlas-buttons">
     <button id="setRoute" disabled>Set waypoint</button>
@@ -86,6 +89,8 @@ addEventListener('error', event => {
    </div>
   </div>
   <div class="chart">
+   <div id="activityTips" hidden><b></b><span></span></div>
+   <div id="ridePlan" hidden></div>
    <svg id="cityChart" viewBox="-342 -408 684 930" aria-label="Street map. Select a marker or a street."></svg>
    <button id="closeAtlas" autofocus>Back <kbd>Esc</kbd></button>
    <div id="legend"><span>You</span><span>Road</span><span>Footpath</span></div>
@@ -93,6 +98,18 @@ addEventListener('error', event => {
  </div>
 </dialog>
 <dialog id="settings" aria-labelledby="where">
+  <div class="padHelp">D-pad Move · ← → Adjust · A Select · B Back</div>
+  <div id="saveConfirm" hidden>
+    <div class="eyebrow">After Hours <span>/</span> Manual save</div>
+    <h1 id="saveQuestion">Replace saved trip?</h1>
+    <p id="savedTrip"></p>
+    <p id="replaceWarning"></p>
+    <div class="actions">
+      <button id="keepSave" aria-describedby="savedTrip replaceWarning">Keep saved trip</button>
+      <button id="replaceSave" aria-describedby="savedTrip replaceWarning">Replace save</button>
+    </div>
+  </div>
+  <div id="pauseOptions">
   <div class="eyebrow">San Francisco <span>/</span> Paused</div>
   <h1 id="where">Russian Hill</h1>
   <div class="actions">
@@ -103,7 +120,7 @@ addEventListener('error', event => {
     <button id="recordClip" title="Record up to 30 seconds of gameplay">Record clip <kbd>B</kbd></button>
     <button id="recover" title="Return on foot with the original traffic and cars">Restart at Russian Hill</button>
   </div>
-  <div id="workshop" hidden><span id="repairCar"></span><button id="repair">Repair bodywork</button></div>
+  <div id="workshop" hidden><span id="repairCar"></span><button id="repair">Repair bodywork · Free</button></div>
   <a id="lastClip" hidden download>Save last clip ↓<small></small></a>
   <output id="clipMessage" hidden role="status"></output>
   <div id="notice" role="status" aria-live="polite"></div>
@@ -114,6 +131,13 @@ addEventListener('error', event => {
       <div class="actions"><button id="restartGame">Restart and update</button><button id="later">Later</button></div>
     </div>
   </div>
+  <details class="fieldGuide" id="quickStart">
+    <summary>Quick Start · After Hours</summary>
+    <p><b>Take a drive.</b> At Russian Hill, enter the gold coupe with <b data-key="KeyE">E</b> or Y. Drive with the arrow keys or left stick and triggers. Brake with <b data-key="Space">Space</b> or A.</p>
+    <p><b>Offer a lift.</b> Choose Night below. Stay parked until you see “Give Moth a lift”. Press <b data-key="KeyJ">J</b> or D-pad ↓, wait for boarding and stop at the rider’s destination.</p>
+    <p><b>Explore.</b> Press <b data-key="KeyI">I</b> or R3 for pickups, marked cars and the garage. Choose a route with Enter or A. Stop inside Motorworks and press <b data-key="KeyU">U</b> or D-pad ←.</p>
+    <p><b>Keep your trip.</b> Pause and choose Save game. Next time, choose Load save. If asked to replace your trip, choose Keep saved trip to go back.</p>
+  </details>
   <div class="preferences">
     <div id="pack" hidden>Local copy <output aria-live="polite"></output></div>
     <div>Graphics <button id="quality">Max</button></div>
@@ -158,11 +182,18 @@ addEventListener('error', event => {
     <label>Camera sensitivity<input id="sensitivity" type="range" min=".25" max="2" step=".05"><output></output></label>
     <label>Reduced camera motion<input id="reduced" type="checkbox"></label>
   </div>
+  <details class="fieldGuide" id="whatsNew">
+    <summary>What’s new in After Hours</summary>
+    <p>Meet regulars on the night shift, earn tips and give your car a new finish at Lombard Motorworks. Try Coast weather to see the fog roll inland.</p>
+    <p>Parked cars react to impacts. Claiming a marked car can start a pursuit. On foot, open the After Hours guide to find Pulse, a lantern game.</p>
+    <p>Choose a route in the guide with Enter or A. Pickup hints now distinguish the tracks, traffic and which way to face. Your personal route resumes after a fare. Fresh trips ask before replacing your After Hours save.</p>
+  </details>
   <details><summary>Keyboard and controller</summary>
     <div id="bindings"></div>
     <button id="defaults">Reset keys</button>
     <p>Use the left stick to move and steer, right stick to look, triggers to drive or reverse, LB to walk, A to jump or brake, B to sprint or pull the handbrake, Y to enter or exit and X to switch cameras on foot or in a car. In first person, you can also look around with a two-finger swipe on the trackpad. While driving, press up on the directional pad for the radio and right for the next song. At a cable car stop press RB to board. Press RB again to get off or request the next stop. Press Menu to pause. Select opens the map. Choose a place with the directional pad and press A to follow the route or B to go back.</p>
   </details>
+  </div>
 </dialog>
 <div id="loading" class="splash" role="status">
   <div class="edition">

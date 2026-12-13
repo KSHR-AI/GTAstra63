@@ -142,7 +142,13 @@ function trafficSpill(capacity) {
       void main(){
         float x=lamp.x,t=lamp.y;
         float energy=lamp.w;
-        if(t<0.){
+        if(lamp.z<0.){
+          // Four short amber pools, anchored to the same graded road
+          // mesh as dipped beams. No scene lights or additional pass.
+          vec2 uv=vec2(abs(x)-.72,abs(t)-.23)*vec2(1.26,.62);
+          float pool=1.-smoothstep(.04,1.28,length(uv));
+          gl_FragColor=vec4(.58,.112,.004,energy*pool*pool);
+        }else if(t<0.){
           float dx=abs(x)-.59;
           float red=(1.-smoothstep(.0,.39-.41*t,abs(dx)));
           red*=smoothstep(.0,.51,-t)*(1.-smoothstep(.41,3.2,-t));
@@ -165,7 +171,7 @@ function trafficSpill(capacity) {
   mesh.frustumCulled=false
   mesh.visible=false
   let n=0,count=0
-  function append(car,ground,power,primary,player){
+  function append(car,ground,power,primary,player,hazard=false){
     const {obj,p,a,variant}=car
     const {steer,brake}=obj.userData.lamps
     const c=Math.cos(a),s=Math.sin(a)
@@ -194,7 +200,7 @@ function trafficSpill(capacity) {
           T.MathUtils.lerp(.023*t+.13,.018*t+.08,dark))
         const light=rear ? .22+.78*brake.value : cutoff
         position.setXYZ(n,X,Y+.024,Z)
-        coord.setXYZW(n,x,t,variant===1||variant===3?1:0,power*light)
+        coord.setXYZW(n,x,t,hazard?-1:variant===1||variant===3?1:0,hazard?power:power*light)
         walker.setXY(n++,side,fwd)
       }
     }
@@ -266,18 +272,21 @@ export function headlights(scene,cars,player,ground=height) {
       const powered=!obj.visible?0:car===selected?active:car.auto?1:0
       const strength=powered*light
       const {lamps}=obj.userData
+      lamps.hazard.value=car.hazard||0
       lamps.run.value=powered
       lamps.power.value=powered*night.value
       // A driver's flasher keeps its phase when the camera turns away.
       // The game clock also freezes and resumes it with Photo Mode.
       lamps.signal.value=car.auto && car.signalling && (time/.72+lamps.phase)%1<.5 ? 1 : 0
       if(car.auto && car.velocity<.1)lamps.brake.value=1
-      if(strength<=.001)continue
+      const flashing=obj.visible && lamps.hazard.value>0 && car!==selected
+      if(strength<=.001 && !flashing)continue
       const distance=camera.position.distanceToSquared(p)
       if(distance>=84*84)continue
       obj.updateWorldMatrix(true,false)
       const fade=1.-T.MathUtils.smoothstep(distance,55*55,84*84)
       if(car===selected)selectedPower=strength*fade
+      else if(flashing)spill.append(car,ground,lamps.hazard.value*fade,false,walker,true)
       else spill.append(car,ground,strength*fade,false,walker)
     }
     if(selectedPower>0)spill.append(selected,ground,selectedPower,true,walker)

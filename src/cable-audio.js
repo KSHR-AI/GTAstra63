@@ -82,7 +82,10 @@ export function createCableAudio(context,bus,{pan,gain,lowpass,noise,target,play
     else if(dt>0){
       strikes??=gain(air,1)
       const now=context.currentTime
-      if(stopped&&!tram.stopped){
+      if(!tram.stopped && tram.warningAt>previousTime && tram.warningAt<=time){
+        ring(bell,now,0,1.22,.002,strikes)
+        secondStrike=Infinity
+      }else if(stopped&&!tram.stopped){
         play('grip',strikes,.92)
         ring(bell,now,0,1,.002,strikes)
         secondStrike=time+.31

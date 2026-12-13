@@ -3,7 +3,7 @@ import { blocksTram } from './cable-line.js'
 import { followGrade } from './driving.js'
 import { ground, wall } from './world.js'
 import { obstaclesNear } from './obstacles.js'
-import { cafeX, cafeZ } from './cafe-layout.js'
+import { cafeX, cafeZ, cafeThreshold } from './cafe-layout.js'
 import { palomaApproach, palomaThreshold } from './paloma-layout.js'
 
 const { clamp, damp, lerp, smoothstep } = MathUtils
@@ -108,7 +108,7 @@ export function followCamera(camera) {
   function blocked(x,tram) {
     // Once the walker is outside, the closing leaf occupies the aperture
     // behind them. Keep the boom on the sidewalk through the entire swing.
-    const doorway=x<cafeX && test.x>cafeX-.27 && Math.abs(test.z-cafeZ)<1.22 || palomaThreshold(test.x,test.z)
+    const doorway=x<cafeX && cafeThreshold(test.x,test.z) || palomaThreshold(test.x,test.z)
     return test.z > -285 && (doorway||wall(test.x,test.z,.22,0,test.y-.08)||blocksTram(tram,test,.18))
   }
   function sweep(x,tram,range) {
@@ -176,6 +176,9 @@ export function followCamera(camera) {
     const seated = transfer ? Math.max(exchange,smoothstep(transfer.enter ? progress : 1-progress, .04, .94)) : ride ? 1 : 0
     if (transfer) focus.copy(player.position).lerp(car.p, seated)
     else focus.copy(ride ? ride.p : player.position)
+    // Save the world anchor before adding shoulder offset. Once seated,
+    // player.position is relative to the cabin.
+    const {x,z}=focus
     if (!car) focus.y+=player.userData?.curbLift??0
     // Let the player's leap rise through the composition without
     // carrying the camera through the entire ballistic arc.
@@ -235,7 +238,6 @@ export function followCamera(camera) {
     fov = follow(fov, lerp(walkFov, 53 + driving * 6 * motion, seated) + (1-aspect) * 14)
     // Go to eye height while approaching the glass door. A normal
     // four-metre boom would reach through the shopfront or into a booth.
-    const {x,z}=player.position
     const indoor=!car && x<cafeX+8.7 && Math.abs(z-cafeZ)<4.82
       ? smoothstep(x,cafeX-2.6,cafeX-.35)*
         Math.max(smoothstep(x,cafeX,cafeX+.38),smoothstep(2.45-Math.abs(z-cafeZ),0,1.56))

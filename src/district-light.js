@@ -1,3 +1,4 @@
+import {installInversion} from './hyde-inversion.js'
 import {DataTexture,FloatType,Matrix4,RedFormat,ShaderChunk,Vector3} from 'three'
 import {staticView} from './visibility.js'
 import {streetLamps} from './street-lamps.js'
@@ -228,4 +229,5 @@ export function districtLight(scene){
       if(!shader.uniforms.bayMist)shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',fog)
     }
   }
+  installInversion(scene)
 }

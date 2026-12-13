@@ -1,5 +1,5 @@
 import {southCrossings,southEnd,southWidth} from './south-ridge.js'
-import {isChinatown} from './jade-layout.js'
+import {districtName} from './city.js'
 import {roads,cross,walkLine} from './navigation.js'
 import {stoppedForExit} from './vehicle-motion.js'
 import {vehicleName} from './vehicle-directory.js'
@@ -109,7 +109,7 @@ const put=(selector,value)=>{
   if(target.textContent!==String(value))target.textContent=value
 }
 
-export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCenter,label,pad,route,journey,stand,transfer,doorHint,handbrake,walking,watch){
+export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCenter,label,pad,route,journey,stand,transfer,doorHint,handbrake,walking,watch,counter,unowned){
   const {tram,waiting,leaving,stop,obstruction,crossing,warning}=journey
   const aboard=tram.riding
   const service=pad?'RB':label('KeyT')
@@ -139,7 +139,7 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
   $('#hints').classList.toggle('braking',!!handbrake)
   put('#ammo',ride||aboard?Math.round(Math.abs(speed)*2.237):reload?'···':ammo)
   $('#cross').style.display=aim?'block':'none'
-  let prompt=ride||aboard||waiting?'':reload?'Reloading':near?'<kbd>'+action+'</kbd> Take '+vehicleName(near):''
+  let prompt=ride||aboard||waiting?'':reload?'Reloading':near?'<kbd>'+action+'</kbd> '+(unowned?'Borrow ':'Take ')+vehicleName(near):''
   if(doorHint==='blocked'&&!aboard&&!waiting)prompt='No room to open the door'
   if(obstruction&&!prompt)prompt=obstruction
   if(stop&&!obstruction&&!aboard&&!waiting){
@@ -152,6 +152,7 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
   if(transfer)prompt=transfer.staging&&transfer.driver.seated?'Waiting for the driver':''
   if(warning&&!transfer&&!ride&&(!stop||obstruction))prompt=warning
   if(watch)prompt='<kbd>'+action+'</kbd> Watch Last Ferry'
+  if(!prompt&&counter)prompt=counter
   const line=$('#line')
   line.hidden=!aboard&&!waiting
   if(!line.hidden){
@@ -161,7 +162,7 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
     put('#line b',waiting?.name||(tram.stopped?tram.current:tram.next))
   }
   if(previous!==prompt){$('#prompt').innerHTML=prompt;previous=prompt}
-  put('#location',watch?'Paloma Cinema':isChinatown(p.x,p.z)?'Chinatown':p.z<-300?'Hyde Street Pier':p.z<-205?'Fisherman’s Wharf':p.z>=300?'Juniper Ridge':p.x>125?'Financial District':p.x<-105?'Pacific Heights':p.z>125?'Nob Hill':'Russian Hill')
+  put('#location',watch?'Paloma Cinema':districtName(p.x,p.z))
   const x=Math.round(p.x/60),z=Math.round(p.z/60)
   const alongX=Math.abs(p.z-z*60)<Math.abs(p.x-x*60)
   const bends=p.z>-120 && p.z<0 && Math.abs(p.x+30)<14

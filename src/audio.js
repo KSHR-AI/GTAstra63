@@ -1,3 +1,4 @@
+import {curbSound} from './curb-sound.js'
 // Sound effects are synthesized locally. No AudioContext exists before a gesture.
 import { parks } from './world.js'
 import { exposure, bayExposure, streetExposure, seeded } from './acoustics.js'
@@ -19,7 +20,7 @@ let context, output, master, exterior, cabin, vehicle, impacts, footsteps
 let refreshMix
 let city, wind, surf, level=1, surface='asphalt', pace=0
 let nextTraffic=0, trafficWave, bay, bayGain, street=1
-let fieldTime=-1, launch, cableAudio, waterfront, rainAudio, cafeAudio, cinemaAudio, jadeAudio, nightAudio, morningAudio
+let fieldTime=-1, launch, alarms, cableAudio, waterfront, rainAudio, cafeAudio, cinemaAudio, jadeAudio, nightAudio, morningAudio
 const variation=seeded(631)
 const samples = new Map()
 const lastPlayed = new Map()
@@ -29,6 +30,11 @@ const unit = x=>Math.max(0,Math.min(1,x))
 
 // Duration, gain, initial/final frequency, noise fraction and delay.
 const layers = {
+  chime: [[.14,.065,590,588,.01],[.22,.055,882,880,.01,.075]],
+  pulse: [[.29,.16,294,880,.04],[.19,.12,588,1760,.01,.035],[.27,.12,200,74,.19]],
+  pulseBloom: [[.39,.15,880,880,.01,.09],[.52,.14,1320,1320,.01,.15],[.54,.09,1760,1760,.01,.22]],
+  pulseReady: [[.21,.08,440,660,.02],[.26,.07,880,880,.01,.075]],
+  pulseDrain: [[.56,.14,440,110,.04],[.42,.12,330,82,.05,.085]],
   shoot: [[.11,.37,125,47,.35], [.057,.23,1700,640,1], [.24,.09,640,160,1,.045]],
   enter: [[.063,.11,1300,550,.76], [.135,.14,240,162,.38,.057], [.25,.046,660,290,.98,.11]],
   exit: [[.1,.11,920,520,.73], [.11,.15,167,80,.3,.054], [.18,.045,260,610,.95,.085]],
@@ -160,6 +166,7 @@ function start(Context) {
     voices.push({id:-1,pan:position.pan,gain:volume.gain,hz:tone.frequency,
       source:engineTone(gain(tone,.066)),variant:0,tires:noise(tone,1400)})
   }
+  alarms=curbSound(context,cabin,{pan,gain,lowpass,target})
   cableAudio=createCableAudio(context,cabin,{pan,gain,lowpass,noise,target,play,ring})
   waterfront=createWaterfrontAudio(context,bay,{pan,gain,lowpass,target})
   let suspendTimer
@@ -185,6 +192,7 @@ function start(Context) {
       jadeAudio()
       nightAudio?.()
       morningAudio?.()
+      alarms()
       cableAudio()
       waterfront()
       suspendTimer=setTimeout(()=>context.suspend().catch(()=>{}),50)
@@ -469,11 +477,12 @@ function ambience(p,yaw,time,boats,weather,airflow) {
   }
 }
 
-export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,inside=false,weather,slide,baristaTime,cinema,firstPerson=false,flight}) {
+export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,incidents,inside=false,weather,slide,baristaTime,cinema,firstPerson=false,flight}) {
   level=focus&&!globalThis.document?.hidden?unit(volume):0
   if(!context)return false
   if(!level||context.state!=='running'){
     target(master.gain,0,.012)
+    alarms()
     cableAudio()
     waterfront()
     vehicle.silence()
@@ -510,6 +519,7 @@ export function mix({p,yaw,ride,cars,speed,time,focus,volume=1,boats=[],tram,ins
   }
   jadeAudio(p,yaw,time)
   traffic(p,yaw,ride,cars,now,wet)
+  alarms(incidents,p,yaw,time)
   cableAudio(tram,p,yaw,time)
   const airflow=ride?.variant===3&&inside?unit((pace-2)/40)**1.5:0
   ambience(p,yaw,time,boats,weather,airflow)

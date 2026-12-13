@@ -26,6 +26,7 @@ export const parks=new Set(['-30,-30','30,-30','-30,-90','30,-90','150,90','-150
 export const block=v=>Math.floor(v/60)*60+30
 
 export function ground(x,z){
+  if(serviceBay&&Math.abs(x+30)<=4.5&&z>=33.8&&z<46)return height(x,46)+.15
   if(z<=-286)return promenadeRise(x,z)
   if(z>308 && z<480 && Math.abs(x)>=128 && Math.abs(x)<=southWidth && Math.abs(z-60*Math.round(z/60))>8)return height(x,z)+.15*Math.min(1,(Math.abs(z-60*Math.round(z/60))-8)/2)
   if(z>=488 && Math.abs(x)<=southWidth)return height(x,z)+.15*Math.min(1,(z-488)/2)
@@ -59,6 +60,13 @@ function blockFace(hit,left,right,front,back){
   if(hit?.depth !== undefined)hit.depth=depth
   return plane(hit,depth===left?-1:depth===right?1:0,
     depth===left||depth===right?0:depth===front?-1:1)
+}
+
+// Like the static obstacle grid, this flag belongs to the loaded district.
+let serviceBay=false
+export function resetDistrict(openBay=false){
+  resetObstacles()
+  serviceBay=openBay
 }
 
 export function wall(x,z,r=0,heading=0,base=-Infinity,hit){
@@ -113,6 +121,14 @@ export function wall(x,z,r=0,heading=0,base=-Infinity,hit){
   // The seaward row faces onto the promenade, with an open pedestrian arcade behind it.
   if(b===-270 && z< -275.2-rz)return false
   if(Math.abs(x-a)>=16+rx||Math.abs(z-b)>=16+rz)return false
+  if(serviceBay && a===-30 && b===30){
+    // The side returns extend right to the street face. Use the projected
+    // chassis at both jambs and keep a solid rear wall behind the benches.
+    if(z<34+rz)return blockFace(hit,x+46+rx,-14+rx-x,z-14+rz,34+rz-z)
+    if(x<-34.35+rx)return blockFace(hit,x+46+rx,-34.35+rx-x,z-14+rz,46+rz-z)
+    if(x>-25.65-rx)return blockFace(hit,x+25.65+rx,-14+rx-x,z-14+rz,46+rz-z)
+    return false
+  }
   if(a===30 && b===90 && r<=1)return z<84.7?palomaWall(x,z,r):cafeWall(x,z,r)
   if(parks.has(a+','+b))return false
   return blockFace(hit,x-a+16+rx,a+16+rx-x,z-(b===-270?-275.2:b-16)+rz,b+16+rz-z)
@@ -138,8 +154,8 @@ export function freePosition(p,r,heading=0,occupied=()=>false){
   return p
 }
 
-export function world(scene){
-  resetObstacles()
+export function world(scene,openBay=false){
+  resetDistrict(openBay)
   bay(scene)
   const materials=streetMaterials(scene.userData.weather)
   pier(scene,materials.sidewalk)
@@ -167,7 +183,7 @@ export function world(scene){
     function plot(x,z,angle){
       const frontage=isHydeFrontageBlock(i,j) && Math.abs(x)===30-10.4
       const authored=frontage ? hydePlots(i,j)[z===j?1:z<j?0:2] : undefined
-      plots.push({x,z,authored,y:height(x,z)+.15,angle,downtown:i>=90&&j>=-30,shop:j===90||i===-90||i>=150||j===-270})
+      plots.push({vacant:openBay&&x===-30&&z===40.4,x,z,authored,y:height(x,z)+.15,angle,downtown:i>=90&&j>=-30,shop:j===90||i===-90||i>=150||j===-270})
     }
   }
   buildings(scene,plots,height)

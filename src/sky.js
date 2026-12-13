@@ -44,7 +44,7 @@ function cloudField(){
 }
 
 // Single source for direct light, cloud rims, reflections and water glints.
-export function atmosphere(scene){
+export function atmosphere(scene,canvas){
  const noon = new URLSearchParams(globalThis.location?.search).get('light') === 'noon'
  // Raking light clears the ridge and passes through the west palm crown
  // before reaching the line of parked cars on the east side of Hyde.
@@ -69,6 +69,7 @@ export function atmosphere(scene){
  scene.add(fill)
  const sun = new T.DirectionalLight(noon ? 0xfff2e0 : 0xffd39f, noon ? 2.85 : 6.12)
  sun.castShadow = true
+ canvas?.addEventListener('webglcontextlost',()=>sun.shadow.dispose())
  const extent = 44
  Object.assign(sun.shadow.camera,{left:-extent,right:extent,top:extent,bottom:-extent,near:1,far:210})
  sun.shadow.camera.updateProjectionMatrix()
@@ -76,10 +77,13 @@ export function atmosphere(scene){
  const field = cloudField()
  scene.userData.cloudField = field
  scene.userData.skyClock = weather?.time??{value:0}
+ const inversion=scene.userData.inversion={
+  hydeBank:weather?.bank??{value:new T.Vector3()},hydeSun:{value:direction},hydeLight:{value:new T.Vector3()}
+ }
  const sky=new T.Mesh(new T.SphereGeometry(1500,32,24),new T.ShaderMaterial({
   side:T.BackSide,depthWrite:false,fog:true,
   uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),sun:{value:direction},t:scene.userData.skyClock,field:{value:field},day:dayFactor,
-   cover:cloud,marine:mist,night,sunset,dawn,cityHour,cycleMix,lunar:{value:lunarRelief(field)}},
+   ...inversion,cover:cloud,marine:mist,night,sunset,dawn,cityHour,cycleMix,lunar:{value:lunarRelief(field)}},
   vertexShader:'varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader:marineSky
  }))
@@ -103,7 +107,10 @@ export function atmosphere(scene){
  const rose=new T.Color(.75,.46,.37),morning=new T.Color(1,.59,.337)
  const apricotHaze=new T.Color(),goldLight=new T.Color()
  function illuminate(){
-  const density=mist.value, veil=cloud.value
+  // Let sunlight reach the ridge. The shader supplies extinction below it.
+  const bank=inversion.hydeBank.value.x
+  const density=mist.value*(1-.89*bank), veil=cloud.value*(1-.88*bank)
+  inversion.hydeLight.value.set(night.value,sunset.value,scene.userData.graphics?.name==='max'?1:1.67)
   const blend=cycleMix.value,arc=sunset.value
   const overhead=dayFactor.value=blend ? highSun.value : (noon?1:0)
   const fixed=blend?fixedArc.value:arc

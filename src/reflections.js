@@ -266,6 +266,9 @@ export function streetReflections(renderer, scene, camera, cars) {
     for (const car of cars) car.reflection.value = 0
     face = 0
   }
+  renderer.domElement.addEventListener('webglcontextlost',()=>{
+    if (targets) for (const target of targets) target.dispose()
+  })
   renderer.domElement.addEventListener('webglcontextrestored',reset)
   const roof = new T.Vector3()
   const bearing = new T.Vector3(), lastDirection = new T.Vector3()

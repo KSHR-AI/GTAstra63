@@ -20,6 +20,21 @@ function harbor(noon) {
   }
 }
 
+test('the sun releases the active shadow target before each context is restored',()=>{
+  const scene=new T.Scene(),canvas=new EventTarget()
+  atmosphere(scene,canvas)
+  const {shadow}=scene.children.find(node=>node.isDirectionalLight)
+  for(let i=0;i<2;i++){
+    const target=shadow.map=new T.WebGLRenderTarget()
+    let disposals=0
+    target.addEventListener('dispose',()=>disposals++)
+    canvas.dispatchEvent(new Event('webglcontextlost'))
+    assert.equal(disposals,1)
+    canvas.dispatchEvent(new Event('webglcontextrestored'))
+    assert.equal(disposals,1)
+  }
+})
+
 test('both daylight settings keep the sky, water, and shadow direction in sync', () => {
   const camera = new T.PerspectiveCamera()
   for (const noon of [false, true]) {

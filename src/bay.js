@@ -1,3 +1,4 @@
+import {inversionShader} from './hyde-inversion.js'
 import * as T from 'three'
 import { waterLevel } from './water-reflection.js'
 import { harbor } from './harbor.js'
@@ -89,7 +90,7 @@ function ocean(scene, waves) {
     fog:true,
     uniforms: {
       ...T.UniformsUtils.clone(T.UniformsLib.fog),
-      ...marineWeather(scene),
+      ...marineWeather(scene),...scene.userData.inversion,
       clock: scene.userData.skyClock ?? {value:0}, waves: {value:waves},
       clouds: {value:scene.userData.cloudField ?? waves},
       waterProjection: {value:new T.Matrix4()}, waterImage: {value:null},
@@ -117,6 +118,7 @@ function ocean(scene, waves) {
       uniform sampler2D waterImage;
       uniform vec3 sun,bridgeCenter,bridgeScale;
       uniform sampler2D waves,clouds;
+      ${inversionShader('clouds')}
       ${coastalTwilight}
       vec2 slopes(vec2 uv,float lod,float amplitude,inout float variance) {
         vec3 field=textureLod(waves,uv,lod).rgb;
@@ -306,6 +308,7 @@ function ocean(scene, waves) {
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         ${weatherFog('world.y')}
+        gl_FragColor.rgb=throughHyde(gl_FragColor.rgb,world-cameraPosition);
       }`
   })
   const water = new T.Mesh(new T.PlaneGeometry(3600,3600),material)

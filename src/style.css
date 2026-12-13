@@ -10,6 +10,14 @@ i{display:inline-block;background:var(--accent);width:.15em;height:.71em;transfo
 header span,#loading span,.eyebrow,#street{display:block;text-transform:uppercase;letter-spacing:.25em;margin-top:7px;font-size:10px;font-weight:bold}
 #districtHour,#districtWeather{letter-spacing:.09em;font-variant-numeric:tabular-nums;color:#ffdf9e;white-space:nowrap}
 #districtHour:before,#districtWeather:before{content:'·';margin:0 8px;color:white}
+#local:not([hidden]){display:flex;align-items:center;pointer-events:auto;margin-top:13px;gap:7px;padding:6px 10px 6px 7px;background:var(--glass);border-radius:5px;font-size:12px}
+#local b{color:var(--accent);border-left:1px solid #ffffff40;padding-left:9px;font-variant-numeric:tabular-nums}
+#local kbd{margin:0;padding:2px 5px}
+#local:hover kbd{background:var(--accent);color:var(--ink);border-color:transparent}
+#cityNote:not([hidden]){display:grid;gap:5px;margin-top:6px;width:max-content;max-width:min(300px,46vw);padding:11px 14px;background:var(--glass);border-left:3px solid var(--accent);border-radius:4px}
+#cityNote small{line-height:1.35;color:#ffdf9e}
+#placeRep:not([hidden]){display:block;color:var(--accent);margin-top:7px}
+@media(max-height:540px){#cityNote:not([hidden]){max-width:min(310px,49vw);padding:7px;font-size:12px}}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 #status,footer,#prompt,#pause{background:var(--glass);box-shadow:0 3px 16px #0a121928;border-radius:5px;display:flex;align-items:center;gap:10px;padding:10px 15px;backdrop-filter:blur(9px)}
@@ -80,6 +88,11 @@ body:has(>#loading) :is(#pause,#openAtlas,#graphics){visibility:hidden}
   #loading .phase,#loading .retry,#loading noscript{bottom:7%}
 }
 dialog{width:min(540px,94vw);max-height:90vh;border:1px solid #ffffff24;border-radius:12px;background:linear-gradient(150deg,#1e2a35f7,#0e161df5);padding:clamp(18px,4vw,36px);box-shadow:0 28px 88px #090e1675;color:white;text-shadow:none}
+#settings .padHelp{display:none}
+#settings.padFocus{padding-top:0}
+#settings.padFocus .padHelp{display:block;position:sticky;top:0;z-index:1;background:#11222f;color:#ffdf9e;padding:10px 2px;margin-bottom:6px;font-size:12px;line-height:1.4}
+#settings.padFocus :focus{outline:3px solid #90f7fc;outline-offset:2px}
+#settings.padFocus :is(button,input,summary,a){scroll-margin-block:48px 8px}
 dialog::backdrop{background:#0711197a;backdrop-filter:blur(9px)}
 dialog h1{font-size:clamp(28px,3vw,40px);line-height:1.1;letter-spacing:-.045em;margin:10px 0 22px}
 .eyebrow{color:var(--accent);margin:0}
@@ -89,7 +102,10 @@ dialog button{border-radius:5px;background:#ffffff0e;padding:12px 10px;text-alig
 dialog button:hover,dialog button:focus-visible{background:#ffffff20}
 dialog button:disabled{opacity:.4;cursor:default}
 dialog kbd{float:right;margin:-2px 0}
-#resume{background:var(--accent);color:var(--ink)}
+#resume,#keepSave{background:var(--accent);color:var(--ink)}
+#savedTrip{color:var(--accent);font-weight:bold}
+#replaceWarning{margin:6px 0 18px}
+#replaceSave{color:#ffc3ad}
 #workshop:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;border-radius:5px;padding-left:10px;background:#ffffff09;font-size:13px}
 #repair{color:var(--accent);flex:none;font-size:inherit}
 #clips:not([hidden]),#lastClip:not([hidden]),#stopClip:not([hidden]){display:flex;align-items:center;gap:10px}
@@ -157,6 +173,15 @@ dialog kbd{float:right;margin:-2px 0}
  #skyPace input{grid-column:1/-1;grid-row:2}
  #paceButtons button{padding:7px}
  :is(#conditions,#lighting,#perspective){flex-wrap:wrap}
+}
+.fieldGuide summary{padding:12px 0;color:var(--accent)}
+.fieldGuide[open] summary{margin-bottom:8px}
+.fieldGuide p{margin:0 0 10px;color:#d7e3ec;font-weight:400}
+.fieldGuide b{color:#fff}
+#settings.padFocus .fieldGuide[open] summary{scroll-margin-bottom:min(42vh,192px)}
+@media(max-height:540px){
+ .fieldGuide summary{padding:8px 0}
+ .fieldGuide p{font-size:12px;line-height:1.35;margin-bottom:7px}
 }
 details{border-top:1px solid #fff2}
 summary{padding:17px 0 4px;cursor:pointer}

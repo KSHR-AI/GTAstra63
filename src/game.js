@@ -1,3 +1,13 @@
+import './pulse.css'
+import {createPursuit} from './pursuit.js'
+import {serviceDesk} from './motorworks-panel.js'
+import {motorworksWaypoint,validate as validateGarage,inBay} from './motorworks.js'
+import {landmarks} from './navigation.js'
+import './pursuit.css'
+import {createPulse} from './pulse.js'
+import {pulsePanel,pulseKey} from './pulse-panel.js'
+import {nightFares,validate as validateFares} from './night-fares.js'
+import './night-fares.css'
 import {southView} from './south-ridge.js'
 import {fieldScope,standAt,viewerPanel} from './lookout.js'
 import {lens,presentAir} from './lens.js'
@@ -12,9 +22,14 @@ import {person} from './person'
 import {car,cullCars} from './car'
 import {sound,mix,onAudioChange,audioSuspended} from './audio'
 import {radioPanel} from './radio-panel.js'
+import {measurePlay} from './play-measurement.js'
 import {drive,recording,trafficSeed,createRecorder} from './recording.js'
 import {registerOffline,refreshOffline,applyUpdate,BUILD_ID} from './offline.js'
-import {snapshot,loadSave,writeSave,stageRestart,resumeRestart} from './saves.js'
+import {snapshot,afterHoursSave,manualTrips,stageRestart,resumeRestart} from './saves.js'
+import {createCity} from './city.js'
+import {cityPanel} from './city-hud.js'
+import {pausePad} from './pause-pad.js'
+import {activityKeys,activityGuide,liftAdvice,serviceAdvice} from './activities.js'
 import {createController,setupSettings} from './settings.js'
 import {createTraffic,clearance,restorePositions} from './traffic.js'
 import {seedDistrict} from './district.js'
@@ -118,11 +133,13 @@ const daylight=setupDaylight(params,scripted||recording)
 const weather=setupWeather(scene,params,scripted||recording)
 const skyControls=skyPanel(daylight,weather,params,scripted||recording)
 syncCharacterWeather(weather)
-const light=atmosphere(scene)
-world(scene)
+const light=atmosphere(scene,canvas)
+const freeRoam=!scripted&&!recording
+world(scene,freeRoam)
+if(freeRoam)landmarks.push(motorworksWaypoint)
 await prepare('Fitting storefronts')
 const showChinatown=chinatown(scene)
-const showHill=hillDetails(scene)
+const showHill=hillDetails(scene,freeRoam)
 scene.userData.updateLawn=gardenLawn(scene,height)
 scene.userData.updateCafe=sunsetCoffee(scene)
 const showPaloma=paloma(scene)
@@ -161,7 +178,7 @@ function addCar(x,z,a,variant,color,auto=0,ridge=false){
  const c={obj,p:obj.position,a,auto,variant,color,ridge}
  cars.push(c);pose(c)
 }
-seedDistrict({stress,touring,addCar,pedestrian,trafficSeed,south:!scripted})
+seedDistrict({stress,touring,addCar,pedestrian,trafficSeed,south:!scripted,afterHours:true})
 scene.userData.updateHeadlights=headlights(scene,cars,player,ground)
 const updateCrowd=installCrowdRenderer(crowd,player)
 const updateDrivers=installRoadDrivers(scene,cars)
@@ -199,9 +216,9 @@ function collision(hit){
     hit.nx*lastImpact.nx+hit.nz*lastImpact.nz>.8)return
  lastImpact={time,target,force:hit.force,nx:hit.nx,nz:hit.nz}
  hit.pan=strike(ride,hit,1)
- if(hit.kind==='car'){
+ if(hit.kind==='car'&&!hit.other.patrol&&hit.other!==desk?.garage.stored()){
   strike(hit.other,hit,-1)
-  traffic.deflect(hit)
+  traffic.deflect(hit,time,ride)
  }
  Object.assign(hit,{color:ride.color,variant:ride.variant,inside,wet:weather.wet.value,reduced:settings.reduced})
  sound('crash',hit)
@@ -224,10 +241,21 @@ function pedestrian(x,z,dir,alongX=false,route=null,id=crowd.length%6+1){
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 const tram=createCableLine(), coach=createCableCar()
 if(!touring)scene.add(coach.object)
-const canOpenDoor=createDoorCheck(cars,clearance,tram)
-const traffic=createTraffic({cars,crowd,pose,seed:trafficSeed,tram})
+const modules={}
+const city=freeRoam?createCity({
+ now:()=>Math.round(time*60),vehicleCount:cars.length,modules,
+ onIncident:event=>pursuit.incident(event),
+ feedback:(label,line)=>{local.feedback(label,line);sound('chime')}
+}):null
+const pursuit=city?createPursuit({scene,camera,cars,crowd,tram,weather,city}):null
+const responders=pursuit?.units??[]
+if(pursuit)modules.pursuit={snapshot:pursuit.snapshot,validate:pursuit.validate}
+const canOpenDoor=createDoorCheck(cars,clearance,tram,responders)
+const fares=city?nightFares(scene,cars,tram,city,undefined,responders):null
+if(fares)modules.fares={validate:validateFares,snapshot:fares.snapshot,restore:fares.restore}
+const traffic=createTraffic({cars,crowd,pose,seed:trafficSeed,tram,onIncident:city?.emit,responders})
 const walker=createOnFoot(player,ground,p=>
- wall(p.x,p.z,walkRadius)||blocksTram(tram,p,walkRadius)||cars.some(c=>clearance(p,c)<walkCarGap))
+ wall(p.x,p.z,walkRadius)||blocksTram(tram,p,walkRadius)||pursuit?.blocks(p)||cars.some(c=>clearance(p,c)<walkCarGap))
 const soles=footfalls(player,ground)
 const waterSteps=footWater(scene,ground,weather)
 function resetWalk(){
@@ -249,9 +277,12 @@ if(spawn==='cable'){
  tram.dwell=8.5
 }
 let paused=false,lost=false,pad=null
+let measurement
 const pause=value=>{
+ measurement?.interrupt()
  if(value)clips?.stop()
  if(value){
+  local?.dismissArrival()
   skyControls.sync?.()
   showPerspective()
  }
@@ -281,13 +312,14 @@ function leaveStand(){
  keys.clear()
  tracking.reset()
 }
-const journey=cableRide(tram,coach,player,cars,crowd,camera,tracking,resetWalk)
+const journey=cableRide(tram,coach,player,cars,crowd,camera,tracking,resetWalk,pursuit?.blocks)
 journey.reset()
 const initialView=params.get('camera')
 let firstPerson=initialView==='first'&&!replay&&!touring
 let inside=initialView==='driver'||firstPerson
 const onFootView=()=>firstPerson&&!ride&&!transfer&&!tram.riding&&!scope.active&&!cinema.active
 const state=()=>({cars,player,ride,yaw,pitch,time,recent,inside,firstPerson,sky:skyControls.snapshot(),
+ city:city?.snapshot(),
  cable:tram.riding?{...saveTram(tram),side:journey.side,exterior:!journey.inside,destination:journey.destination}:undefined
 })
 const initial=snapshot(state())
@@ -296,8 +328,29 @@ initial.yaw=0
 tracking.reset(!corner&&!Object.hasOwn(views,spawn))
 await prepare('Preparing graphics')
 
+function garageFits(data,positions){
+ const garage=data.city?.modules.garage
+ if(!garage)return true
+ if(!validateGarage(garage)||garage.roster!==cars.length||
+    garage.finishes.some(([id])=>data.cars[id].auto)||garage.claimed.some(id=>data.cars[id].auto))return false
+ const id=garage.stored
+ return id===null||id!==data.ride&&!data.cars[id].auto&&inBay((positions??restorePositions(data)).cars[id])
+}
+function manualSlot(){
+ const slot=afterHoursSave(cars.length,initial)
+ const {data}=slot
+ if(data&&city&&(!city.canRestore(data.city,Math.round(data.time*60))||!garageFits(data))){
+  return {raw:slot.raw,data:null,notice:'After Hours save unavailable for this city.'}
+ }
+ return slot
+}
 function restore(data,restartTrip=false){
  if(!data)return false
+ const positions=restartTrip?data:restorePositions(data)
+ if(!garageFits(data,positions))return false
+ if(city&&!city.restore(data.city,Math.round(data.time*60)))return false
+ local?.clear()
+ pulse?.restore(city.read('pulse'),data.city?.last['pulse-burst'])
  awaitingPassenger=false
  leaveStand()
  leaveCinema()
@@ -321,7 +374,6 @@ function restore(data,restartTrip=false){
  player.visible=true
  player.rotation.set(0,-data.yaw,0)
  // Replay loops start at the exact seed positions. Saves may need migration.
- const positions=restartTrip?data:restorePositions(data)
  cars.forEach((c,i)=>{
   const {a,auto,velocity}=data.cars[i]
   const {x,z}=positions.cars[i]
@@ -344,8 +396,15 @@ function restore(data,restartTrip=false){
  if(data!==initial||restartTrip)skyControls.restore(data.sky)
  if(ride)sitInCar(player,ride,time)
  else player.userData.animate(time,0)
+ pursuit?.restore(null)
  traffic.rebuild({p:player.position,ride,tramState:data.cable})
+ const response=city?.read('pursuit')
+ if(response){
+  pursuit.restore(response)
+  traffic.reindex()
+ }
  journey.reset(data.cable)
+ desk?.load()
  speed=steering=aim=fire=lookDelay=reload=0
  ammo=12
  tracking.reset(data===initial)
@@ -360,15 +419,66 @@ function workshop(){
   debris.clear()
  }}
 }
+function saveBlocker(){
+ if(transfer||journey.crossing)return 'Finish boarding or getting out first.'
+ if(fares?.busy)return 'Finish the fare or step out of the car first.'
+}
+const trips=manualTrips(manualSlot,restore,initial)
 const menu=setupSettings({
  workshop,
+ shortcuts:city?{KeyI:'After Hours guide',KeyJ:'Offer a lift',KeyU:'Motorworks / claim'}:{},
  enabled:!scripted&&!recording,graphics:graphicsButton,
- onPause:value=>{if(value)refreshOffline();pause(value)},
- save:()=>transfer||journey.crossing?'Finish boarding or getting out first.':writeSave(state()),
- load:()=>restore(loadSave(cars.length,initial)),hasSave:()=>!!loadSave(cars.length,initial),
- reset:()=>restore(initial)
+ onPause:value=>{if(value)refreshOffline();pauseControls.transition(value);pause(value)},
+ save:confirmation=>saveBlocker()??trips.save(state(),confirmation),
+ load:trips.load,slot:manualSlot,reset:trips.reset
 })
 const {settings}=menu
+const pauseControls=pausePad($('#settings'),menu)
+window.addEventListener('blur',pauseControls.reset)
+window.addEventListener('gamepaddisconnected',pauseControls.reset)
+document.addEventListener('visibilitychange',pauseControls.reset)
+function activityBlock(){
+ if(transfer||journey.crossing)return 'Finish getting in or out first.'
+ if(tram.riding)return 'Step off the cable car first.'
+ if(walker.busy)return 'Wait until you are back on the ground.'
+ if(scope.active||cinema.active)return 'Return to the street first.'
+ if(pursuit.active)return 'Wait until the pursuit ends.'
+ if(fares.busy)return 'Finish the ride or step out first.'
+ if(pulse.state.active)return 'Stow Pulse first.'
+}
+function activityState(){
+ return {p:ride?.p??player.position,cars,recent,ride,garage:desk.garage,fares,
+  blocked:activityBlock(),dimming:daylight.mode==='night'}
+}
+function offerLift(){
+ if(!fares)return
+ const s=activityState()
+ if(!s.blocked&&ride&&fares.status().offer){local.clear();return fares.press()}
+ local.advise(()=>fares.status().offer?null:liftAdvice(activityState(),activityKeys(menu,pad)))
+}
+function serviceCar(){
+ if(!desk)return
+ local.clear()
+ if(desk.open()===false)local.advise(()=>desk.available()?null:serviceAdvice(activityState(),activityKeys(menu,pad)))
+}
+const desk=city?serviceDesk({scene,camera,cars,city,setDamage,interact,canOpenDoor,
+ state:(near=ride?null:nearest())=>({p:ride?.p??player.position,ride,recent,time,speed,pad,near,label:menu.label('KeyU'),
+  blocked:activityBlock()}),
+ pause(value){drivingView.portrait(value);pause(value)},
+ draw(illuminate){light(camera,ride.p,time);illuminate();draw()}
+}):null
+if(desk)modules.garage={validate:validateGarage,snapshot:desk.garage.snapshot,
+ damaged:id=>!!cars[id]?.damage?.length}
+const local=city?cityPanel(city,menu,()=>time,()=>atlas.hours()):null
+const pulse=city?createPulse({scene,player,camera,ground,wall,sound,onIncident:city.emit}):null
+if(pulse)modules.pulse={snapshot:pulse.snapshot}
+const showPulse=pulse?pulsePanel(menu):null
+const pulseAvailable=()=>!!pulse&&!ride&&!transfer&&!tram.riding&&!journey.crossing&&!cinema.active&&!scope.active
+function selectPulse(){
+ if(!pulseAvailable()||held('Fire')||fire||reload)return
+ aim=0
+ pulse.toggle()
+}
 const radio=scripted?null:radioPanel(menu)
 const clips=scripted||recording?null:clipPanel(canvas,menu,graphicsButton)
 let launchPhoto=params.has('photo')&&!scripted&&!recording
@@ -390,6 +500,7 @@ const photos=scripted||recording?null:photoMode({
  camera,canvas,ground,blocked:photoBlocked,
  pause(value){
   drivingView.portrait(value)
+  pauseControls.transition(value)
   pause(value)
  },
  draw(){
@@ -410,15 +521,20 @@ function openPhoto(){
  photos.open(subject())
 }
 $('#openPhoto').onclick=openPhoto
-const atlas=cityMap({parks,pause,label:menu.label,enabled:!scripted&&!recording,
- state:()=>({position:ride?.p??player.position,tram,inCar:!!ride,cars,ride,recent,yaw,
+const atlas=cityMap({parks,pause,label:menu.label,enabled:!scripted&&!recording,city,fares,
+ activities:usingPad=>activityGuide(activityState(),activityKeys(menu,usingPad),city),
+ state:()=>({position:ride?.p??player.position,tram,inCar:!!ride,cars,ride,recent,yaw,pad,
   aboard:tram.riding&&(!journey.crossing||journey.crossing.enter),destination:journey.destination}),
  request:journey.request,
- shortcut:()=>menu.label('KeyM'),service:()=>pad?'RB':menu.label('KeyT')
+ shortcut:()=>menu.label('KeyM')
 })
 if(!scripted&&!recording){
  const resume=resumeRestart(cars.length,BUILD_ID,initial)
  if(resume)restore(resume)
+ else if(!launchPhoto&&!Object.hasOwn(views,spawn)){
+  const {data}=manualSlot()
+  if(data)local.arrival(!data.city)
+ }
  const notice=$('#notice')
  function confirm(yes){
   $('#updateReady').hidden=yes
@@ -434,7 +550,8 @@ if(!scripted&&!recording){
  $('#updateGame').onclick=()=>confirm(true)
  $('#later').onclick=()=>confirm(false)
  $('#restartGame').onclick=async()=>{
-  if(transfer||journey.crossing){notice.textContent='Finish boarding or getting out first.';return}
+  const reason=saveBlocker()
+  if(reason){notice.textContent=reason;return}
   if(!stageRestart(state(),BUILD_ID)){
    notice.textContent='Could not keep your position. Allow browser storage and try again.'
    return
@@ -460,8 +577,9 @@ const session=createRecorder({renderer,camera,scene,cars,player,build:BUILD_ID,s
 })
 function updateAudio(focus=document.hasFocus()&&!paused&&!lost&&!document.hidden){
  const ready=mix({p:ride?.p??player.position,yaw:scope.active?scope.yaw:yaw,ride,inside,cars,tram,boats:scene.userData.boats,
-  firstPerson:street.active,flight:player.userData.flight,
+  incidents:traffic.incidents,firstPerson:street.active,flight:player.userData.flight,
   baristaTime:scene.userData.baristaTime,cinema,speed,time,focus,weather,slide,volume:settings.volume})
+ pursuit?.present(ride?.p??player.position,time,ready,inside&&ride,settings.reduced)
  radio?.update(!!ride&&!transfer,ready,inside,!!pad)
 }
 if(!scripted){
@@ -480,12 +598,14 @@ function interact(){
  if(transfer||replay||tram.riding||walker.busy)return
  if(scope.active)return leaveStand()
  if(cinema.active)return leaveCinema()
+ if(city&&!ride&&!journey.crossing&&city.payForward(player.position.x,player.position.z))return
  if(!ride&&canWatch(player.position.x,player.position.z)){
   sound('unlock')
   resetWalk()
   keys.clear()
   speed=aim=fire=0
   beam.visible=flash.visible=false
+  pulse?.stop()
   cinema.begin()
   program(true,pad,menu.label)
   return
@@ -493,6 +613,7 @@ function interact(){
  const stand=!ride&&standAt(player.position)
  if(stand){
   resetWalk()
+  pulse?.stop()
   scope.begin(stand)
   keys.clear()
   speed=aim=0
@@ -506,7 +627,8 @@ function interact(){
   return
  }
  brakeHintUntil=0
- const route=passage(vehicle,ride?ride.p:player.position,cars,clearance,tram)
+ const parked=responders.length?cars.concat(responders):cars
+ const route=passage(vehicle,ride?ride.p:player.position,parked,clearance,tram)
  if(!route){doorBlockedUntil=time+2;return}
  if(ride){
   scene.attach(player)
@@ -519,7 +641,7 @@ function interact(){
   if(vehicle.auto){
    const alongX=Math.abs(Math.sin(vehicle.a))>.7
    const direction=alongX?Math.sign(Math.sin(vehicle.a)):-Math.sign(Math.cos(vehicle.a))
-   transfer=occupiedEntry(vehicle,player,route,cars,tram,
+   transfer=occupiedEntry(vehicle,player,route,parked,tram,
     ()=>pedestrian(vehicle.p.x,vehicle.p.z,direction,alongX,null,roadDriverId(id)),time)
    if(!transfer){doorBlockedUntil=time+2;return}
    sound('exit')
@@ -539,6 +661,9 @@ function interact(){
  slide.reset()
  resetWalk()
  steering=speed=aim=0
+ pulse?.stop()
+ if(transfer.enter&&vehicle===desk?.garage.stored())desk.garage.begin(transfer,'retrieve',recent)
+ return transfer
 }
 function refill(){
  if(!reload&&ammo<12){reload=1;sound('reload')}
@@ -568,6 +693,7 @@ function shoot(){
 }
 function keyCode(e){
  if(e.code)return e.code
+ if(e.key===']')return 'BracketRight'
  if(e.key===' ')return 'Space'
  if(e.key==='Shift')return 'ShiftLeft'
  return /^[a-z]$/i.test(e.key)?'Key'+e.key.toUpperCase():e.key
@@ -613,13 +739,19 @@ for(const button of [$('#nearView'),$('#farView')])button.onclick=()=>{
 }
 onkeydown=e=>{
  if(scripted||window.astraReport||e.metaKey||e.ctrlKey||e.altKey)return
+ if(desk?.active){e.preventDefault();if(!e.repeat)desk.key(keyCode(e));return}
  if(photos?.active)return photos.key(e,menu.command(keyCode(e))==='KeyP')
- if(e.repeat)return
+ if(e.repeat){
+  if(paused&&['Enter','Space'].includes(keyCode(e)))e.preventDefault()
+  return
+ }
  if(menu.assigning){e.preventDefault();menu.bind(keyCode(e));return}
  const command=menu.command(keyCode(e))
  const mapKey=command==='KeyM'
  if(atlas.current()){
   if(e.key==='Escape'||mapKey){e.preventDefault();atlas.toggle()}
+  else if(command==='KeyI'&&local){e.preventDefault();atlas.hours()}
+  else if(atlas.key(keyCode(e)))e.preventDefault()
   return
  }
  if(e.key==='Escape'){
@@ -636,16 +768,19 @@ onkeydown=e=>{
  }
  if(mapKey){e.preventDefault();atlas.toggle();return}
  if(!command)return
+ if(desk&&command==='KeyU'){e.preventDefault();return serviceCar()}
  if(command==='KeyN')return daylight.cycle?.()
  if(command==='KeyV')return weather.cycle?.()
  if(command==='KeyP'){e.preventDefault();return openPhoto()}
- if(command==='KeyB'){e.preventDefault();return clips?.toggle()}
+ if(command==='KeyB'){e.preventDefault();local?.dismissArrival();return clips?.toggle()}
  if(command==='KeyL'||command==='KeyK')return radio?.tune(command==='KeyK')
+ if(command==='KeyI'&&local&&!scope.active)return atlas.hours()
  if(command.startsWith('Arrow')||command==='Space')e.preventDefault()
  session?.input(command,true)
  if(command==='KeyG')return graphicsButton.click()
  if(command==='KeyH')document.body.classList.toggle('clean')
  sound('unlock');keys.add(command)
+ if(command==='KeyJ')return offerLift()
  if(command==='KeyE')return interact()
  if(scope.active){
   if(command==='Space')viewer.request()
@@ -655,6 +790,11 @@ onkeydown=e=>{
  if(command==='KeyC')changeCamera()
  if(command==='KeyT')cableAction()
  if(command==='Space')leap()
+ if(pulse&&keyCode(e)===pulseKey(menu))return selectPulse()
+ if(pulse?.state.active){
+  if(command==='KeyR')return pulse.stop()
+  if(command==='KeyF')return pulse.press()
+ }
  if(command==='KeyR')refill()
  if(command==='KeyF')shoot()
 }
@@ -665,16 +805,20 @@ onkeyup=e=>{
  keys.delete(code)
 }
 let looking=false
+let padReady=false
 function clearInput(){
+ pulse?.interrupt()
+ fares?.interrupt()
+ padReady=false
  looking=false
  if(!drive)keys.clear()
  session?.input('blur')
  updateAudio(false)
 }
-onblur=clearInput
+onblur=()=>{desk?.close();clearInput()}
 let returning=false
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden)clearInput()
+ if(document.hidden){desk?.close();clearInput()}
  returning=!document.hidden&&!scripted&&!paused&&settings.volume>0
  last=performance.now()
 })
@@ -683,12 +827,17 @@ onmousedown=e=>{
  if(cinema.active||e.target!==canvas||window.astraReport||scripted||paused||lost||e.button===1)return
  sound('unlock')
  if(e.button===2&&onFootView()){looking=true;return}
+ if(e.button===0&&pulse?.state.active){
+  keys.add('PulseDrag')
+  return pulse.press()
+ }
  const code=e.button===0?'Fire':'Aim'
  session?.input(code,true)
  keys.add(code)
  if(!scope.active&&code==='Fire')shoot()
 }
 onmouseup=e=>{
+ if(e.button===0&&keys.delete('PulseDrag'))return
  if(e.button===2)looking=false
  if(scripted||paused)return
  const code=e.button===0?'Fire':'Aim'
@@ -721,13 +870,20 @@ function look(dx,dy){
  pitch=lookPitch(pitch+dy*.003*settings.sensitivity,onFootView())
 }
 onmousemove=e=>{
- if(!cinema.active&&!scripted&&!paused&&!lost&&(looking||keys.has('Aim')||keys.has('Fire')||document.pointerLockElement)){
+ if(!cinema.active&&!scripted&&!paused&&!lost&&(looking||keys.has('PulseDrag')||keys.has('Aim')||keys.has('Fire')||document.pointerLockElement)){
   look(e.movementX,e.movementY)
  }
 }
+let finish,reviewLens
+// Three installs fresh disposal listeners when a restored context first uses
+// a target. Release the old pass and each reflection/shadow allocation on
+// loss, while WebGL ignores deletes and Three can still detach its listeners.
 canvas.addEventListener('webglcontextlost',e=>{
  e.preventDefault()
  lost=true
+ finish?.release()
+ finish=undefined
+ desk?.close()
  clearInput()
  const notice=document.createElement('div')
  notice.id='loading'
@@ -774,7 +930,14 @@ function update(dt){
   }
  }
  if(pad?.camera)changeCamera()
- if(pad?.up||pad?.right)radio?.tune(pad.right)
+ if(pad?.right&&pulseAvailable()){
+  if(padReady)selectPulse()
+ }else{
+  if(pad?.up||pad?.right)radio?.tune(pad.right)
+  if(padReady&&pad?.pulse&&pulse?.state.active)pulse.press()
+ }
+ if(padReady&&pad?.down)offerLift()
+ padReady=!!pad
  if(pad?.cable)cableAction()
  if(pad?.jump)leap()
  if(pad?.rx||pad?.ry){
@@ -787,7 +950,9 @@ function update(dt){
  if(reload){reload=Math.max(0,reload-dt);if(!reload)ammo=12}
  if(held('Fire'))shoot()
  beam.visible=flash.visible=fire>.095
- const aiming=!ride&&!tram.riding&&(aim>0||held('Aim'))
+ if(pulse?.state.active&&!pulseAvailable())pulse.stop()
+ const projecting=!!pulse?.state.active
+ const aiming=!ride&&!tram.riding&&(projecting||aim>0||held('Aim'))
  const f=held('KeyW','ArrowUp')-held('KeyS','ArrowDown')||(ride?pad?.throttle:-(pad?.y??0))||0
  const r=held('KeyD','ArrowRight')-held('KeyA','ArrowLeft')||pad?.x||0
  yaw+=dt*2.2*(held('KeyX')-held('KeyZ'))
@@ -803,6 +968,7 @@ function update(dt){
   }
   const done=transfer.driver?stepOccupiedEntry(transfer,player,dt,time,sound):stepTransfer(transfer,player,dt,time)
   if(done){
+   desk?.complete(transfer,time)
    transfer=null
    sound('close')
   }
@@ -833,7 +999,7 @@ function update(dt){
  if(walker.takeoff)sound('jump')
  const strideX=-Math.sin(player.rotation.y),strideZ=-Math.cos(player.rotation.y)
  const slope=ground(p.x+strideX,p.z+strideZ)-ground(p.x,p.z)
- player.userData.animate(time,speed,walker.airborne,aiming,slope)
+ player.userData.animate(time,speed,walker.airborne,aiming&&!projecting,slope)
  const contact=soles.sample(dt,speed,walker.touchdown,weather.wet.value,settings.reduced)
  player.userData.footfall=contact
  if(contact){
@@ -847,7 +1013,8 @@ function update(dt){
   awaitingPassenger=!ride&&!transfer&&!tram.riding&&Math.hypot(p.x-startX,p.z-startZ)<.5
   if(awaitingPassenger)tram.dwell=2.5
  }
- traffic.update({dt,time,ride,transfer,p,camera,replay})
+ traffic.update({dt,time,ride,transfer:transfer??fares?.crossing,p,camera,replay})
+ fares?.step(dt,time,p,ride,transfer||tram.riding||journey.crossing||pursuit.active,speed,slide,lastImpact,settings.reduced)
  const wasAboard=tram.riding
  const wasCrossing=journey.crossing
  journey.tick(dt,time,ride||transfer||walker.busy)
@@ -873,10 +1040,13 @@ function update(dt){
    turning:lookDelay>0||held('KeyX','KeyZ')})
  }
  }
+ if(projecting){
+  if(!pulseAvailable())pulse.stop()
+  else pulse.step(time,yaw,settings.reduced)
+ }
  showAim=aiming
  session?.afterStep({ride,transfer,speed,yaw,pitch,steering,tram,slide})
 }
-let finish,reviewLens
 districtLight(scene)
 cullCars(scene,camera,cars)
 const reflect=streetReflections(renderer,scene,camera,cars)
@@ -893,7 +1063,7 @@ function presentFrame(){
  }
 }
 function drawFrame(){
- const framing=!!(photos?.active||reviewLens?.frame)
+ const framing=!!(photos?.active||reviewLens?.frame||desk?.active)
  const pedestrian=ride||transfer||tram.riding||replay||cinema.active?null:player.position
  showPaloma(camera,time,pedestrian,cinema,settings.reduced)
  // All seats face the screen. Keep simulating the city, but don't draw
@@ -936,7 +1106,14 @@ renderer.info.autoReset=false
 const draw=profile?profile.wrap(drawFrame):drawFrame
 const tick=1/60,accelerated=drive&&params.has('step')
 let showAim=false,last=performance.now(),accumulator=accelerated?0:tick
-function frame(now){
+let frame=playFrame
+if(freeRoam&&!params.has('replay')&&params.get('measure')==='after-hours'){
+ measurement=measurePlay({build:BUILD_ID,gl:context,graphics:scene.userData.graphics,button:graphicsButton,
+  activities:{fares,pursuit,pulse,weather,daylight},playing:()=>!paused&&!lost,play:playFrame,
+  detach(){frame=playFrame;measurement=null}})
+ frame=measurement.frame
+}
+function playFrame(now){
  // The first foreground draw can block delivery of the audio state change.
  // Yield once if necessary. Never wait on a permission prompt or resume promise.
  if(returning){
@@ -949,25 +1126,40 @@ function frame(now){
  const delta=Math.min(elapsed,.15)
  last=now
  if(!lost&&!document.hidden&&photos?.active){
-  photos.paint()
+  const input=pauseControls.read(document.hasFocus()?controller():null,true)
+  if(input?.cancel||input?.pause)$('#photo-exit').click()
+  else photos.paint()
  }else if(!lost&&!document.hidden){
   accumulator+=accelerated?(session.loopCount?5:1):delta
   while(accumulator+1e-8>=tick&&!session?.done){
    pad=scripted||!document.hasFocus()?null:controller()
+   if(desk?.active){desk.pad(pad);accumulator=0;break}
    if(atlas.current()){
-    if(pad)atlas.pad(pad)
+    atlas.pad(pad)
     accumulator=0
     break
    }
-   if(pad?.map&&!paused&&!cinema.active)atlas.toggle()
-   else if(pad?.pause&&!menu.locked)menu.toggle()
+   const wasPaused=paused
+   pad=pauseControls.read(pad)
+   if(wasPaused||paused){accumulator=0;break}
+   if(pad?.local&&local&&!paused&&!pad.pause&&!pad.map&&!cinema.active&&!scope.active)atlas.hours(true)
+   else if(padReady&&pad?.left&&!paused&&!pad.pause&&!pad.map)serviceCar()
+   if(pad?.map&&!paused&&!cinema.active)atlas.toggle(true)
    if(paused){accumulator=0;break}
    update(tick)
+   if(pursuit?.pending){
+    const count=responders.length
+    pursuit.step({time,p:tram.riding?tram.p:ride?.p??player.position,ride,speed,reduced:settings.reduced,
+      busy:transfer||tram.riding||journey.crossing||scope.active||cinema.active,
+      crossing:fares.crossing?.landing})
+    if(count!==responders.length)traffic.reindex()
+   }
    accumulator-=tick
    // Draw the exact return before resetting actors, even on a slow frame.
    if(session?.atReturn)break
   }
-  if(!paused){
+  if(desk?.active)desk.render()
+  else if(!paused){
    const p=ride?.p??player.position
    if(replay)replayView(now,camera,ground,{
     quality:scene.userData.graphics.name,width:context.drawingBufferWidth,height:context.drawingBufferHeight,
@@ -976,9 +1168,12 @@ function frame(now){
    else if(scope.active)viewer.update(scope)
    else if(!drive&&!cinema.active){
     atlas.keyLabel(!!pad)
+    local?.update(!!pad)
+    fares?.paint(camera,pad,menu.label('KeyJ'))
     const onFoot=!ride&&!transfer&&!walker.busy
     const near=onFoot&&!tram.riding?nearest():null
     const vehicle=ride||near
+    const unowned=desk?.update(near)
     const doorsBlocked=!!vehicle&&!transfer&&(!ride||stoppedForExit(speed))&&!canOpenDoor(vehicle)
     // A failed exit must stop masking a usable door as soon as traffic moves.
     if(!doorsBlocked&&!near?.auto)doorBlockedUntil=0
@@ -990,8 +1185,11 @@ function frame(now){
     hud(p,yaw,ride,speed,ammo,reload,showAim,near,cars,parks,windingCenter,menu.label,!!pad,
      route,service,onFoot&&standAt(p),transfer,
      doorHint,
-     slide.lock>0,onFoot&&walking()&&!sprinting(),onFoot&&canWatch(p.x,p.z))
+     slide.lock>0,onFoot&&walking()&&!sprinting(),onFoot&&canWatch(p.x,p.z),
+     onFoot&&!tram.riding&&!journey.crossing&&local?.counter(p,!!pad),unowned)
    }
+   showPulse?.(pulse.state,pulseAvailable(),!!pad)
+   pulse?.paint(time,settings.reduced)
    scene.userData.seconds=time
    skyControls.hud?.()
    updateAudio()

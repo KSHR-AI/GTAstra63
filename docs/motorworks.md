@@ -1,0 +1,9 @@
+# Lombard Motorworks
+
+In free roam, keep BAY63 with E / Y, or head about 30 m down Hyde toward the yellow **Unowned** sign. E / Y still gives an ordinary ride. For a deliberate claim, use U / D-pad Left beside the parked car, then Enter / A on **Take for keeps**. Esc / B cancels. Ordinary vehicles and completed claims never produce another offer. The marked registrations are the Hyde estate, a Lombard sedan and a roadster on Taylor. The estate carries speed longer on lift-off. The roadster accelerates and changes direction faster. These are the stock drivetrains.
+
+From the start, drive north and turn left at Lombard. Cross when the cable car clears. Near the middle of the block, turn right between the gold stripes. Use **M → Places → Lombard Motorworks** for guidance. Brake to a stop inside, then press U / D-pad Left. The prompt follows the Motorworks binding in settings. Stow Pulse first. Fares and pursuits keep the garage closed until they end.
+
+Arrow keys / D-pad select a row and cycle samples. Look from the street or the bench to check both ends. Preview lacquer ($45), wheel finish ($20) and bodywork repair ($25). Choose **Fit selection** and confirm with Enter / A to pay the total. Esc / B or leaving the tab discards unpurchased changes. Choose **Store & step out** with a clear door to secure a favorite in the bay. Retrieve it on foot beside that same car using U / D-pad Left or normal entry. Reverse out. A single physical space holds one car. There is no delivery, substitution, sale, generation or teleport.
+
+The garage charges once per fitted selection. Pause also retains the earlier free bodywork recovery. Both repair the same panels. The garage lets you preview the repair alongside a new finish. Only explicit **Save game** stores your changes. See the After Hours save and rollback notes in the README.

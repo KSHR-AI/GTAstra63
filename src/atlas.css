@@ -106,3 +106,57 @@
  #destinations.cars small{font-size:10px}
 }
 @media(max-width:520px){#destinations.cars svg{display:none}}
+
+#hoursLayer:not([hidden]){display:flex;align-items:center;justify-content:space-between;padding:8px 12px;margin-bottom:8px;color:var(--accent);background:#091824;border-radius:5px}
+#hoursLayer:is(:hover,[aria-pressed=true]){background:#ffe0a3;color:#152330}
+#hoursLayer kbd{margin:0;border-color:currentColor}
+#atlas.hours .atlas-layout{grid-template-columns:clamp(320px,34vw,398px) 1fr}
+#atlas.hours #destinations button{align-items:start;text-align:left;padding-block:9px}
+#atlas.hours #destinations b{margin-top:1px}
+#atlas.hours #destinations span{flex:1}
+#atlas.hours #destinations em{float:right;font:600 12px Arial;color:var(--accent);margin:1px 0 2px 5px}
+#atlas.hours #destinations small{display:block;clear:both;font:400 13px/1.35 Arial;color:#cedee9;margin-top:4px}
+#atlas .chart{display:flex;flex-direction:column}
+#atlas #cityChart{min-height:0;flex:1}
+#activityTips:not([hidden]),#ridePlan:not([hidden]){display:grid;gap:5px;padding:16px 132px 16px 18px;background:#0a1a24;color:#e4edf5;font:500 13px/1.3 Arial}
+#activityTips b,#ridePlan:not([hidden]){color:var(--accent);font-weight:bold}
+#ridePlan:not([hidden]){background:#1c303b}
+body:has(#atlas[open]) :is(header,section,#prompt,#pulse,#line,#patrolStatus,#forecast){visibility:hidden}
+@media(max-height:650px){
+ #hoursLayer:not([hidden]){padding:5px 8px;margin-bottom:4px;font-size:13px}
+ #hoursLayer kbd{padding:1px 5px}
+ #atlas.hours #destinations button{padding-block:5px}
+ #atlas.hours #destinations small{margin-top:2px;font-size:12px}
+ #atlas.hours .eyebrow{display:none}
+ #activityTips:not([hidden]),#ridePlan:not([hidden]){padding:10px 110px 10px 12px;font-size:12px}
+ #atlas #closeAtlas{right:8px;top:8px;padding:7px}
+}
+@media(max-width:680px) and (min-width:530px) and (max-height:530px){
+ #atlas.hours .atlas-layout{display:grid;grid-template-columns:52% 1fr}
+ #atlas.hours .atlas-menu{max-height:none}
+}
+@media(max-width:680px){
+ #atlas .atlas-menu{max-height:62%;padding:10px 13px}
+ #atlas .chart{min-height:38%}
+ #atlas .eyebrow{display:none}
+ #atlas #routeInfo{padding-top:6px}
+ #atlas #routeInfo b{padding-top:5px;font-size:15px}
+ #atlas #routeInfo span,#atlas #placeRep{margin-top:3px}
+ #atlas .atlas-buttons{margin-top:7px}
+ #atlas .atlas-buttons button{padding:8px}
+ #atlas.hours #destinations button{gap:6px;padding:6px}
+ #atlas.hours #destinations small{font-size:12px}
+ #atlas.hours #destinations{grid-template-columns:1fr}
+ #atlas.hours #atlasTitle{display:none}
+ #atlas.hours #destinations b{display:none}
+ #atlas #activityTips:not([hidden]),#atlas #ridePlan:not([hidden]){padding:8px 60px 8px 10px;font-size:11px}
+}
+@media(max-width:529px) and (max-height:530px){
+ #atlas.hours #routeInfo,#atlas.hours #legend{display:none}
+ #atlas.hours .chart{min-height:35%}
+ #atlas.hours .atlas-menu{max-height:65%}
+}
+@media(max-width:530px){
+ #atlas.hours #destinations em{font-size:11px}
+ #atlas.hours #destinations{min-height:78px}
+}

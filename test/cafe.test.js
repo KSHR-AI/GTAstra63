@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {PerspectiveCamera,Raycaster,Scene,Vector3} from 'three'
-import {cafeX,cafeZ,cafeY,threshold,cafeInterior,doorAngle} from '../src/cafe-layout.js'
+import {cafeX,cafeZ,cafeY,threshold,cafeInterior,cafeThreshold,doorAngle} from '../src/cafe-layout.js'
 import {sunsetCoffee} from '../src/cafe.js'
 import {ground,wall} from '../src/world.js'
 import {followCamera} from '../src/follow-camera.js'
@@ -65,6 +65,41 @@ test('rendered stone and tile follow both feet across the sloping sidewalk',()=>
   assert.ok(scene.userData.baristaTime>1.38)
   render(eye,7,spot(11,90))
   assert.equal(scene.userData.baristaTime,0)
+})
+
+test('a seated chase camera can cross and stop level with the café on other streets',()=>{
+  // sitInCar attaches the driver to the cabin, so this is a local seat position.
+  const player={position:new Vector3(-.4,-.04,.18)}
+  for(const x of [63,123])for(const direction of [-1,1]){
+    const eye=camera(),tracker=followCamera(eye),ride={p:new Vector3()}
+    for(let tick=-60;tick<=90;tick++){
+      const stopped=tick>=0&&tick<30
+      const z=cafeZ+direction*(tick<0?tick:Math.max(0,tick-30))*.25
+      ride.p.copy(spot(x,z))
+      tracker.follow({dt:1/60,ride,player,yaw:direction<0?0:Math.PI,pitch:.19,speed:stopped?0:15})
+      assert.ok(direction*(z-eye.position.z)>6,'clear street should retain the chase distance')
+    }
+  }
+})
+
+test('the camera guard spans the door swing and ends beyond the folded leaf',()=>{
+  for(const x of [cafeX-.2,cafeX,cafeX+1.83]){
+    assert.ok(cafeThreshold(x,cafeZ))
+    assert.ok(!cafeThreshold(x,cafeZ+1.3))
+  }
+  assert.ok(!cafeThreshold(cafeX-.3,cafeZ))
+  assert.ok(!cafeThreshold(cafeX+2.1,cafeZ))
+})
+
+test('the chase boom still stops at the actual café entrance and can look away',()=>{
+  const eye=camera(),tracker=followCamera(eye)
+  const player={position:new Vector3(-.4,-.04,.18)},ride={p:spot(cafeX-5,cafeZ)}
+  for(const yaw of [-Math.PI/2,Math.PI/2]){
+    tracker.reset()
+    tracker.follow({dt:1/60,player,ride,yaw,pitch:.19,speed:0})
+    if(yaw<0)assert.ok(eye.position.x<cafeX && eye.position.x>cafeX-1)
+    else assert.ok(eye.position.x<ride.p.x-6)
+  }
 })
 
 test('walk inside, turn toward both booths, return to the street and recover the follow view',()=>{

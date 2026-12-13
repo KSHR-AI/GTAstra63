@@ -349,12 +349,13 @@ function headhouse(g){
   }
 }
 
-export function hillRoofs(kit){
+export function hillRoofs(kit,openBay=false){
   for(const g of [
     lot(kit,0,-19.6,40.4),lot(kit,1,19.6,40.4),
     lot(kit,2,-30,40.4),lot(kit,5,30,40.4),
     lot(kit,3,-19.6,30,1),lot(kit,4,19.6,30,-1)
   ]){
+    if(openBay&&g.index===2)continue
     cornice(g)
     bayTrim(g)
     chimney(g)

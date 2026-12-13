@@ -1,0 +1,18 @@
+#pulse{position:absolute;pointer-events:none;top:calc(var(--pad) + 49px);right:calc(var(--pad) + 52px);color:#91fff1;background:var(--glass);border-radius:5px;padding:7px 12px;font:bold 12px Arial}
+#pulse strong{font-size:17px;letter-spacing:-.03em}
+#pulse span{white-space:pre;color:white}
+#pulse span,#pulse b:not(:empty){margin-left:12px}
+#pulse b{font:italic 900 21px Arial;font-variant-numeric:tabular-nums}
+#pulse small{white-space:pre;font-size:11px}
+.pulse-score{display:flex;align-items:center;justify-content:space-between}
+.pulse-meter{margin:6px 0;height:5px;background:linear-gradient(90deg,currentColor var(--fill),#ffffff3b 0);mask:repeating-linear-gradient(90deg,#000 0 calc(100%/3 - 3px),transparent 0 calc(100%/3))}
+.pulse-aim{position:fixed;left:50%;top:50%;display:grid;justify-items:center;align-items:center}
+.pulse-aim div{position:absolute;height:22px;width:22px;transform:rotate(45deg);border:2px solid #fff;border-radius:6px;box-shadow:0 0 3px #071721,inset 0 0 3px #071721}
+.pulse-aim output{position:absolute;top:32px;background:var(--glass);padding:5px 9px;border-radius:4px;white-space:nowrap}
+#pulse.locked .pulse-aim div{background:#61ffe694;border-color:#a3ffef}
+#pulse.empty{color:var(--accent)}
+.pulsing #pulse{top:var(--pad)}
+body:not(.pulsing) :is(.pulse-play,.pulse-aim),.pulsing :is(#status,#cross),:is(.clean,.photographing,.viewing,.screening) #pulse,.pulse-aim output:empty{display:none!important}
+@media(max-width:560px){.pulsing #pulse{top:calc(var(--pad) + 48px);right:var(--pad)}}
+/* Let the lantern's alignment prompt own the reticle while equipped. */
+.pulsing :is(#prompt,#line,#guidance){display:none!important}

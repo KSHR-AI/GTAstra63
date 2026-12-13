@@ -36,7 +36,7 @@ function finish(scene){
   return material
 }
 
-export function hillDetails(scene){
+export function hillDetails(scene,openBay=false){
   const solid=finish(scene)
   function batch(name,build){
     const kit=cafeKit({solid})
@@ -48,7 +48,7 @@ export function hillDetails(scene){
     return mesh
   }
   const batches=[
-    {mesh:batch('Hyde • eaves and chimneys',hillRoofs),maxRange:96,airRange:66},
+    {mesh:batch('Hyde • eaves and chimneys',kit=>hillRoofs(kit,openBay)),maxRange:96,airRange:66},
     {mesh:batch('Hyde • enamel and cast iron',hillCurbs),maxRange:44,airRange:30}
   ]
   const view=staticView(scene),previous=scene.onBeforeRender

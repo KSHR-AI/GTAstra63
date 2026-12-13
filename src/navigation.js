@@ -320,6 +320,13 @@ export function directions(destination,inCar){
   const empty=()=>({segments:[],distance:0,goal:destination,inCar})
 
   function outside(p,previous){
+    // At a Hyde crossing a car can be closer to the cross street than
+    // its own centre line. A curb pickup stays on Hyde all the way.
+    if(destination.pickup&&inCar&&Math.abs(p.x)<8){
+      const meters=length(p,destination)
+      const leg={from:p,to:destination,name,walk:false,meters}
+      return {segments:[leg],distance:meters,goal:destination,inCar}
+    }
     if(destination.stop&&!inCar&&Math.abs(p.x)<=13.6&&Math.abs(p.z-destination.z)<=35){
       return platformPath(empty(),p)
     }

@@ -67,7 +67,7 @@ test('pavement registration follows the player across crests and cross slopes',(
 })
 
 test('capture borrows nearby actors and culls a separate copy of the building shells',()=>{
-  const {scene,draw,focus}=setup()
+  const {scene,draw,focus,renderer}=setup()
   const street=new T.Mesh(),hero=new T.LOD(),walker=new T.Group()
   walker.userData.animate=()=>{}
   walker.position.copy(focus)
@@ -101,6 +101,14 @@ test('capture borrows nearby actors and culls a separate copy of the building sh
   assert.ok(draw(1.1).local.children.includes(umbrellas))
   umbrellas.visible=false
   assert.ok(!draw(1.2).local.children.includes(umbrellas))
+
+  const disposed=[]
+  for(const resource of [target,reflected,shells,shells.geometry,shells.material]){
+    resource.addEventListener('dispose',()=>disposed.push(resource))
+  }
+  renderer.domElement.dispatchEvent(new Event('webglcontextlost'))
+  assert.equal(disposed.length,2)
+  assert.ok(disposed.includes(target) && disposed.includes(reflected))
 })
 
 test('the mirror sees the live sky and a completed car cube without sampling its own target',()=>{
