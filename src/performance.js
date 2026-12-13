@@ -32,8 +32,10 @@ export function resourceStats() {
   const resources = []
   const entries = ['navigation', 'resource'].flatMap(type => performance.getEntriesByType(type))
   for (const entry of entries) {
-    const url = new URL(entry.name)
-    if (url.origin !== location.origin) continue
+    // Firefox can name a file navigation "document" instead of providing a URL.
+    let url
+    try { url = new URL(entry.name) } catch { continue }
+    if (url.origin !== location.origin || !['http:', 'https:', 'file:'].includes(url.protocol)) continue
     resources.push({
       file: url.protocol === 'file:' ? 'local file' : url.pathname.split('/').pop() || 'index.html',
       transferBytes: entry.transferSize, encodedBytes: entry.encodedBodySize, decodedBytes: entry.decodedBodySize
