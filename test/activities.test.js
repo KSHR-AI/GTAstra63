@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createCity} from '../src/city.js'
+import {cityPanel} from '../src/city-hud.js'
 import {seedDistrict} from '../src/district.js'
 import {motorworks,motorworksWaypoint} from '../src/motorworks.js'
 import {nightFares} from '../src/night-fares.js'
@@ -83,4 +84,41 @@ test('the next map opening uses current keyboard or controller shortcuts',()=>{
     assert.ok(pulse.includes(k.pulse))
   }
   assert.deepEqual([swapped.offer,swapped.service,swapped.pulse],['U','J',']'])
+})
+
+test('the saved trip reminder expires, yields to live cues and stays dismissed on restart',t=>{
+  const button={querySelector:()=>({})}
+  const title={},detail={}
+  const note={hidden:true,querySelector:tag=>tag==='b'?title:detail}
+  const old=Object.getOwnPropertyDescriptor(globalThis,'document')
+  Object.defineProperty(globalThis,'document',{configurable:true,value:{
+    getElementById:id=>id==='local'?button:note
+  }})
+  t.after(()=>old?Object.defineProperty(globalThis,'document',old):delete globalThis.document)
+  let time=0
+  const panel=cityPanel({cash:120},basic,()=>time)
+  panel.update(false)
+  assert.ok(note.hidden)
+  panel.arrival(false)
+  assert.equal(title.textContent,'Saved trip available')
+  assert.equal(detail.textContent,'Esc or Menu → Load save')
+  assert.ok(!note.hidden)
+  time=12
+  panel.update(true)
+  assert.ok(note.hidden)
+  panel.arrival(true)
+  assert.equal(title.textContent,'Earlier trip available')
+  panel.feedback('Fare paid','+$18')
+  panel.dismissArrival()
+  assert.ok(!note.hidden)
+  assert.equal(title.textContent,'Fare paid')
+  panel.arrival(false)
+  panel.dismissArrival()
+  panel.update(false)
+  assert.ok(note.hidden)
+  panel.arrival(false)
+  panel.clear()
+  time=0
+  panel.update(true)
+  assert.ok(note.hidden)
 })

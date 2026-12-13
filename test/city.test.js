@@ -325,3 +325,22 @@ test('stowed Pulse retains the quiet interval on manual and live restart paths',
     assert.ok(validCity(save.city,2981))
   }
 })
+
+test('looking for a saved trip checks the live module formats without restoring or charging',()=>{
+  let calls=0
+  const {city}=scene({modules:{fares:{
+    validate:value=>value.v===1,
+    restore:()=>calls++
+  }}})
+  const before=city.snapshot()
+  const saved={...before,cash:52,modules:{fares:{v:1}}}
+  assert.ok(city.canRestore(saved,0))
+  assert.ok(city.canRestore(undefined,0))
+  assert.equal(city.canRestore({...saved,cash:-1},0),false)
+  assert.equal(city.canRestore({...saved,modules:{fares:{v:2}}},0),false)
+  assert.equal(calls,0)
+  assert.deepEqual(city.snapshot(),before)
+  assert.ok(city.restore(saved,0))
+  assert.equal(calls,1)
+  assert.equal(city.cash,52)
+})

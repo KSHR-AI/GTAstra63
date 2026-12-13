@@ -7,9 +7,18 @@ export function cityPanel(city,menu,now,open){
   const button=document.getElementById('local'),note=document.getElementById('cityNote')
   const key=button.querySelector('kbd'),balance=button.querySelector('b')
   const title=note.querySelector('b'),detail=note.querySelector('small')
-  let until=0,cash,shortcut,advice,refreshAt
+  let until=0,cash,shortcut,advice,refreshAt,arriving=false
   button.onclick=()=>{button.blur();open()}
+  function arrival(legacy){
+    feedback(legacy?'Earlier trip available':'Saved trip available','Esc or Menu → Load save')
+    until=now()+12
+    arriving=true
+  }
+  function dismissArrival(){
+    if(arriving)clear()
+  }
   function clear(){
+    arriving=false
     until=0
     advice=null
     note.hidden=true
@@ -20,11 +29,13 @@ export function cityPanel(city,menu,now,open){
     note.hidden=false
   }
   function feedback(label,line){
+    arriving=false
     advice=null
     until=now()+4
     show(label,line)
   }
   function advise(read){
+    arriving=false
     advice=read
     until=now()+4
     refreshAt=0
@@ -53,5 +64,5 @@ export function cityPanel(city,menu,now,open){
     if(city.cash<coffeeCost)return 'A coffee for a neighbor costs $'+coffeeCost
     return '<kbd>'+(pad?'Y':menu.label('KeyE'))+'</kbd> Buy a neighbor coffee · $'+coffeeCost
   }
-  return {advise,feedback,clear,update,counter}
+  return {advise,feedback,clear,update,counter,arrival,dismissArrival}
 }

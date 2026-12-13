@@ -145,14 +145,19 @@ export function createCity({now,vehicleCount,onIncident,feedback,modules={}}){
     }
     return data
   }
-  function restore(data,tick){
-    if(data!==undefined&&!validCity(data,tick))return false
-    const next=data===undefined?startingCity():copy(data)
-    for(const [slot,value] of Object.entries(next.modules)){
+  // Previewing a manual slot must never run a rider or pursuit restore hook.
+  function canRestore(data,tick){
+    if(data===undefined)return true
+    if(!validCity(data,tick))return false
+    for(const [slot,value] of Object.entries(data.modules)){
       const check=modules[slot]?.validate
       if(check&&!check(copy(value)))return false
     }
-    state=next
+    return true
+  }
+  function restore(data,tick){
+    if(!canRestore(data,tick))return false
+    state=data===undefined?startingCity():copy(data)
     for(const [slot,module] of Object.entries(modules))module.restore?.(read(slot))
     return true
   }
@@ -215,7 +220,7 @@ export function createCity({now,vehicleCount,onIncident,feedback,modules={}}){
     get cash(){return state.cash},
     get coffee(){return state.coffee},
     district:districtName,reputation,tip:(x,z)=>tip(reputation(x,z)),
-    snapshot,restore,read,payForward,
+    snapshot,canRestore,restore,read,payForward,
     emit:event=>event!==undefined&&transact(null,null,{event}),
     commit:(slot,value,options={})=>slots.includes(slot)&&transact(slot,value,options)
   }

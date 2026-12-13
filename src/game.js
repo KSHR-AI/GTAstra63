@@ -279,6 +279,7 @@ let paused=false,lost=false,pad=null
 const pause=value=>{
  if(value)clips?.stop()
  if(value){
+  local?.dismissArrival()
   skyControls.sync?.()
   showPerspective()
  }
@@ -324,16 +325,26 @@ initial.yaw=0
 tracking.reset(!corner&&!Object.hasOwn(views,spawn))
 await prepare('Preparing graphics')
 
+function garageFits(data,positions){
+ const garage=data.city?.modules.garage
+ if(!garage)return true
+ if(!validateGarage(garage)||garage.roster!==cars.length||
+    garage.finishes.some(([id])=>data.cars[id].auto)||garage.claimed.some(id=>data.cars[id].auto))return false
+ const id=garage.stored
+ return id===null||id!==data.ride&&!data.cars[id].auto&&inBay((positions??restorePositions(data)).cars[id])
+}
+function manualSlot(){
+ const slot=afterHoursSave(cars.length,initial)
+ const {data}=slot
+ if(data&&city&&(!city.canRestore(data.city,Math.round(data.time*60))||!garageFits(data))){
+  return {data:null,notice:'After Hours save unavailable for this city. Saving will replace it.'}
+ }
+ return slot
+}
 function restore(data,restartTrip=false){
  if(!data)return false
  const positions=restartTrip?data:restorePositions(data)
- const garage=data.city?.modules.garage
- if(garage){
-  if(!validateGarage(garage)||garage.roster!==cars.length||
-     garage.finishes.some(([id])=>data.cars[id].auto)||garage.claimed.some(id=>data.cars[id].auto))return false
-  const id=garage.stored
-  if(id!==null&&(id===data.ride||data.cars[id].auto||!inBay(positions.cars[id])))return false
- }
+ if(!garageFits(data,positions))return false
  if(city&&!city.restore(data.city,Math.round(data.time*60)))return false
  local?.clear()
  pulse?.restore(city.read('pulse'),data.city?.last['pulse-burst'])
@@ -415,7 +426,7 @@ const menu=setupSettings({
  enabled:!scripted&&!recording,graphics:graphicsButton,
  onPause:value=>{if(value)refreshOffline();pauseControls.transition(value);pause(value)},
  save:()=>saveBlocker()??writeAfterHours(state()),
- load:restore,slot:()=>afterHoursSave(cars.length,initial),
+ load:restore,slot:manualSlot,
  reset:()=>restore(initial)
 })
 const {settings}=menu
@@ -517,6 +528,10 @@ const atlas=cityMap({parks,pause,label:menu.label,enabled:!scripted&&!recording,
 if(!scripted&&!recording){
  const resume=resumeRestart(cars.length,BUILD_ID,initial)
  if(resume)restore(resume)
+ else if(!launchPhoto&&!Object.hasOwn(views,spawn)){
+  const {data}=manualSlot()
+  if(data)local.arrival(!data.city)
+ }
  const notice=$('#notice')
  function confirm(yes){
   $('#updateReady').hidden=yes
@@ -754,7 +769,7 @@ onkeydown=e=>{
  if(command==='KeyN')return daylight.cycle?.()
  if(command==='KeyV')return weather.cycle?.()
  if(command==='KeyP'){e.preventDefault();return openPhoto()}
- if(command==='KeyB'){e.preventDefault();return clips?.toggle()}
+ if(command==='KeyB'){e.preventDefault();local?.dismissArrival();return clips?.toggle()}
  if(command==='KeyL'||command==='KeyK')return radio?.tune(command==='KeyK')
  if(command==='KeyI'&&local&&!scope.active)return atlas.hours()
  if(command.startsWith('Arrow')||command==='Space')e.preventDefault()
