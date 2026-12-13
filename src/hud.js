@@ -1,3 +1,4 @@
+import {gripHints,gripPrompt} from './grip-display.js'
 import {southCrossings,southEnd,southWidth} from './south-ridge.js'
 import {districtName} from './city.js'
 import {roads,cross,walkLine} from './navigation.js'
@@ -119,10 +120,11 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
   const action=pad?'Y':label('KeyE')
   const jump=pad?'A':label('Space')
   const look=pad?['R','Look']:[lookKey,lookKey==='Esc'?'Release':'Look']
-  const hints=transfer?[]:aboard?
+  const hints=transfer?[]:tram.grip?gripHints(label,pad,action,jump,service,cue):aboard?
     [look,[pad?'X':label('KeyC'),'Camera'],[service,cue]]:ride?
     [[pad?'RT / LT':move,'Drive'],[jump,'Brake'],[pad?'B':label('ShiftLeft'),'Handbrake'],[action,'Exit']]:
     [[move,'Move'],[pad?'LB':label('KeyQ'),'Walk'],[pad?'B':label('ShiftLeft'),'Sprint'],[jump,'Jump'],look]
+  if(aboard&&journey.shifts&&!crossing&&!tram.grip)hints.push([action,'Take grip'])
   if(!aboard&&!transfer)hints.push([pad?'X':label('KeyC'),'Camera'])
   const token=hints.flat().join()+(ride?.obj.userData.plate??'')
   if(token!==hintKey){
@@ -154,6 +156,7 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
   if(warning&&!transfer&&!ride&&(!stop||obstruction))prompt=warning
   if(watch)prompt='<kbd>'+action+'</kbd> Watch Last Ferry'
   if(!prompt&&counter)prompt=counter
+  if(tram.grip&&!warning)prompt=gripPrompt(tram,journey.time,label,pad)
   const line=$('#line')
   line.hidden=!aboard&&!waiting
   if(!line.hidden){

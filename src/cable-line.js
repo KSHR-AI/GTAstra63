@@ -64,10 +64,10 @@ export function saveTram(tram) {
   if (tram?.riding) return {stop:cableStops[nearest(tram.p.z)].name,direction:tram.direction}
 }
 
-function open(tram,index) {
+function open(tram,index,z=cableStops[index].z) {
   if (index===0) tram.direction = 1
   if (index===last) tram.direction = -1
-  place(tram,cableStops[index].z)
+  place(tram,z)
   tram.current = cableStops[index].name
   tram.next = cableStops[index+tram.direction].name
   tram.velocity = tram.blockedTime = 0
@@ -79,6 +79,7 @@ function open(tram,index) {
 // the player. Reload a passenger at a platform, even after a mid-leg save.
 export function resetCableLine(tram,cars,crowd,person,state) {
   const p = tram.p
+  tram.grip=null
   Object.assign(tram,createCableLine())
   p.copy(tram.p)
   tram.p = p
@@ -152,7 +153,8 @@ export function stepCableLine(tram,dt,time,nearby,person,ride,signal,landing) {
   const index = at(tram.next)
   const station = (cableStops[index].z-p.z)*direction
   const speed = Math.abs(tram.velocity)
-  let room = Math.min(station,signalRoom(time,p.z,direction,speed,signal))
+  const light = signalRoom(time,p.z,direction,speed,signal)
+  let room = Math.min(station,light)
   let parked = false, blocker
   function yieldTo(point) {
     if (Math.abs(point.x-rail)>=halfWidth+.33) return
@@ -192,9 +194,12 @@ export function stepCableLine(tram,dt,time,nearby,person,ride,signal,landing) {
   // Include that half-tick correction to avoid a last-frame brake spike.
   const halfStep = .5*brake*dt
   const target = Math.min(cruise,Math.sqrt(2*brake*room+halfStep*halfStep)-halfStep)
-  const velocity = room<1e-7 ? 0 : Math.min(room/dt,speed+acceleration*dt,Math.max(speed-3.1*dt,target))
+  let velocity = room<1e-7 ? 0 : Math.min(room/dt,speed+acceleration*dt,Math.max(speed-3.1*dt,target))
+  if(tram.grip)velocity=tram.grip.drive(dt,station,light,room,speed,velocity)
   place(tram,p.z+direction*velocity*dt)
   tram.velocity = velocity ? -direction*velocity : 0
-  if (Math.abs(cableStops[index].z-p.z)<1e-6) open(tram,index)
+  const gap=Math.abs(cableStops[index].z-p.z)
+  if ((!velocity||gap<1e-6) && tram.grip?.land(gap,room===station)) open(tram,index,p.z)
+  else if (gap<1e-6) open(tram,index)
   else if (velocity<speed || room<.1) return blocker
 }

@@ -2,6 +2,8 @@ import {Euler,MathUtils,Vector3} from 'three'
 import {blocksTram,cableStops,onRails,platformSide} from './cable-line.js'
 import {ground,wall} from './world.js'
 import {clearance} from './traffic.js'
+import {cableLocal} from './cable-local.js'
+import {takeGrip} from './cable-grip.js'
 
 const {clamp,smoothstep,lerp}=MathUtils
 const axle=1.9
@@ -36,13 +38,16 @@ function platform(object,side,p,eye=false){
 
 // The player stays in world coordinates while the vehicle moves. This
 // keeps positioning, saves, the minimap and the positional mixer in sync.
-export function cableRide(tram,model,player,cars,crowd,camera,tracking,onBoard,blocked){
+export function cableRide(tram,model,player,cars,crowd,camera,tracking,onBoard,blocked,shifts=false){
   const object=model.object, head=player.getObjectByName('head')
   const coat=player.getObjectByName('chest').children.find(c=>c.isMesh)
   const hand=new Vector3()
   const foot=new Vector3(), focus=new Vector3(),look=new Euler(0,0,0,'YXZ')
   let waiting,leaving=false,crossing,side=1,inside=true,warning='',expires=0
+  const local=shifts?cableLocal(tram,object,clear):null
   function reset(saved){
+    local?.reset()
+    tram.grip=null
     waiting=crossing=null
     leaving=saved?.destination||false
     head.visible=coat.visible=true
@@ -86,6 +91,7 @@ export function cableRide(tram,model,player,cars,crowd,camera,tracking,onBoard,b
     // Both an immediate boarding and a queued arrival leave the street
     // camera before the first exterior frame on the running board.
     if(enter)onBoard?.()
+    else tram.grip=null
     tram.riding=true
     leaving=false
     inside=true
@@ -118,6 +124,7 @@ export function cableRide(tram,model,player,cars,crowd,camera,tracking,onBoard,b
   function tick(dt,time,unavailable){
     alignCoach(object,tram)
     model.update(tram.velocity,time,tram.stopped)
+    local?.tick(time,player.position)
     if(waiting){
       if(unavailable||boardingStop(player.position)!==waiting)waiting=null
       else if(onRails(player.position)){
@@ -179,11 +186,12 @@ export function cableRide(tram,model,player,cars,crowd,camera,tracking,onBoard,b
     player.userData.ground=floor
   }
 
+  const viewSide=()=>tram.grip?-tram.direction:side
   function follow(yaw,pitch,reduced,time){
     const first=inside&&!crossing
-    head.visible=coat.visible=!first
+    head.visible=coat.visible=!first||viewSide()!==side
     if(first){
-      platform(object,side,camera.position,true)
+      platform(object,viewSide(),camera.position,true)
       const move=reduced?0:Math.abs(tram.velocity)/4.4
       camera.position.y+=move*.008*Math.sin(time*7)
       camera.quaternion.copy(object.quaternion)
@@ -216,12 +224,18 @@ export function cableRide(tram,model,player,cars,crowd,camera,tracking,onBoard,b
       if(onRails(p))obstruction='Step beside the tracks'
       else if(tram.stopped&&tram.current===stop.name)obstruction=boardingBlock(streetPoint(tram,platformSide(p)))
     }
-    return {tram,waiting,leaving,stop,obstruction,crossing,warning:time<expires?warning:'',inside}
+    return {tram,time,shifts,waiting,leaving,stop,obstruction,crossing,warning:time<expires?warning:'',inside}
   }
   return {tick,follow,interact,status,reset,
     request(stop){
       if(tram.riding&&(!crossing||crossing.enter)&&cableStops.some(s=>s.name===stop))leaving=stop
     },
+    toggleGrip(){
+      if(!shifts||!tram.riding||crossing)return false
+      tram.grip=tram.grip?null:takeGrip(tram)
+      return true
+    },
+    get viewSide(){return viewSide()},
     get destination(){return leaving===true?tram.next:leaving||undefined},
     get crossing(){return crossing},
     get side(){return side},

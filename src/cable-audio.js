@@ -70,7 +70,7 @@ export function createCableAudio(context,bus,{pan,gain,lowpass,noise,target,play
     const radiusPhase=tram.p.z/wheelRadius
     const wear=1+.09*Math.cos(radiusPhase)+.045*Math.sin(2*radiusPhase)
     const remaining=Math.abs(stopZ.get(tram.next)-tram.p.z)
-    const braking=remaining<7?4*roll*(1-roll):0
+    const braking=remaining<7||tram.grip?.braking?4*roll*(1-roll):0
     target(deck.gain,roll*wear*(aboard ? .36 : .21))
     target(deck.hz,81+roll*64)
     target(steel.gain,(roll*.12+braking*.125)*wear*(aboard ? .64 : 1))
@@ -82,16 +82,22 @@ export function createCableAudio(context,bus,{pan,gain,lowpass,noise,target,play
     else if(dt>0){
       strikes??=gain(air,1)
       const now=context.currentTime
+      if(tram.grip&&tram.grip.bellAt>=previousTime&&tram.grip.bellAt<time){
+        ring(bell,now,0,1,.002,strikes)
+        secondStrike=Infinity
+      }
       if(!tram.stopped && tram.warningAt>previousTime && tram.warningAt<=time){
         ring(bell,now,0,1.22,.002,strikes)
         secondStrike=Infinity
       }else if(stopped&&!tram.stopped){
         play('grip',strikes,.92)
-        ring(bell,now,0,1,.002,strikes)
-        secondStrike=time+.31
+        if(!tram.grip){
+          ring(bell,now,0,1,.002,strikes)
+          secondStrike=time+.31
+        }
       }else if(!stopped&&tram.stopped){
         play('grip',strikes,1.06,.82)
-      }else if(!tram.stopped&&remaining<=11&&Math.abs(stopZ.get(tram.next)-previousZ)>11){
+      }else if(!tram.grip&&!tram.stopped&&remaining<=11&&Math.abs(stopZ.get(tram.next)-previousZ)>11){
         ring(bell,now,0,.83,.002,strikes)
       }
       if(time>=secondStrike){

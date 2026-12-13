@@ -1,0 +1,5 @@
+#prompt .grip{display:flex;align-items:center;gap:14px;font-variant-numeric:tabular-nums}
+.grip b{color:var(--accent)}
+.grip .notch{position:relative;width:120px;height:9px;border-radius:2px;background:linear-gradient(to right,#fff3 43%,#78ead1 43% 57%,#fff3 57%)}
+.notch u{position:absolute;top:-4px;width:3px;height:17px;transform:translateX(-50%);background:white;box-shadow:0 0 0 1px var(--ink)}
+@media(max-width:600px){#prompt .grip{gap:7px}.grip .notch{width:70px}}

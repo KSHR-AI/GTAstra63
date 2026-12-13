@@ -313,7 +313,7 @@ function leaveStand(){
  keys.clear()
  tracking.reset()
 }
-const journey=cableRide(tram,coach,player,cars,crowd,camera,tracking,resetWalk,pursuit?.blocks)
+const journey=cableRide(tram,coach,player,cars,crowd,camera,tracking,resetWalk,pursuit?.blocks,freeRoam)
 journey.reset()
 const initialView=params.get('camera')
 let firstPerson=initialView==='first'&&!replay&&!touring
@@ -321,7 +321,7 @@ let inside=initialView==='driver'||firstPerson
 const onFootView=()=>firstPerson&&!ride&&!transfer&&!tram.riding&&!scope.active&&!cinema.active
 const state=()=>({cars,player,ride,yaw,pitch,time,recent,inside,firstPerson,sky:skyControls.snapshot(),
  city:city?.snapshot(),
- cable:tram.riding?{...saveTram(tram),side:journey.side,exterior:!journey.inside,destination:journey.destination}:undefined
+ cable:tram.riding?{...saveTram(tram),side:journey.viewSide,exterior:!journey.inside,destination:journey.destination}:undefined
 })
 const initial=snapshot(state())
 initial.player={x:-1.6,z:74}
@@ -596,6 +596,7 @@ function nearest(best=5.2){
  return result
 }
 function interact(){
+ if(tram.riding&&journey.toggleGrip())return faceCable()
  if(transfer||replay||tram.riding||walker.busy)return
  if(scope.active)return leaveStand()
  if(cinema.active)return leaveCinema()
@@ -702,10 +703,15 @@ function keyCode(e){
  return /^[a-z]$/i.test(e.key)?'Key'+e.key.toUpperCase():e.key
 }
 function leap(){
+ if(tram.grip)return tram.grip.ring(time)
  if(!ride&&!transfer&&!tram.riding)walker.jump()
 }
 function cableAction(){
  if(!ride&&!transfer&&!walker.busy)journey.interact(time)
+}
+function faceCable(){
+ yaw=(journey.viewSide===1?0:Math.PI)-(journey.inside?0:.72)
+ pitch=journey.inside?.17:.21
 }
 function changeCamera(){
  if(transfer)return
@@ -715,8 +721,7 @@ function changeCamera(){
  else if(tram.riding&&!journey.crossing){
   journey.switchCamera()
   // Default to the front window, or a three-quarter view of the open platform.
-  yaw=(journey.side===1?0:Math.PI)-(journey.inside?0:.72)
-  pitch=journey.inside?.17:.21
+  faceCable()
  }
  else if(!tram.riding){
   firstPerson=!firstPerson
@@ -1024,6 +1029,8 @@ function update(dt){
  }
  }
  stepTires(dt)
+ const cabSide=journey.viewSide
+ if(tram.grip)tram.grip.input=Math.abs(pad?.throttle)>.1?pad.throttle:f
  if(awaitingPassenger){
   awaitingPassenger=!ride&&!transfer&&!tram.riding&&Math.hypot(p.x-startX,p.z-startZ)<.5
   if(awaitingPassenger)tram.dwell=2.5
@@ -1034,6 +1041,7 @@ function update(dt){
  const wasCrossing=journey.crossing
  journey.tick(dt,time,ride||transfer||walker.busy)
  if(tram.riding){
+  if(!journey.crossing&&cabSide!==journey.viewSide)faceCable()
   if(wasCrossing?.enter&&!journey.crossing){
    yaw=journey.side===1?0:Math.PI
    pitch=.17
