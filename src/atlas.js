@@ -113,7 +113,7 @@ function vehicleButton(item,place,p,inCar){
   item.append(label,shape)
 }
 
-export function cityMap({parks,state,pause,enabled,shortcut,service,request,label}){
+export function cityMap({parks,state,pause,enabled,shortcut,service,request,label,city}){
   const dialog=$('atlas'),svg=$('cityChart'),button=$('openAtlas'),list=$('destinations')
   const info=$('routeInfo'),guidance=$('guidance')
   let tab,transit,places,base,selected,index,active,guide,last,route,arrivedUntil=0
@@ -140,6 +140,11 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request,labe
     const location=transit?(tram.stopped?'At '+tram.current:'Next · '+tram.next):$('street').textContent
     info.querySelector('b').textContent=place?.name||location||'Your location'
     info.querySelector('span').textContent=text
+    if(city){
+      const local=$('placeRep')
+      local.hidden=!place
+      if(place)local.textContent=city.district(place.x,place.z)+' · Reputation '+city.reputation(place.x,place.z)
+    }
     $('setRoute').textContent=stop&&aboard?'Get off here':'Set waypoint'
     $('setRoute').disabled=!place
     $('clearRoute').hidden=!active

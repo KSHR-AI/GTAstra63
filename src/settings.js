@@ -1,4 +1,4 @@
-const keys={
+const baseKeys={
   KeyW:'Forward',KeyS:'Back',KeyA:'Left',KeyD:'Right',ShiftLeft:'Sprint / handbrake',
   Space:'Jump / brake',KeyE:'Enter / exit',KeyZ:'Look left',KeyX:'Look right',
   KeyM:'City map',KeyC:'Camera',KeyT:'Cable car',KeyV:'Weather',KeyP:'Photo mode',KeyN:'Time of day',
@@ -6,16 +6,17 @@ const keys={
 }
 const keyName=code=>code.replace(/^Key|^Digit/,'').replace('ShiftLeft','Shift')
 const pref='astra.controls'
-const defaults=()=>Object.fromEntries(Object.keys(keys).map(code=>[code,code]))
+const defaults=keys=>Object.fromEntries(Object.keys(keys).map(code=>[code,code]))
 const clamp=(v,lo,hi,fallback)=>Number.isFinite(v)?Math.max(lo,Math.min(v,hi)):fallback
 
-export function preferences(data={},motion=false){
+export function preferences(data={},motion=false,shortcuts={}){
+  const keys={...baseKeys,...shortcuts}
   const allowed=/^(Key[A-Z]|Digit[0-9]|ShiftLeft|Space)$/
   const reserved=['KeyG','KeyH','KeyF','KeyR']
   const mapping=Object.keys(keys).map(code=>data?.mapping?.[code])
   // A saved layout can already use a new binding for movement. In that case
   // give the new shortcuts unclaimed keys instead of resetting the layout.
-  for(const code of ['KeyM','KeyC','KeyT','KeyV','KeyP','KeyN','KeyB','KeyQ','KeyL','KeyK']){
+  for(const code of ['KeyM','KeyC','KeyT','KeyV','KeyP','KeyN','KeyB','KeyQ','KeyL','KeyK',...Object.keys(shortcuts)]){
     const i=Object.keys(keys).indexOf(code)
     if(mapping[i]===undefined){
       mapping[i]=[code,'KeyV','KeyB','KeyN','KeyP',...Object.keys(keys)]
@@ -27,14 +28,15 @@ export function preferences(data={},motion=false){
     volume:clamp(data?.volume,0,1,.65), sensitivity:clamp(data?.sensitivity,.25,2,1),
     music:clamp(data?.music,0,1,.6),
     reduced:typeof data?.reduced==='boolean'?data.reduced:motion,
-    mapping:valid?Object.fromEntries(Object.keys(keys).map((code,i)=>[code,mapping[i]])):defaults()
+    mapping:valid?Object.fromEntries(Object.keys(keys).map((code,i)=>[code,mapping[i]])):defaults(keys)
   }
 }
 
-export function setupSettings({workshop,onPause,save,load,reset,hasSave,graphics,enabled}){
+export function setupSettings({workshop,onPause,save,load,reset,slot,graphics,enabled,shortcuts={}}){
+  const keys={...baseKeys,...shortcuts}
   let saved
   try{saved=JSON.parse(localStorage.getItem(pref))}catch{}
-  const settings=preferences(enabled?saved:null,enabled && matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const settings=preferences(enabled?saved:null,enabled && matchMedia('(prefers-reduced-motion: reduce)').matches,shortcuts)
   const $=id=>document.getElementById(id)
   const menu=$('settings'), message=$('notice')
   let assign=null
@@ -84,8 +86,9 @@ export function setupSettings({workshop,onPause,save,load,reset,hasSave,graphics
       onPause(false)
     }else{
       onPause(true)
-      message.textContent=''
-      $('load').disabled=!hasSave()
+      const {data,notice}=slot()
+      message.textContent=notice
+      $('load').disabled=!data
       const vehicle=workshop?.()
       $('workshop').hidden=!vehicle
       if(vehicle){
@@ -112,11 +115,11 @@ export function setupSettings({workshop,onPause,save,load,reset,hasSave,graphics
   }
   $('save').onclick=()=>{
     const result=save()
-    message.textContent=result===true?'Saved on this device.':result||'Storage unavailable. Check site permissions.'
-    $('load').disabled=!hasSave()
+    message.textContent=result===true?'After Hours saved on this device.':result||'Save failed. Check storage or the current trip.'
+    $('load').disabled=!slot().data
   }
   $('load').onclick=()=>{
-    if(load())toggle()
+    if(load(slot().data))toggle()
     else message.textContent='This save could not be restored.'
   }
   $('recover').onclick=()=>{reset();toggle()}
@@ -140,7 +143,7 @@ export function setupSettings({workshop,onPause,save,load,reset,hasSave,graphics
   }
   $('defaults').onclick=()=>{
     assign=null
-    settings.mapping=defaults()
+    settings.mapping=defaults(keys)
     updateBindings()
     persist()
     message.textContent='Default keys restored.'
@@ -160,6 +163,7 @@ export function createController(){
     const pressed=pad.buttons.map(b=>b.pressed)
     const edge=i=>pressed[i]&&!previous[i]
     const controls={
+      local:edge(11),
       map:edge(8),camera:edge(2),cable:edge(5),cancel:edge(1),up:edge(12),down:edge(13),left:edge(14),right:edge(15),
       x:dead(pad.axes[0]||0),y:dead(pad.axes[1]||0),rx:dead(pad.axes[2]||0),ry:dead(pad.axes[3]||0),
       throttle:(pad.buttons[7]?.value||0)-(pad.buttons[6]?.value||0),

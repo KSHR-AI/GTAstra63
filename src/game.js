@@ -14,7 +14,9 @@ import {sound,mix,onAudioChange,audioSuspended} from './audio'
 import {radioPanel} from './radio-panel.js'
 import {drive,recording,trafficSeed,createRecorder} from './recording.js'
 import {registerOffline,refreshOffline,applyUpdate,BUILD_ID} from './offline.js'
-import {snapshot,loadSave,writeSave,stageRestart,resumeRestart} from './saves.js'
+import {snapshot,afterHoursSave,writeAfterHours,stageRestart,resumeRestart} from './saves.js'
+import {createCity} from './city.js'
+import {cityPanel} from './city-hud.js'
 import {createController,setupSettings} from './settings.js'
 import {createTraffic,clearance,restorePositions} from './traffic.js'
 import {seedDistrict} from './district.js'
@@ -225,6 +227,12 @@ const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 const tram=createCableLine(), coach=createCableCar()
 if(!touring)scene.add(coach.object)
 const canOpenDoor=createDoorCheck(cars,clearance,tram)
+const modules={}
+const city=scripted||recording?null:createCity({
+ now:()=>Math.round(time*60),vehicleCount:cars.length,modules,
+ onIncident:event=>modules.pursuit?.incident(event),
+ feedback:(label,line)=>{local.feedback(label,line);sound('chime')}
+})
 const traffic=createTraffic({cars,crowd,pose,seed:trafficSeed,tram})
 const walker=createOnFoot(player,ground,p=>
  wall(p.x,p.z,walkRadius)||blocksTram(tram,p,walkRadius)||cars.some(c=>clearance(p,c)<walkCarGap))
@@ -288,6 +296,7 @@ let firstPerson=initialView==='first'&&!replay&&!touring
 let inside=initialView==='driver'||firstPerson
 const onFootView=()=>firstPerson&&!ride&&!transfer&&!tram.riding&&!scope.active&&!cinema.active
 const state=()=>({cars,player,ride,yaw,pitch,time,recent,inside,firstPerson,sky:skyControls.snapshot(),
+ city:city?.snapshot(),
  cable:tram.riding?{...saveTram(tram),side:journey.side,exterior:!journey.inside,destination:journey.destination}:undefined
 })
 const initial=snapshot(state())
@@ -298,6 +307,8 @@ await prepare('Preparing graphics')
 
 function restore(data,restartTrip=false){
  if(!data)return false
+ if(city&&!city.restore(data.city,Math.round(data.time*60)))return false
+ local?.clear()
  awaitingPassenger=false
  leaveStand()
  leaveCinema()
@@ -362,13 +373,15 @@ function workshop(){
 }
 const menu=setupSettings({
  workshop,
+ shortcuts:city?{KeyI:'Local reputation'}:{},
  enabled:!scripted&&!recording,graphics:graphicsButton,
  onPause:value=>{if(value)refreshOffline();pause(value)},
- save:()=>transfer||journey.crossing?'Finish boarding or getting out first.':writeSave(state()),
- load:()=>restore(loadSave(cars.length,initial)),hasSave:()=>!!loadSave(cars.length,initial),
+ save:()=>transfer||journey.crossing?'Finish boarding or getting out first.':writeAfterHours(state()),
+ load:restore,slot:()=>afterHoursSave(cars.length,initial),
  reset:()=>restore(initial)
 })
 const {settings}=menu
+const local=city?cityPanel(city,menu,()=>time):null
 const radio=scripted?null:radioPanel(menu)
 const clips=scripted||recording?null:clipPanel(canvas,menu,graphicsButton)
 let launchPhoto=params.has('photo')&&!scripted&&!recording
@@ -410,7 +423,7 @@ function openPhoto(){
  photos.open(subject())
 }
 $('#openPhoto').onclick=openPhoto
-const atlas=cityMap({parks,pause,label:menu.label,enabled:!scripted&&!recording,
+const atlas=cityMap({parks,pause,label:menu.label,enabled:!scripted&&!recording,city,
  state:()=>({position:ride?.p??player.position,tram,inCar:!!ride,cars,ride,recent,yaw,
   aboard:tram.riding&&(!journey.crossing||journey.crossing.enter),destination:journey.destination}),
  request:journey.request,
@@ -480,6 +493,7 @@ function interact(){
  if(transfer||replay||tram.riding||walker.busy)return
  if(scope.active)return leaveStand()
  if(cinema.active)return leaveCinema()
+ if(city&&!ride&&!journey.crossing&&city.payForward(player.position.x,player.position.z))return
  if(!ride&&canWatch(player.position.x,player.position.z)){
   sound('unlock')
   resetWalk()
@@ -641,6 +655,7 @@ onkeydown=e=>{
  if(command==='KeyP'){e.preventDefault();return openPhoto()}
  if(command==='KeyB'){e.preventDefault();return clips?.toggle()}
  if(command==='KeyL'||command==='KeyK')return radio?.tune(command==='KeyK')
+ if(command==='KeyI'&&local&&!scope.active)return local.toggle()
  if(command.startsWith('Arrow')||command==='Space')e.preventDefault()
  session?.input(command,true)
  if(command==='KeyG')return graphicsButton.click()
@@ -774,6 +789,7 @@ function update(dt){
   }
  }
  if(pad?.camera)changeCamera()
+ if(pad?.local)local?.toggle()
  if(pad?.up||pad?.right)radio?.tune(pad.right)
  if(pad?.cable)cableAction()
  if(pad?.jump)leap()
@@ -976,6 +992,7 @@ function frame(now){
    else if(scope.active)viewer.update(scope)
    else if(!drive&&!cinema.active){
     atlas.keyLabel(!!pad)
+    local?.update(p,!!pad)
     const onFoot=!ride&&!transfer&&!walker.busy
     const near=onFoot&&!tram.riding?nearest():null
     const vehicle=ride||near
@@ -990,7 +1007,8 @@ function frame(now){
     hud(p,yaw,ride,speed,ammo,reload,showAim,near,cars,parks,windingCenter,menu.label,!!pad,
      route,service,onFoot&&standAt(p),transfer,
      doorHint,
-     slide.lock>0,onFoot&&walking()&&!sprinting(),onFoot&&canWatch(p.x,p.z))
+     slide.lock>0,onFoot&&walking()&&!sprinting(),onFoot&&canWatch(p.x,p.z),
+     onFoot&&!tram.riding&&!journey.crossing&&local?.counter(p,!!pad))
    }
    scene.userData.seconds=time
    skyControls.hud?.()

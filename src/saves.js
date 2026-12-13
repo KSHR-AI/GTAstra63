@@ -6,7 +6,9 @@ import {hitsObstacle} from './obstacles.js'
 import {rates} from './city-time.js'
 import {coastDuration} from './coastal-weather.js'
 import {southPosition} from './south-ridge.js'
+import {validCity} from './city.js'
 const key='astra.free-roam'
+const afterHoursKey='astra.after-hours.v1'
 const version=1
 const validPosition=(v,limit)=>v && Number.isFinite(v.x) &&
   Number.isFinite(v.z)&&v.z>=limit && southPosition(v.x,v.z)
@@ -14,9 +16,10 @@ const position=({x,z})=>({x,z})
 const eyePitch=value=>Number.isFinite(value)&&value>=-1.25&&value<=1.38
 const legacyPitch=value=>Math.max(-1,Math.min(1,value))
 
-export function snapshot({cars,player,ride,yaw,pitch,time,cable,recent,inside,firstPerson,sky}){
+export function snapshot({cars,player,ride,yaw,pitch,time,cable,recent,inside,firstPerson,sky,city}){
   return {
     version, savedAt:Date.now(), time, yaw, pitch, ride:cars.indexOf(ride),
+    ...(city===undefined?{}:{city}),
     ...(cable?{cable}:{}),
     ...(sky?{sky:{...sky}}:{}),
     ...(recent?{recent:recent.slice()}:{}),
@@ -33,6 +36,7 @@ export function validSave(data,count){
   if(![data.time,data.yaw,data.savedAt].every(Number.isFinite) || data.time<0 ||
     !eyePitch(data.pitch) || (!data.firstPerson&&Math.abs(data.pitch)>1) ||
     !validPosition(data.player,-370))return false
+  if(data.city!==undefined&&!validCity(data.city,Math.round(data.time*60)))return false
   const exact=data.firstPersonPitch
   if(exact!==undefined && (!data.firstPerson || !eyePitch(exact) ||
     Math.abs(exact)<=1 || data.pitch!==legacyPitch(exact)))return false
@@ -154,6 +158,8 @@ function compatibleSave(data){
   }
   const ride=data.ride<count?data.ride:-1
   const save={...data,cars,ride,juniper:data}
+  // Only the full roster can interpret the vehicle IDs in the city record.
+  delete save.city
   if(data.recent)save.recent=data.recent.filter(id=>id<count)
   if(ride!==-1){
     save.player=position(cars[ride])
@@ -227,9 +233,32 @@ export function loadSave(count,initial){
 }
 
 export function writeSave(state){
+  if(state.city!==undefined)return false
   const data=forStorage(state)
   if(!data)return false
   try{localStorage.setItem(key,JSON.stringify(data));return true}catch{return false}
+}
+
+// A different standalone filename does not reliably isolate localStorage.
+// Read the earlier edition only when this edition has never saved. An
+// unreadable or incompatible slot must not resurrect an older wallet.
+export function afterHoursSave(count,initial){
+  try{
+    const raw=localStorage.getItem(afterHoursKey)
+    if(raw===null){
+      const data=loadSave(count,initial)
+      return {data,notice:data?'Load your earlier game. Saving here keeps that slot intact.':''}
+    }
+    const data=JSON.parse(raw)
+    if(data?.city&&validSave(data,count))return {data,notice:''}
+  }catch{}
+  return {data:null,notice:'After Hours save unavailable for this city. Saving will replace it.'}
+}
+
+export function writeAfterHours(state){
+  const data=snapshot(state)
+  if(!data.city||!validSave(data,state.cars.length))return false
+  try{localStorage.setItem(afterHoursKey,JSON.stringify(data));return true}catch{return false}
 }
 
 // Keep a one-use, tab-local resume point for an explicitly requested update.
@@ -242,11 +271,24 @@ const lifetime=180000
 // A new game or a separately loaded manual slot has its own tick sequence.
 // The full snapshot and manual save keep the original time.
 const restartOffset=.0005
+// The Juniper reader consumes its own view receipt and omits unknown fields
+// on the return trip. Tag only the tab's live simulation clock so a restart
+// from an unrelated manual save cannot inherit another player's wallet.
+const cityKey='astra.updating.city'
+const cityOffset=.002
 export function stageRestart(state,build){
   const save=forStorage(state)
   if(!save)return false
   try{
     sessionStorage.removeItem(viewKey)
+    sessionStorage.removeItem(cityKey)
+    const full=save.juniper??save
+    if(full.city){
+      const {time,savedAt,city}=full
+      sessionStorage.setItem(cityKey,JSON.stringify({time,savedAt,city,count:full.cars.length}))
+      full.time+=cityOffset
+      save.time=full.time
+    }
     // The original reader consumes the restart before validating it and
     // writes a new one without extensions on return. Retain both versions
     // so we can identify changes made on the trip.
@@ -256,7 +298,7 @@ export function stageRestart(state,build){
     }
     sessionStorage.setItem(resumeKey,JSON.stringify({build,save}))
   }catch{
-    try{sessionStorage.removeItem(viewKey)}catch{}
+    try{sessionStorage.removeItem(viewKey);sessionStorage.removeItem(cityKey)}catch{}
     return false
   }
   // A rollback can consume the restart, then create a fresh one without
@@ -284,6 +326,7 @@ function rejoin(save,previous,count){
   // the smaller world could not express, never a whole stale snapshot.
   const cars=save.cars.concat(full.cars.slice(size))
   const result={...save,cars,savedAt:full.savedAt,time:full.time+ticks/60}
+  if(full.city)result.city=full.city
   for(let i=0;i<size;i++){
     const current=cars[i],fallback=previous.cars[i],original=full.cars[i]
     if(!samePoint(fallback,original)&&samePoint(current,fallback)&&current.a===fallback.a&&
@@ -331,11 +374,25 @@ function restoreView(save,view,count){
   return {...save,firstPerson:true,pitch}
 }
 
+function restoreCity(save,receipt,count){
+  const prior=JSON.parse(receipt)
+  if(!save||!prior||prior.count!==count||!Number.isFinite(prior.time)||prior.time<0||
+    !Number.isFinite(prior.savedAt)||prior.savedAt>save.savedAt||Date.now()-prior.savedAt>=lifetime||
+    !validCity(prior.city,Math.round(prior.time*60)))return
+  const elapsed=(save.time-(prior.time+cityOffset))*60
+  const ticks=Math.round(elapsed)
+  if(!Number.isFinite(elapsed)||ticks<0||ticks>lifetime*60/1000||Math.abs(elapsed-ticks)>.001)return
+  save.time=prior.time+ticks/60
+  save.city??=prior.city
+}
+
 export function resumeRestart(count,build,initial){
   try{
     const item=sessionStorage.getItem(resumeKey)
     const view=sessionStorage.getItem(viewKey)
+    const city=sessionStorage.getItem(cityKey)
     sessionStorage.removeItem(viewKey)
+    sessionStorage.removeItem(cityKey)
     if(!item)return null
     sessionStorage.removeItem(resumeKey)
     const entry=JSON.parse(item)
@@ -343,6 +400,8 @@ export function resumeRestart(count,build,initial){
     const age=Date.now()-entry.save.savedAt
     if(!(age>=0&&age<lifetime))return null
     try{entry.save=restoreView(entry.save,view,count)}catch{} // A damaged receipt must not cost the trip.
-    return read(entry.save,count,initial)
+    const save=read(entry.save,count,initial)
+    try{if(city)restoreCity(save,city,count)}catch{} // Optional rollback receipt.
+    return save
   }catch{return null}
 }
