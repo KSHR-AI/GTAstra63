@@ -12,6 +12,54 @@ import {restorePositions,clearance,createTraffic} from '../src/traffic.js'
 import {resetDistrict,ground,wall} from '../src/world.js'
 import {directions,atDestination} from '../src/navigation.js'
 import {motorworks,motorworksWaypoint,inBay,validate,lacquers,rims} from '../src/motorworks.js'
+import {createCity} from '../src/city.js'
+import {createPursuit} from '../src/pursuit.js'
+
+test('one completed claim triggers patrols, ordinary entry and retrieval stay quiet, repair-only work is charged once',()=>{
+  const {cars,setDamage}=fleet()
+  let tick=1
+  const events=[],modules={}
+  const city=createCity({now:()=>tick,vehicleCount:cars.length,modules,
+    onIncident:e=>{events.push(e);patrol.incident(e)}})
+  const garage=motorworks({cars,city,setDamage})
+  modules.garage={validate,snapshot:garage.snapshot,damaged:id=>!!cars[id].damage?.length}
+  const patrol=createPursuit({city,cars,crowd:[]})
+  const car=cars[55],entry={car,enter:true}
+  garage.complete(entry,tick/60)
+  assert.equal(patrol.active,false)
+  assert.ok(garage.begin(entry,'claim',[]))
+  assert.ok(garage.complete(entry,tick/60))
+  garage.complete(entry,tick/60)
+  assert.ok(patrol.active)
+  assert.equal(events.length,1)
+  assert.equal(city.reputation(car.p.x,car.p.z),-6)
+  car.p.set(-30,0,41)
+  tick++
+  setDamage(car,[{x:.38,z:-2.24,force:.85}])
+  assert.ok(garage.purchase(car,0,0,true))
+  assert.equal(city.cash,95)
+  assert.equal(car.damage.length,0)
+  tick++
+  assert.equal(garage.purchase(car,0,0,true),false)
+  assert.equal(city.commit('garage',garage.snapshot(),{cost:25,repairId:55}),false)
+  assert.ok(garage.purchase(car,1,1,false))
+  tick++
+  assert.equal(city.cash,30)
+  assert.equal(garage.purchase(car,2,1,false),false)
+  assert.deepEqual(garage.finish(car),[1,1])
+  const leave={car,enter:false}
+  assert.ok(garage.begin(leave,'store',[]))
+  assert.ok(garage.complete(leave,tick/60))
+  const saved=city.snapshot()
+  garage.restore(null)
+  assert.ok(city.restore(saved,tick))
+  assert.ok(garage.restore(city.read('garage')))
+  assert.equal(garage.stored(),car)
+  assert.ok(garage.begin(entry,'retrieve',[]))
+  assert.ok(garage.complete(entry,++tick/60))
+  assert.equal(events.length,1)
+  assert.equal(city.cash,30)
+})
 
 function fleet(stress=false){
   const cars=[],writes=[]

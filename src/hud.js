@@ -109,7 +109,7 @@ const put=(selector,value)=>{
   if(target.textContent!==String(value))target.textContent=value
 }
 
-export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCenter,label,pad,route,journey,stand,transfer,doorHint,handbrake,walking,watch,counter){
+export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCenter,label,pad,route,journey,stand,transfer,doorHint,handbrake,walking,watch,counter,unowned){
   const {tram,waiting,leaving,stop,obstruction,crossing,warning}=journey
   const aboard=tram.riding
   const service=pad?'RB':label('KeyT')
@@ -139,7 +139,7 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
   $('#hints').classList.toggle('braking',!!handbrake)
   put('#ammo',ride||aboard?Math.round(Math.abs(speed)*2.237):reload?'···':ammo)
   $('#cross').style.display=aim?'block':'none'
-  let prompt=ride||aboard||waiting?'':reload?'Reloading':near?'<kbd>'+action+'</kbd> Take '+vehicleName(near):''
+  let prompt=ride||aboard||waiting?'':reload?'Reloading':near?'<kbd>'+action+'</kbd> '+(unowned?'Borrow ':'Take ')+vehicleName(near):''
   if(doorHint==='blocked'&&!aboard&&!waiting)prompt='No room to open the door'
   if(obstruction&&!prompt)prompt=obstruction
   if(stop&&!obstruction&&!aboard&&!waiting){

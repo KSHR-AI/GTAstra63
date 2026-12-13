@@ -1,5 +1,7 @@
 #motorCue{position:absolute;bottom:25%;left:50%;transform:translateX(-50%);padding:8px 14px;color:#fff2d6;background:#092929f5;border-left:4px solid #ffb956;font:700 14px Arial;pointer-events:none;text-align:center}
 #motorCue:empty,:is(.clean,.photographing,.viewing) #motorCue,body:has(dialog[open]) #motorCue,.motorOpen>:is(header,#status,footer,section,#prompt,#pause,#stereo,#forecast,#cross){display:none!important}
+.motorOpen :is(#pulse,#line,#patrolStatus),.pulsing #motorCue,.screening #motorCue{display:none!important}
+@media(max-width:900px){#motorCue{bottom:calc(32% + 52px)}}
 #motorDesk{margin:auto auto auto 3vw;width:min(365px,39vw);max-height:96vh;padding:clamp(12px,2vw,24px);border:0;border-top:6px solid #ffb956;border-radius:2px;background:#092727f7;color:#fff2d6;box-shadow:0 12px 44px #0c20286b}
 #motorDesk::backdrop{background:linear-gradient(90deg,#031a21a6,transparent 54%);backdrop-filter:none}
 .motorBrand{font:900 italic 17px Arial;letter-spacing:-.6px;color:#ffb956;border-bottom:1px solid #eee5;padding-bottom:12px}

@@ -3,31 +3,9 @@ import {height} from './street-surface.js'
 import {applyPanelDamage} from './panel-damage.js'
 import {vehicleName} from './vehicle-directory.js'
 import {stoppedForExit} from './vehicle-motion.js'
-import {motorworks,handling,inBay,lacquers,rims} from './motorworks.js'
+import {motorworks,handling,inBay,lacquers,rims,motorworksPin} from './motorworks.js'
 import {shop} from './motorworks-shop.js'
 import './motorworks.css'
-
-// Standalone play has a tab-local allowance. Integration supplies city, and
-// restores its garage slot alongside the base vehicle positions and damage.
-function allowance(){
-  let checkpoint
-  return {cash:120,
-    save(save,garage){
-      if(save)checkpoint={at:save.savedAt,data:garage.snapshot(),cash:this.cash}
-    },
-    load(save,garage){
-      const match=checkpoint?.at===save?.savedAt?checkpoint:null
-      garage.restore(match?.data??null)
-      this.cash=match?.cash??120
-    },
-    read:()=>null,
-    commit(slot,next,{cost=0}={}){
-      if(cost>this.cash)return false
-      this.cash-=cost
-      return true
-    }
-  }
-}
 
 function markers(scene,cars,garage){
   const canvas=document.createElement('canvas')
@@ -65,8 +43,6 @@ function markers(scene,cars,garage){
 const wrap=(n,length)=>(n+length)%length
 const plate=c=>c.obj.userData.plate
 export function serviceDesk({scene,camera,cars,city,setDamage,state,pause,interact,canOpenDoor,draw}){
-  const local=city?null:allowance()
-  city??=local
   const garage=motorworks({cars,city,setDamage}),building=shop(scene)
   const mark=markers(scene,cars,garage)
   const fill=scene.children.find(obj=>obj.isHemisphereLight)
@@ -105,7 +81,7 @@ export function serviceDesk({scene,camera,cars,city,setDamage,state,pause,intera
         camera.lookAt(p.x,p.y+1.22,p.z)
       }
     }
-    building.visible=Math.abs(p.x+30)<110&&Math.abs(p.z-41)<110
+    building.visible=Math.abs(p.x-motorworksPin.x)<110&&Math.abs(p.z-motorworksPin.z)<110
     mark(p,recent,!ride&&!s.blocked&&!document.body.classList.contains('clean'))
     const key=pad?'←':label,action=option(s)
     let text=''
@@ -116,12 +92,6 @@ export function serviceDesk({scene,camera,cars,city,setDamage,state,pause,intera
       else if(action?.mode==='service')text=key+'  Motorworks  ·  Repair, finish & store'
       else if(action)text='Brake to stop for service'
       else if(Math.abs(p.x+30)<12&&p.z>46&&p.z<68)text='Motorworks  ·  Drive north between the gold lines'
-      else if(!ride&&near===cars[0]){
-        const estate=cars[cars.length===139?109:55]
-        text=garage.available(estate,recent)&&p.distanceTo(estate.p)<36?
-          'Your coupe  ·  Unowned estate 30 m down Hyde':'Your coupe  ·  BAY63'
-      }
-      else if(ride&&time<until+14)text=handling(ride)+'  ·  Motorworks on Lombard'
     }
     if(hint.textContent!==text)hint.textContent=text
     return action?.mode==='claim'
@@ -278,10 +248,9 @@ export function serviceDesk({scene,camera,cars,city,setDamage,state,pause,intera
   return {garage,open,update,close,render,complete,get active(){return !!current},
     key:code=>command(keys[code]),
     pad:pad=>command(pad?.cancel||pad?.pause?'back':pad?.jump?'ok':['up','down','left','right'].find(k=>pad?.[k])),
-    saved(save){local?.save(save,garage)},
-    load(save){
-      if(local)local.load(save,garage)
-      else if(!garage.restore(city.read('garage')))garage.restore(null)
+    load(){
+      garage.restore(city.read('garage'))
+      message=''
       until=0
     }}
 }

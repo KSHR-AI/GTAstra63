@@ -1,5 +1,8 @@
 import './pulse.css'
 import {createPursuit} from './pursuit.js'
+import {serviceDesk} from './motorworks-panel.js'
+import {motorworksWaypoint,validate as validateGarage,inBay} from './motorworks.js'
+import {landmarks} from './navigation.js'
 import './pursuit.css'
 import {createPulse} from './pulse.js'
 import {pulsePanel,pulseKey} from './pulse-panel.js'
@@ -128,10 +131,12 @@ const weather=setupWeather(scene,params,scripted||recording)
 const skyControls=skyPanel(daylight,weather,params,scripted||recording)
 syncCharacterWeather(weather)
 const light=atmosphere(scene)
-world(scene)
+const freeRoam=!scripted&&!recording
+world(scene,freeRoam)
+if(freeRoam)landmarks.push(motorworksWaypoint)
 await prepare('Fitting storefronts')
 const showChinatown=chinatown(scene)
-const showHill=hillDetails(scene)
+const showHill=hillDetails(scene,freeRoam)
 scene.userData.updateLawn=gardenLawn(scene,height)
 scene.userData.updateCafe=sunsetCoffee(scene)
 const showPaloma=paloma(scene)
@@ -208,7 +213,7 @@ function collision(hit){
     hit.nx*lastImpact.nx+hit.nz*lastImpact.nz>.8)return
  lastImpact={time,target,force:hit.force,nx:hit.nx,nz:hit.nz}
  hit.pan=strike(ride,hit,1)
- if(hit.kind==='car'&&!hit.other.patrol){
+ if(hit.kind==='car'&&!hit.other.patrol&&hit.other!==desk?.garage.stored()){
   strike(hit.other,hit,-1)
   traffic.deflect(hit,time,ride)
  }
@@ -234,11 +239,11 @@ const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 const tram=createCableLine(), coach=createCableCar()
 if(!touring)scene.add(coach.object)
 const modules={}
-const city=scripted||recording?null:createCity({
+const city=freeRoam?createCity({
  now:()=>Math.round(time*60),vehicleCount:cars.length,modules,
  onIncident:event=>pursuit.incident(event),
  feedback:(label,line)=>{local.feedback(label,line);sound('chime')}
-})
+}):null
 const pursuit=city?createPursuit({scene,camera,cars,crowd,tram,weather,city}):null
 const responders=pursuit?.units??[]
 if(pursuit)modules.pursuit={snapshot:pursuit.snapshot,validate:pursuit.validate}
@@ -319,6 +324,14 @@ await prepare('Preparing graphics')
 
 function restore(data,restartTrip=false){
  if(!data)return false
+ const positions=restartTrip?data:restorePositions(data)
+ const garage=data.city?.modules.garage
+ if(garage){
+  if(!validateGarage(garage)||garage.roster!==cars.length||
+     garage.finishes.some(([id])=>data.cars[id].auto)||garage.claimed.some(id=>data.cars[id].auto))return false
+  const id=garage.stored
+  if(id!==null&&(id===data.ride||data.cars[id].auto||!inBay(positions.cars[id])))return false
+ }
  if(city&&!city.restore(data.city,Math.round(data.time*60)))return false
  local?.clear()
  pulse?.restore()
@@ -345,7 +358,6 @@ function restore(data,restartTrip=false){
  player.visible=true
  player.rotation.set(0,-data.yaw,0)
  // Replay loops start at the exact seed positions. Saves may need migration.
- const positions=restartTrip?data:restorePositions(data)
  cars.forEach((c,i)=>{
   const {a,auto,velocity}=data.cars[i]
   const {x,z}=positions.cars[i]
@@ -376,6 +388,7 @@ function restore(data,restartTrip=false){
   traffic.reindex()
  }
  journey.reset(data.cable)
+ desk?.load()
  speed=steering=aim=fire=lookDelay=reload=0
  ammo=12
  tracking.reset(data===initial)
@@ -396,7 +409,7 @@ function saveBlocker(){
 }
 const menu=setupSettings({
  workshop,
- shortcuts:city?{KeyI:'Local reputation',KeyJ:'Offer a lift'}:{},
+ shortcuts:city?{KeyI:'After Hours guide',KeyJ:'Offer a lift',KeyU:'Motorworks / claim'}:{},
  enabled:!scripted&&!recording,graphics:graphicsButton,
  onPause:value=>{if(value)refreshOffline();pause(value)},
  save:()=>saveBlocker()??writeAfterHours(state()),
@@ -404,6 +417,14 @@ const menu=setupSettings({
  reset:()=>restore(initial)
 })
 const {settings}=menu
+const desk=city?serviceDesk({scene,camera,cars,city,setDamage,interact,canOpenDoor,
+ state:(near=ride?null:nearest())=>({p:ride?.p??player.position,ride,recent,time,speed,pad,near,label:menu.label('KeyU'),
+  blocked:transfer||walker.busy||tram.riding||journey.crossing||scope.active||cinema.active||pursuit.active||fares.busy||pulse.state.active}),
+ pause(value){drivingView.portrait(value);pause(value)},
+ draw(illuminate){light(camera,ride.p,time);illuminate();draw()}
+}):null
+if(desk)modules.garage={validate:validateGarage,snapshot:desk.garage.snapshot,
+ damaged:id=>!!cars[id]?.damage?.length}
 const local=city?cityPanel(city,menu,()=>time):null
 const pulse=city?createPulse({scene,player,camera,ground,wall,sound,onIncident:city.emit}):null
 const showPulse=pulse?pulsePanel(menu):null
@@ -589,6 +610,9 @@ function interact(){
  slide.reset()
  resetWalk()
  steering=speed=aim=0
+ pulse?.stop()
+ if(transfer.enter&&vehicle===desk?.garage.stored())desk.garage.begin(transfer,'retrieve',recent)
+ return transfer
 }
 function refill(){
  if(!reload&&ammo<12){reload=1;sound('reload')}
@@ -664,6 +688,7 @@ for(const button of [$('#nearView'),$('#farView')])button.onclick=()=>{
 }
 onkeydown=e=>{
  if(scripted||window.astraReport||e.metaKey||e.ctrlKey||e.altKey)return
+ if(desk?.active){e.preventDefault();if(!e.repeat)desk.key(keyCode(e));return}
  if(photos?.active)return photos.key(e,menu.command(keyCode(e))==='KeyP')
  if(e.repeat)return
  if(menu.assigning){e.preventDefault();menu.bind(keyCode(e));return}
@@ -687,6 +712,7 @@ onkeydown=e=>{
  }
  if(mapKey){e.preventDefault();atlas.toggle();return}
  if(!command)return
+ if(desk&&command==='KeyU'){e.preventDefault();return desk.open()}
  if(command==='KeyN')return daylight.cycle?.()
  if(command==='KeyV')return weather.cycle?.()
  if(command==='KeyP'){e.preventDefault();return openPhoto()}
@@ -733,10 +759,10 @@ function clearInput(){
  session?.input('blur')
  updateAudio(false)
 }
-onblur=clearInput
+onblur=()=>{desk?.close();clearInput()}
 let returning=false
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden)clearInput()
+ if(document.hidden){desk?.close();clearInput()}
  returning=!document.hidden&&!scripted&&!paused&&settings.volume>0
  last=performance.now()
 })
@@ -795,6 +821,7 @@ onmousemove=e=>{
 canvas.addEventListener('webglcontextlost',e=>{
  e.preventDefault()
  lost=true
+ desk?.close()
  clearInput()
  const notice=document.createElement('div')
  notice.id='loading'
@@ -880,6 +907,7 @@ function update(dt){
   }
   const done=transfer.driver?stepOccupiedEntry(transfer,player,dt,time,sound):stepTransfer(transfer,player,dt,time)
   if(done){
+   desk?.complete(transfer,time)
    transfer=null
    sound('close')
   }
@@ -975,7 +1003,7 @@ function presentFrame(){
  }
 }
 function drawFrame(){
- const framing=!!(photos?.active||reviewLens?.frame)
+ const framing=!!(photos?.active||reviewLens?.frame||desk?.active)
  const pedestrian=ride||transfer||tram.riding||replay||cinema.active?null:player.position
  showPaloma(camera,time,pedestrian,cinema,settings.reduced)
  // All seats face the screen. Keep simulating the city, but don't draw
@@ -1036,11 +1064,13 @@ function frame(now){
   accumulator+=accelerated?(session.loopCount?5:1):delta
   while(accumulator+1e-8>=tick&&!session?.done){
    pad=scripted||!document.hasFocus()?null:controller()
+   if(desk?.active){desk.pad(pad);accumulator=0;break}
    if(atlas.current()){
     if(pad)atlas.pad(pad)
     accumulator=0
     break
    }
+   if(padReady&&pad?.left&&!paused&&!pad.pause&&!pad.map)desk?.open()
    if(pad?.map&&!paused&&!cinema.active)atlas.toggle()
    else if(pad?.pause&&!menu.locked)menu.toggle()
    if(paused){accumulator=0;break}
@@ -1056,7 +1086,8 @@ function frame(now){
    // Draw the exact return before resetting actors, even on a slow frame.
    if(session?.atReturn)break
   }
-  if(!paused){
+  if(desk?.active)desk.render()
+  else if(!paused){
    const p=ride?.p??player.position
    if(replay)replayView(now,camera,ground,{
     quality:scene.userData.graphics.name,width:context.drawingBufferWidth,height:context.drawingBufferHeight,
@@ -1070,6 +1101,7 @@ function frame(now){
     const onFoot=!ride&&!transfer&&!walker.busy
     const near=onFoot&&!tram.riding?nearest():null
     const vehicle=ride||near
+    const unowned=desk?.update(near)
     const doorsBlocked=!!vehicle&&!transfer&&(!ride||stoppedForExit(speed))&&!canOpenDoor(vehicle)
     // A failed exit must stop masking a usable door as soon as traffic moves.
     if(!doorsBlocked&&!near?.auto)doorBlockedUntil=0
@@ -1082,7 +1114,7 @@ function frame(now){
      route,service,onFoot&&standAt(p),transfer,
      doorHint,
      slide.lock>0,onFoot&&walking()&&!sprinting(),onFoot&&canWatch(p.x,p.z),
-     onFoot&&!tram.riding&&!journey.crossing&&local?.counter(p,!!pad))
+     onFoot&&!tram.riding&&!journey.crossing&&local?.counter(p,!!pad),unowned)
    }
    showPulse?.(pulse.state,pulseAvailable(),!!pad)
    pulse?.paint(time,settings.reduced)

@@ -281,3 +281,25 @@ test('stowing Pulse on a save does not let one demonstration cause a second inci
   assert.ok(city.emit(event('pulse-burst')))
   assert.equal(events.length,2)
 })
+
+test('a returning Juniper trip releases a favorite moved outside the old solid lot without touching the manual slot',t=>{
+  storage(t)
+  const state=trip(),initial=snapshot(state)
+  const {city}=scene()
+  const garage={version:1,roster:85,claimed:[],stored:0,finishes:[[0,2,1]]}
+  state.cars[0].p={x:-30,z:41}
+  assert.ok(city.commit('garage',garage,{cost:65}))
+  state.city=city.snapshot()
+  assert.ok(writeAfterHours(state))
+  assert.ok(stageRestart(state,'after-hours'))
+  const full=JSON.parse(sessionStorage.getItem('astra.updating')).save.juniper
+  const receipt=sessionStorage.getItem('astra.updating.city')
+  state.cars[0].p={x:-30,z:50}
+  assert.ok(stageRestart({...state,time:full.time+1,city:undefined},'Juniper'))
+  sessionStorage.setItem('astra.updating.city',receipt)
+  const back=resumeRestart(85,'after-hours',initial)
+  assert.equal(back.cars[0].z,50)
+  assert.equal(back.city.cash,55)
+  assert.deepEqual(back.city.modules.garage,{...garage,stored:null})
+  assert.deepEqual(afterHoursSave(85).data.city.modules.garage,garage)
+})

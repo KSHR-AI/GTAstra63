@@ -166,7 +166,11 @@ export function createCity({now,vehicleCount,onIncident,feedback,modules={}}){
         (!validModule(slot,value)||modules[slot]?.validate&&!modules[slot].validate(copy(value)))))return false
     if(cost||event?.kind===fare){
       if(!value)return false
-      if((cost||event.pickupTick===undefined)&&JSON.stringify(value)===JSON.stringify(state.modules[slot]))return false
+      // A repair-only work order changes the physical panels, whose dents
+      // live with the car rather than in the rack of finishes.
+      const repair=slot==='garage'&&cost===25&&whole(options.repairId,vehicleCount-1)&&
+        modules.garage?.damaged?.(options.repairId)
+      if(!repair&&(cost||event.pickupTick===undefined)&&JSON.stringify(value)===JSON.stringify(state.modules[slot]))return false
     }
     const next={...state,rep:{...state.rep},last:{...state.last},modules:{...state.modules}}
     if(slot!==null){

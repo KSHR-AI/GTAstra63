@@ -7,6 +7,7 @@ import {rates} from './city-time.js'
 import {coastDuration} from './coastal-weather.js'
 import {southPosition} from './south-ridge.js'
 import {validCity} from './city.js'
+import {inBay} from './motorworks.js'
 const key='astra.free-roam'
 const afterHoursKey='astra.after-hours.v1'
 const version=1
@@ -383,7 +384,14 @@ function restoreCity(save,receipt,count){
   const ticks=Math.round(elapsed)
   if(!Number.isFinite(elapsed)||ticks<0||ticks>lifetime*60/1000||Math.abs(elapsed-ticks)>.001)return
   save.time=prior.time+ticks/60
-  save.city??=prior.city
+  if(!save.city){
+    // Juniper has a solid lot here. Its normal collision recovery moves
+    // the car outside. Keep that live position and release the bay only.
+    const garage=prior.city.modules.garage
+    const id=garage?.stored
+    if(Number.isInteger(id)&&save.cars[id]&&(save.ride===id||!inBay(save.cars[id])))garage.stored=null
+    save.city=prior.city
+  }
 }
 
 export function resumeRestart(count,build,initial){
