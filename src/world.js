@@ -56,6 +56,7 @@ function plane(hit,nx,nz){
 
 function blockFace(hit,left,right,front,back){
   const depth=Math.min(left,right,front,back)
+  if(hit?.depth !== undefined)hit.depth=depth
   return plane(hit,depth===left?-1:depth===right?1:0,
     depth===left||depth===right?0:depth===front?-1:1)
 }
