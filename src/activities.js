@@ -26,7 +26,7 @@ export function activityKeys(menu,pad){
     service:pad?'D-pad ←':menu.label('KeyU'),enter:pad?'Y':menu.label('KeyE'),
     night:pad?'Pause → Night':menu.label('KeyN')+' → Night',
     coast:pad?'Pause → Coast':menu.label('KeyV')+' → Coast',
-    pulse:pad?'D-pad →':pulseKey(menu)==='KeyO'?'O':']',link:pad?'RT':'F or click'
+    pulse:pad?'D-pad →':pulseKey(menu)==='KeyO'?'O':']',link:pad?'RT':'F'
   }
 }
 

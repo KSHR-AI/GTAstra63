@@ -28,6 +28,7 @@ import {registerOffline,refreshOffline,applyUpdate,BUILD_ID} from './offline.js'
 import {snapshot,afterHoursSave,manualTrips,stageRestart,resumeRestart} from './saves.js'
 import {createCity} from './city.js'
 import {cityPanel} from './city-hud.js'
+import {mouseCapture} from './mouse-capture.js'
 import {pausePad} from './pause-pad.js'
 import {activityKeys,activityGuide,liftAdvice,serviceAdvice} from './activities.js'
 import {createController,setupSettings} from './settings.js'
@@ -606,6 +607,7 @@ function interact(){
   speed=aim=fire=0
   beam.visible=flash.visible=false
   pulse?.stop()
+  mouse?.release()
   cinema.begin()
   program(true,pad,menu.label)
   return
@@ -614,6 +616,7 @@ function interact(){
  if(stand){
   resetWalk()
   pulse?.stop()
+  mouse?.release()
   scope.begin(stand)
   keys.clear()
   speed=aim=0
@@ -756,6 +759,7 @@ onkeydown=e=>{
  }
  if(e.key==='Escape'){
   e.preventDefault()
+  if(mouse?.release())return
   if(cinema.active&&!paused)leaveCinema()
   else if(scope.active&&!paused)leaveStand()
   else if(!menu.locked)menu.toggle()
@@ -806,7 +810,18 @@ onkeyup=e=>{
 }
 let looking=false
 let padReady=false
+const mouse=freeRoam?mouseCapture(canvas,
+ ()=>!paused&&!lost&&!scope.active&&!cinema.active&&!window.astraReport&&
+   !document.hidden&&!$('#loading'),
+ ()=>{
+  looking=false
+  keys.delete('Aim')
+  keys.delete('Fire')
+  keys.delete('PulseDrag')
+  pulse?.interrupt()
+ },()=>sound('unlock')):null
 function clearInput(){
+ mouse?.release()
  pulse?.interrupt()
  fares?.interrupt()
  padReady=false
@@ -870,7 +885,7 @@ function look(dx,dy){
  pitch=lookPitch(pitch+dy*.003*settings.sensitivity,onFootView())
 }
 onmousemove=e=>{
- if(!cinema.active&&!scripted&&!paused&&!lost&&(looking||keys.has('PulseDrag')||keys.has('Aim')||keys.has('Fire')||document.pointerLockElement)){
+ if(!cinema.active&&!scripted&&!paused&&!lost&&(looking||keys.has('PulseDrag')||keys.has('Aim')||keys.has('Fire')||mouse?.locked)){
   look(e.movementX,e.movementY)
  }
 }
@@ -1186,9 +1201,9 @@ function playFrame(now){
      route,service,onFoot&&standAt(p),transfer,
      doorHint,
      slide.lock>0,onFoot&&walking()&&!sprinting(),onFoot&&canWatch(p.x,p.z),
-     onFoot&&!tram.riding&&!journey.crossing&&local?.counter(p,!!pad),unowned)
+     onFoot&&!tram.riding&&!journey.crossing&&local?.counter(p,!!pad),unowned,mouse?.hint)
    }
-   showPulse?.(pulse.state,pulseAvailable(),!!pad)
+   showPulse?.(pulse.state,pulseAvailable(),!!pad,mouse?.locked)
    pulse?.paint(time,settings.reduced)
    scene.userData.seconds=time
    skyControls.hud?.()

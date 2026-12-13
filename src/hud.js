@@ -109,7 +109,7 @@ const put=(selector,value)=>{
   if(target.textContent!==String(value))target.textContent=value
 }
 
-export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCenter,label,pad,route,journey,stand,transfer,doorHint,handbrake,walking,watch,counter,unowned){
+export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCenter,label,pad,route,journey,stand,transfer,doorHint,handbrake,walking,watch,counter,unowned,lookKey='RMB'){
   const {tram,waiting,leaving,stop,obstruction,crossing,warning}=journey
   const aboard=tram.riding
   const service=pad?'RB':label('KeyT')
@@ -118,10 +118,11 @@ export function hud(p,yaw,ride,speed,ammo,reload,aim,near,cars,parks,windingCent
   const move=pad?'L':'KeyW KeyA KeyS KeyD'.split(' ').map(label).join('')
   const action=pad?'Y':label('KeyE')
   const jump=pad?'A':label('Space')
+  const look=pad?['R','Look']:[lookKey,lookKey==='Esc'?'Release':'Look']
   const hints=transfer?[]:aboard?
-    [[pad?'R':'RMB','Look'],[pad?'X':label('KeyC'),'Camera'],[service,cue]]:ride?
+    [look,[pad?'X':label('KeyC'),'Camera'],[service,cue]]:ride?
     [[pad?'RT / LT':move,'Drive'],[jump,'Brake'],[pad?'B':label('ShiftLeft'),'Handbrake'],[action,'Exit']]:
-    [[move,'Move'],[pad?'LB':label('KeyQ'),'Walk'],[pad?'B':label('ShiftLeft'),'Sprint'],[jump,'Jump'],[pad?'R':'RMB','Look']]
+    [[move,'Move'],[pad?'LB':label('KeyQ'),'Walk'],[pad?'B':label('ShiftLeft'),'Sprint'],[jump,'Jump'],look]
   if(!aboard&&!transfer)hints.push([pad?'X':label('KeyC'),'Camera'])
   const token=hints.flat().join()+(ride?.obj.userData.plate??'')
   if(token!==hintKey){
