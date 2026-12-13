@@ -36,7 +36,7 @@ function platform(object,side,p,eye=false){
 
 // The player stays in world coordinates while the vehicle moves. This
 // keeps positioning, saves, the minimap and the positional mixer in sync.
-export function cableRide(tram,model,player,cars,crowd,camera,tracking,onBoard){
+export function cableRide(tram,model,player,cars,crowd,camera,tracking,onBoard,blocked){
   const object=model.object, head=player.getObjectByName('head')
   const coat=player.getObjectByName('chest').children.find(c=>c.isMesh)
   const hand=new Vector3()
@@ -58,7 +58,7 @@ export function cableRide(tram,model,player,cars,crowd,camera,tracking,onBoard){
     expires=time+2
   }
   function clear(p){
-    return !wall(p.x,p.z,.4)&&!blocksTram(tram,p)&&
+    return !wall(p.x,p.z,.4)&&!blocksTram(tram,p)&&!blocked?.(p)&&
       !cars.some(c=>Math.abs(c.p.z-p.z)<4&&clearance(p,c)<1.38)&&
       !crowd.some(n=>Math.hypot(n.p.x-p.x,n.p.z-p.z)<.75)
   }

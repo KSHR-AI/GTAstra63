@@ -91,7 +91,7 @@ export function passage(car,from,cars,clearance,tram){
 
 // Preview the same two doors as passage. Only the static probes depend
 // solely on pose. Traffic and the cable car can move while we stand still.
-export function createDoorCheck(cars,clearance,tram){
+export function createDoorCheck(cars,clearance,tram,responders=[]){
   const position=new Vector3(),rotation=new Quaternion(),nearby=[]
   let target,left,right
   return car=>{
@@ -107,6 +107,7 @@ export function createDoorCheck(cars,clearance,tram){
     for(const other of cars){
       if(other!==car && Math.abs(other.p.x-position.x)<5 && Math.abs(other.p.z-position.z)<5)nearby.push(other)
     }
+    for(const other of responders)nearby.push(other)
     return !!(landing(left,car,nearby,clearance,tram)||landing(right,car,nearby,clearance,tram))
   }
 }
