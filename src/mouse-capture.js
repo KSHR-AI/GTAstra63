@@ -4,7 +4,6 @@ export function mouseCapture(canvas,available,clearMouse,unlockAudio){
   const doc=canvas.ownerDocument
   const owns=()=>doc.pointerLockElement===canvas
   let wanted=false,failed=false
-  canvas.tabIndex=-1
 
   function release(){
     if(!wanted&&!owns())return false
@@ -31,9 +30,11 @@ export function mouseCapture(canvas,available,clearMouse,unlockAudio){
     // in the game, even if the browser declines the request.
     event.preventDefault()
     if(wanted)return
-    // The prevented mousedown would normally focus the game, including
-    // when a click enters the frame from an embedding page.
-    canvas.focus({preventScroll:true})
+    // Restore the frame focus and HUD blur that mousedown would provide.
+    // Focusing the WebGL canvas itself delays repeated keys in WebKit.
+    const view=doc.defaultView
+    if(view!==view.top&&!doc.hasFocus())view.focus()
+    if(doc.activeElement!==doc.body)doc.activeElement?.blur()
     if(canvas.requestPointerLock){
       wanted=true
       try{

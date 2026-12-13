@@ -5,9 +5,14 @@ import {mouseCapture} from '../src/mouse-capture.js'
 function fixture(){
   const doc=new EventTarget()
   const game={active:true,requests:0,resets:0,unlocks:0}
+  doc.body={}
+  doc.activeElement=doc.body
+  doc.hasFocus=()=>true
+  doc.defaultView={focus(){assert.fail('unexpected window focus')}}
+  doc.defaultView.top=doc.defaultView
   const canvas={
     ownerDocument:doc,
-    focus(options){assert.equal(options.preventScroll,true);doc.activeElement=this},
+    focus(){assert.fail('WebKit delays repeated driving keys on a focused canvas')},
     addEventListener(type,handle){assert.equal(type,'pointerdown');this.down=handle},
     requestPointerLock(){game.requests++}
   }
@@ -25,12 +30,12 @@ function fixture(){
   return {doc,canvas,game,mouse,change,press}
 }
 
-test('only the initial capture gesture suppresses the game mousedown and takes focus',()=>{
+test('the capture click suppresses gameplay and leaves keyboard events on the document',()=>{
   const {game,mouse,canvas,doc,press,change}=fixture()
   assert.equal(mouse.hint,'Click')
   assert.ok(press())
-  assert.equal(doc.activeElement,canvas)
-  assert.equal(canvas.tabIndex,-1)
+  assert.equal(doc.activeElement,doc.body)
+  assert.equal(canvas.tabIndex,undefined)
   assert.ok(press()) // still waiting for the browser
   assert.equal(game.requests,1)
   assert.equal(game.unlocks,1)
@@ -47,6 +52,40 @@ test('only the initial capture gesture suppresses the game mousedown and takes f
   assert.equal(game.requests,2)
 })
 
+test('a click entering a frame focuses it and clears the previous HUD button only once',()=>{
+  const {doc,canvas,mouse,press,change}=fixture()
+  let focuses=0,blurs=0
+  doc.defaultView.top={}
+  doc.hasFocus=()=>focuses>0
+  doc.defaultView.focus=()=>focuses++
+  const button={blur(){blurs++;doc.activeElement=doc.body}}
+  doc.activeElement=button
+  assert.equal(press({button:2}),false)
+  assert.equal(focuses,0)
+  assert.equal(blurs,0)
+  assert.ok(press())
+  assert.equal(focuses,1)
+  assert.equal(doc.activeElement,doc.body)
+  // User moves focus while the request is pending. Neither the result
+  // nor release should displace their new keyboard selection.
+  doc.activeElement=button
+  change(canvas)
+  mouse.release()
+  assert.equal(doc.activeElement,button)
+  assert.equal(blurs,1)
+  assert.equal(focuses,1)
+})
+
+test('fallback clears a HUD button for braking without pulling focus to a background tab',()=>{
+  const {doc,canvas,press}=fixture()
+  canvas.requestPointerLock=undefined
+  doc.activeElement={blur(){doc.activeElement=doc.body}}
+  assert.ok(press())
+  assert.equal(doc.activeElement,doc.body)
+  doc.hasFocus=()=>false
+  assert.ok(press())
+})
+
 test('other inputs, inactive views and foreign locks are left alone',()=>{
   const {doc,game,press,mouse,change}=fixture()
   for(const event of [{button:1},{button:2},{pointerType:'touch'},{pointerType:'pen'},
@@ -59,7 +98,7 @@ test('other inputs, inactive views and foreign locks are left alone',()=>{
   assert.equal(press(),false)
   assert.equal(mouse.release(),false)
   assert.equal(doc.pointerLockElement,other)
-  assert.equal(doc.activeElement,undefined)
+  assert.equal(doc.activeElement,doc.body)
   assert.equal(game.requests,0)
 })
 
