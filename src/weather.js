@@ -1,3 +1,4 @@
+import {hydeFront} from './hyde-inversion.js'
 import {Matrix4, Vector4, MathUtils} from 'three'
 import {coastDuration,sampleCoast,startFront} from './coastal-weather.js'
 
@@ -27,12 +28,13 @@ export function districtWeather(mode,phaseSeconds=0){
   // Sunlight fades first. Dampness remains for a few seconds after the rain
   // stops so a long reflection does not disappear under a moving vehicle.
   const state={
-    mode,phase:0,time:unit(0),
+    mode,phase:0,time:unit(0),bank:unit(hydeFront(0)),
     pavement:{
       image:unit(null),projection:unit(new Matrix4()),
       plane:unit(new Vector4(0,1,0,0)),strength:unit(0)
     }
   }
+  const previous=hydeFront(0)
   let elapsed=Infinity
   for(const key of channels)state[key]=unit(0)
   function sample(seconds){
@@ -41,6 +43,7 @@ export function districtWeather(mode,phaseSeconds=0){
     forecast=sampleCoast(state.phase,coast)
   }
   function apply(target){
+    hydeFront(state.phase,state.bank.value)
     for(const key of channels)state[key].value=target[key]
   }
   state.description=()=>state.mode==='coast'?forecast:state.mode[0].toUpperCase()+state.mode.slice(1)
@@ -57,6 +60,7 @@ export function districtWeather(mode,phaseSeconds=0){
     if(!valid(next))return false
     if(next===state.mode&&(!instant||elapsed===Infinity))return false
     for(const key of channels)from[key]=state[key].value
+    previous.copy(state.bank.value)
     if(next==='coast')sample(0)
     else state.phase=0
     state.mode=next
@@ -72,6 +76,14 @@ export function districtWeather(mode,phaseSeconds=0){
       if(elapsed===Infinity)return apply(coast)
     }else if(elapsed===Infinity)return
     elapsed+=dt
+    const fade=MathUtils.smoothstep(elapsed,0,2.9)
+    const bank=hydeFront(state.phase,state.bank.value)
+    if(fade<1){
+      const weight=previous.x*(1-fade)
+      const strength=weight+bank.x*fade
+      if(weight>0)bank.lerp(previous,weight/strength)
+      bank.x=strength
+    }
     const target=climates[state.mode]??coast
     for(const key of channels){
       const drying=key==='wet' && from[key]>target[key]

@@ -1,3 +1,4 @@
+import {inversionShader} from './hyde-inversion.js'
 import * as T from 'three'
 
 // Extend a noise octave across the edges of a rotated square. In lattice
@@ -69,6 +70,7 @@ export const marineSky=`
   uniform float t,day,cover,marine,night,sunset;
   uniform float dawn,cityHour,cycleMix;
   uniform sampler2D field,lunar;
+  ${inversionShader('field')}
 
   vec3 starSeed(vec2 uv) {
     vec3 h = fract(floor(uv).xyx*vec3(.1031,.103,.0973));
@@ -339,7 +341,7 @@ export const marineSky=`
       lowNight+=vec3(.029,.041,.079)*glow*(1.-thickness)*(1.-depth*.59);
       lowNight+=vec3(.042,.021,.009)*(.3+.7*city)*thickness;
       lowNight=mix(lowNight,shore*.68,exp(-5.*y));
-      float opacity=cover*(1.+.245*marine+.09*(broken-.5));
+      float opacity=cover*(1.-.88*hydeBank.x)*(1.+.245*marine+.09*(broken-.5));
       c=mix(c,mix(lowNight,overcast,daylight),clamp(opacity,0.,1.));
     }
     gl_FragColor=vec4(c,1.);
@@ -347,7 +349,8 @@ export const marineSky=`
     #include <colorspace_fragment>
     // fogColor has already been transformed to the destination colour
     // space by Three. Blend only after the same transform on the sky.
-    float lowHaze=smoothstep(.43,.96,marine)*(1.-smoothstep(.114,.338,y));
+    float lowHaze=(1.-hydeBank.x)*smoothstep(.43,.96,marine)*(1.-smoothstep(.114,.338,y));
     gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,lowHaze);
+    gl_FragColor.rgb=throughHyde(gl_FragColor.rgb,v);
   }
 `
