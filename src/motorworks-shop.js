@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {shopFloor,workshopLight} from './motorworks-light.js'
 import {height} from './street-surface.js'
 
 // Hand-lettered enamel fascia and repeated shop badge, printed locally.
@@ -31,7 +32,7 @@ export function shop(scene){
   root.name='Lombard Motorworks'
   root.position.x=-30
   scene.add(root)
-  const y=height(-30,46)+.15
+  const y=shopFloor
   const grade=Math.atan(height(-29.5,46)-height(-30.5,46))
   const green=0x16504e,gold=0xfaae4a,cream=0xffebbf,ink=0x18292b,red=0xbb4227
   const shell=[],lights=[],model=new T.Object3D()
@@ -134,6 +135,7 @@ export function shop(scene){
   const cube=new T.BoxGeometry()
   for(const parts of [shell,lights]){
     const material=parts===shell?new T.MeshLambertMaterial():new T.MeshBasicMaterial()
+    if(parts===shell)workshopLight(material)
     const batch=new T.InstancedMesh(cube,material,parts.length)
     parts.forEach(([matrix,color],i)=>{batch.setMatrixAt(i,matrix);batch.setColorAt(i,color)})
     batch.castShadow=batch.receiveShadow=parts===shell

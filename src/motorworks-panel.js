@@ -6,6 +6,8 @@ import {stoppedForExit} from './vehicle-motion.js'
 import {motorworks,handling,inBay,lacquers,rims,motorworksPin} from './motorworks.js'
 import {previewFrame,previewFov} from './motorworks-preview.js'
 import {deskPad} from './motorworks-pad.js'
+import {bayReceivers} from './motorworks-light.js'
+import {jacketMaterial} from './character-surface.js'
 import {shop} from './motorworks-shop.js'
 import './motorworks.css'
 
@@ -46,6 +48,7 @@ const wrap=(n,length)=>(n+length)%length
 const plate=c=>c.obj.userData.plate
 export function serviceDesk({scene,camera,cars,city,setDamage,state,pause,interact,canOpenDoor,draw}){
   const garage=motorworks({cars,city,setDamage}),building=shop(scene)
+  const lights=bayReceivers(jacketMaterial())
   const mark=markers(scene,cars,garage)
   const fill=scene.children.find(obj=>obj.isHemisphereLight)
   const hint=document.createElement('div'),panel=document.createElement('dialog')
@@ -72,6 +75,7 @@ export function serviceDesk({scene,camera,cars,city,setDamage,state,pause,intera
   }
   function update(nearby){
     const s=state(nearby),{p,recent,ride,near,pad,label,time}=s
+    lights.update(p,ride)
     // The chase boom normally rises with speed and the street grade.
     // As it crosses the shutter, tuck it under the lintel, retaining
     // the focus on the driver. The cockpit already clears the doorway.
@@ -166,7 +170,10 @@ export function serviceDesk({scene,camera,cars,city,setDamage,state,pause,intera
     row=0
     ;[paint,rim]=garage.finish(next.car)
     previewRepair=repair=reverse=false
-    if(next.mode==='service')frame=previewFrame(document.querySelector('body > canvas'))
+    if(next.mode==='service'){
+      lights.update(s.p,s.ride)
+      frame=previewFrame(document.querySelector('body > canvas'))
+    }
     pause(true)
     document.body.classList.add('motorOpen')
     panel.showModal()
@@ -262,6 +269,7 @@ export function serviceDesk({scene,camera,cars,city,setDamage,state,pause,intera
       command(readPad(pad))
     },
     load(){
+      lights.load(cars)
       garage.restore(city.read('garage'))
       message=''
       until=0
