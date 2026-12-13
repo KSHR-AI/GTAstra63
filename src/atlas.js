@@ -239,6 +239,7 @@ export function cityMap({parks,state,pause,enabled,shortcut,request,label,city,f
     else if(index>=0)list.children[index]?.scrollIntoView({block:'nearest'})
   }
   function layer(name){
+    const enteringGuide=current()&&name==='hours'&&tab!==name
     tab=name
     transit=tab==='cable'
     for(const id of layers)$(id+'Layer').setAttribute('aria-pressed',String(tab===id))
@@ -292,6 +293,7 @@ export function cityMap({parks,state,pause,enabled,shortcut,request,label,city,f
         !active?.claim&&!platforms.includes(active)&&!sights.includes(active))choice=active
     }
     select(choice,places.findIndex(place=>place.x===choice?.x&&place.z===choice?.z))
+    if(enteringGuide)list.children[index]?.focus()
   }
   function hide(){
     dialog.close()
