@@ -124,7 +124,7 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request,labe
   function select(place,i){
     index=i
     selected=place
-    const {position:p,yaw,inCar,tram,aboard}=state()
+    const {position:p,yaw,inCar,tram,aboard,pad}=state()
     const stop=platforms.includes(place)
     const preview=place&&!(aboard&&stop)?directions(place,inCar)(p):null
     const drive=preview?.segments.reduce((sum,s)=>s.walk?sum:sum+s.meters,0)
@@ -152,7 +152,9 @@ export function cityMap({parks,state,pause,enabled,shortcut,service,request,labe
     $('ridePlan').hidden=!trip
     if(trip)$('ridePlan').textContent=trip.rider+' → '+trip.goal+
       (active?' · Next · '+active.name:'')+(place?' · Preview':'')
-    $('setRoute').textContent=trip?'Set after ride':stop&&aboard?'Get off here':'Set waypoint'
+    const action=trip?'Set after ride':stop&&aboard?'Get off here':'Set waypoint'
+    $('setRoute').textContent=pad&&place?'A · '+action:action
+    $('closeAtlas').querySelector('kbd').textContent=pad?'B':'Esc'
     $('setRoute').disabled=!place
     $('clearRoute').hidden=!active
     let overlay=transit?'<path d="M-3 '+platforms[0].z+' V'+platforms.at(-1).z+'" stroke="#f2876b" stroke-width="8" fill="none"/>':''
